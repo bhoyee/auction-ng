@@ -2376,3 +2376,12 @@ html[data-buyer-session='signed-in'] .agn-home-returning-only {
     }
   }
 }
+
+/* Upcoming Deals on the home page (2026-11-28): two rows, 4 on phones. */
+@layer marketplace {
+  @media (max-width: 767px) {
+    .agn-home .agn-home-upcoming-grid .agn-buyer-grid > :nth-child(n + 5) {
+      display: none;
+    }
+  }
+}

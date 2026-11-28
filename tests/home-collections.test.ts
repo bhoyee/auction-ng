@@ -1,6 +1,9 @@
 import { expect, it } from 'vitest';
 import type { CatalogueLot } from '../packages/shared/src/catalogue-schemas';
-import { homeCollections } from '../apps/web/lib/home-collections';
+import {
+  homeCollections,
+  homeUpcoming,
+} from '../apps/web/lib/home-collections';
 
 it('reserves imminent home lots and selects unique deals from the remaining stock', () => {
   const now = Date.parse('2026-10-27T12:00:00Z');
@@ -123,4 +126,28 @@ it('never automatically fills Top Deals with unselected lots', () => {
   expect(
     homeCollections([{ ...lot, isTopDeal: true }], now).deals,
   ).toHaveLength(1);
+});
+
+it('shows up to eight upcoming deals on the home page, soonest first', () => {
+  const now = Date.parse('2026-11-28T12:00:00Z');
+  const lots = Array.from({ length: 12 }, (_, index) => ({
+    id: `up-${String(index).padStart(2, '0')}`,
+    status: 'scheduled' as const,
+    startsAt: new Date(now + (12 - index) * 60_000).toISOString(),
+  }));
+  const started = {
+    id: 'started',
+    status: 'scheduled' as const,
+    startsAt: new Date(now - 1).toISOString(),
+  };
+  const open = {
+    id: 'open',
+    status: 'open' as const,
+    startsAt: new Date(now + 1).toISOString(),
+  };
+  const picked = homeUpcoming([...lots, started, open], now);
+  expect(picked).toHaveLength(8);
+  expect(picked[0]?.id).toBe('up-11');
+  expect(picked.map((lot) => lot.id)).not.toContain('started');
+  expect(picked.map((lot) => lot.id)).not.toContain('open');
 });
