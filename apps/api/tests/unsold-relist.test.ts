@@ -221,7 +221,10 @@ it('relists automatically by the admin rules, keeping bin, brand and item detail
 
 it('relists by hand at the chosen price through scheduling, once, and replays retries', async () => {
   await setRules(0, 24, 0);
-  const item = await lot({ fixedPriceKobo: 3_000_000n });
+  const item = await lot({
+    fixedPriceKobo: 3_000_000n,
+    supplierLabel: 'KONGA-A1-0042',
+  });
   await closeUnsold(item.id);
   const fresh = await ledger.db.lot.findUniqueOrThrow({
     where: { id: item.id },
@@ -239,6 +242,8 @@ it('relists by hand at the chosen price through scheduling, once, and replays re
     fixedPriceKobo: 2_500_000n,
     autoRelistCount: 0,
     title: item.title,
+    // The same physical item keeps its supplier sticker code.
+    supplierLabel: 'KONGA-A1-0042',
   });
   expect(created.images).toHaveLength(1);
   expect(created.endAt.getTime() - created.startAt.getTime()).toBe(

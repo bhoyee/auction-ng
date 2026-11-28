@@ -1663,6 +1663,7 @@ Indexes (including those backing primary/unique keys):
 | details              | jsonb                       | No       | '{}'::jsonb                         |
 | created_by_id        | uuid                        | Yes      | —                                   |
 | supplier_id          | uuid                        | Yes      | —                                   |
+| supplier_label       | character varying(60)       | Yes      | —                                   |
 | run_time_minutes     | integer                     | Yes      | —                                   |
 | included             | text[]                      | No       | '{}'::text[]                        |
 | defects              | text[]                      | No       | '{}'::text[]                        |
@@ -1732,6 +1733,8 @@ Indexes (including those backing primary/unique keys):
 - `lots_status_end_at_id_idx`: `CREATE INDEX lots_status_end_at_id_idx ON public.lots USING btree (status, end_at, id)`
 - `lots_status_start_price_kobo_end_at_id_idx`: `CREATE INDEX lots_status_start_price_kobo_end_at_id_idx ON public.lots USING btree (status, start_price_kobo, end_at, id)`
 - `lots_supplier_idx`: `CREATE INDEX lots_supplier_idx ON public.lots USING btree (supplier_id, id) WHERE (supplier_id IS NOT NULL)`
+- `lots_supplier_label_active_uniq`: `CREATE UNIQUE INDEX lots_supplier_label_active_uniq ON public.lots USING btree (COALESCE(supplier_id, '00000000-0000-0000-0000-000000000000'::uuid), lower((supplier_label)::text)) WHERE ((supplier_label IS NOT NULL) AND (deleted_at IS NULL) AND ((status)::text = ANY ((ARRAY['draft'::character varying, 'scheduled'::character varying, 'open'::character varying, 'closing'::character varying])::text[])))` (staff-only supplier sticker code: one active lot per label per supplier, 2026-11-28)
+- `lots_supplier_label_search_idx`: `CREATE INDEX lots_supplier_label_search_idx ON public.lots USING btree (lower((supplier_label)::text)) WHERE (supplier_label IS NOT NULL)`
 - `lots_title_trgm_idx`: `CREATE INDEX lots_title_trgm_idx ON public.lots USING gin (title gin_trgm_ops)`
 - `lots_top_deal_order_idx`: `CREATE INDEX lots_top_deal_order_idx ON public.lots USING btree (is_top_deal, top_deal_order, id)`
 - `lots_upcoming_start_idx`: `CREATE INDEX lots_upcoming_start_idx ON public.lots USING btree (status, start_at, id)`

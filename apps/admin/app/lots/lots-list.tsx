@@ -1,4 +1,5 @@
 'use client';
+import { SupplierLabelTag } from '@auction-ng/ui/web/supplier-label';
 import type { BatchesClient } from '@auction-ng/api-client/batches';
 import {
   useCallback,
@@ -972,7 +973,9 @@ export function LotsList({
                   {row.title}
                 </button>
                 <span className="lv-lots-sub">
-                  <b>{row.lotNumber}</b> · {row.categoryName}
+                  <b>{row.lotNumber}</b>{' '}
+                  <SupplierLabelTag label={row.supplierLabel} compact /> ·{' '}
+                  {row.categoryName}
                 </span>
                 <StatusBadge row={row} />
                 <TimeCell row={row} now={now} />
@@ -1052,7 +1055,12 @@ export function LotsList({
                             {row.title}
                           </button>
                           <span className="lv-lots-sub">
-                            <b>{row.lotNumber}</b> · {row.categoryName} ·{' '}
+                            <b>{row.lotNumber}</b>{' '}
+                            <SupplierLabelTag
+                              label={row.supplierLabel}
+                              compact
+                            />{' '}
+                            · {row.categoryName} ·{' '}
                             <ConditionBadge condition={row.condition} />
                           </span>
                         </div>

@@ -121,6 +121,7 @@ function fake() {
     id: randomUUID(),
     lotNumber: nextNumber(),
     title: 'Tecno Camon 30, 256GB',
+    supplierLabel: null,
     description: 'Returned to seller unused. Powers on and was reset.',
     condition: 'open_box',
     categoryId: category.id,
@@ -195,6 +196,7 @@ function fake() {
     });
   const form = (l: Lot): LotForm => ({
     title: l.title,
+    supplierLabel: l.supplierLabel,
     description: l.description,
     condition: l.condition,
     categoryId: l.categoryId,
@@ -214,6 +216,7 @@ function fake() {
   const row = (l: Lot) => ({
     id: l.id,
     lotNumber: l.lotNumber,
+    supplierLabel: l.supplierLabel,
     title: l.title,
     thumbnailUrl: l.photos[0]?.thumbnailUrl ?? null,
     categoryName: category.name,
@@ -1332,6 +1335,38 @@ test('sets an optional Buy now price in the lot form', async ({
   await buyNow.fill('');
   await page.getByRole('button', { name: 'Save as draft' }).click();
   await expect.poll(() => draft.fixedPriceKobo).toBeNull();
+});
+
+test('records a supplier label and shows it in red on the lot page and list', async ({
+  page,
+}, testInfo) => {
+  const api = await open(page);
+  const draft = api.addDraft({ title: 'Philips air fryer, 4.1L' });
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.goto(staffUrl + `/lots/${draft.id}/edit`);
+  const field = page.getByLabel('Supplier label (optional)');
+  await expect(field).toBeVisible();
+  await expect(page.getByText('buyers never see it')).toBeVisible();
+  await field.fill('JUMIA-2611-0042');
+  await page.getByRole('button', { name: 'Save as draft' }).click();
+  await expect.poll(() => draft.supplierLabel).toBe('JUMIA-2611-0042');
+  await page.goto(staffUrl + `/lots/${draft.id}`);
+  const pill = page
+    .locator('.lv-lot-meta .lv-supplier-label')
+    .filter({ hasText: 'Supplier label: JUMIA-2611-0042' });
+  await expect(pill).toBeVisible();
+  for (const width of [360, 768, 1280]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.locator('.lv-lots-head').screenshot({
+      path: testInfo.outputPath(`lot-supplier-label-${width}.png`),
+    });
+  }
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.goto(staffUrl + '/lots');
+  await page.getByRole('tab', { name: /^Drafts/ }).click();
+  await expect(
+    page.locator('.lv-supplier-label', { hasText: 'JUMIA-2611-0042' }).first(),
+  ).toBeVisible();
 });
 
 test('Coming soon tab after Unsold, with coloured counters', async ({

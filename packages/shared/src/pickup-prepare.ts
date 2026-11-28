@@ -47,6 +47,8 @@ export const pickupPrepareItemSchema = z
     invoiceLineId: z.uuid(),
     lotId: z.uuid(),
     reference: z.string(),
+    /** Staff-only supplier sticker code (2026-11-28). */
+    supplierLabel: z.string().nullable().default(null),
     title: z.string(),
     invoiceNumber: z.string(),
     buyerName: z.string(),

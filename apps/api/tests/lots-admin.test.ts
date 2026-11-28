@@ -606,6 +606,178 @@ describe('create, edit and locks', () => {
   });
 });
 
+describe('supplier label (staff only, 2026-11-28)', () => {
+  const label = () => `SUP-${unique()}`.toUpperCase().slice(0, 40);
+  // Their own account, so these saves don't use up the shared rate limit.
+  let manager: Who;
+  beforeAll(async () => {
+    manager = await staff('manager');
+  });
+  it('saves, changes and clears a supplier label and finds the lot by it', async () => {
+    const code = label();
+    const editor = await create(manager, { supplierLabel: ` ${code} ` });
+    expect(editor.lot.supplierLabel).toBe(code);
+    const page = await ok(
+      lotListPageSchema,
+      manager,
+      `lots?search=${encodeURIComponent(code.toLowerCase())}`,
+    );
+    expect(page.items.map((r: { id: string }) => r.id)).toEqual([editor.id]);
+    expect(page.items[0]?.supplierLabel).toBe(code);
+    const cleared = await ok(
+      lotEditorSchema,
+      manager,
+      `lots/${editor.id}`,
+      'PATCH',
+      {
+        lot: { ...editor.lot, supplierLabel: '' },
+        expectedUpdatedAt: editor.updatedAt,
+        idempotencyKey: randomUUID(),
+      },
+    );
+    expect(cleared.lot.supplierLabel).toBeNull();
+    const bad = await call(manager, 'lots', 'POST', {
+      lot: form({ supplierLabel: 'ABC<script>' }),
+      expectedUpdatedAt: null,
+      idempotencyKey: randomUUID(),
+    });
+    // A plain field error the form shows next to the field, not a 500.
+    expect(bad.status).toBe(400);
+    expect(bad.json).toMatchObject({
+      code: 'FIELD_ERROR',
+      field: 'supplierLabel',
+      message: 'Use letters, numbers, spaces, dashes, dots or slashes.',
+    });
+    const noTitle = await call(manager, 'lots', 'POST', {
+      lot: form({ title: '' }),
+      expectedUpdatedAt: null,
+      idempotencyKey: randomUUID(),
+    });
+    expect(noTitle.status).toBe(400);
+    expect(noTitle.json).toMatchObject({ field: 'title' });
+    const badDelete = await call(manager, `lots/${editor.id}/delete`, 'POST', {
+      reason: 'x',
+    });
+    expect(badDelete.status).toBe(400);
+  });
+
+  it('refuses a second active lot with the same label from the same supplier', async () => {
+    const code = label();
+    const first = await create(manager, { supplierLabel: code });
+    const clash = await call(manager, 'lots', 'POST', {
+      lot: form({ supplierLabel: code.toLowerCase() }),
+      expectedUpdatedAt: null,
+      idempotencyKey: randomUUID(),
+    });
+    expect(clash.status).toBe(409);
+    expect(clash.json).toMatchObject({ field: 'supplierLabel' });
+    expect(JSON.stringify(clash.json)).toContain(first.lotNumber);
+    // Editing another lot onto the same label is refused too.
+    const other = await create(manager);
+    const edit = await call(manager, `lots/${other.id}`, 'PATCH', {
+      lot: { ...other.lot, supplierLabel: code },
+      expectedUpdatedAt: other.updatedAt,
+      idempotencyKey: randomUUID(),
+    });
+    expect(edit.status).toBe(409);
+    // Two racing saves: the database index lets only one through.
+    const racing = label();
+    const results = await Promise.all(
+      [0, 1].map(() =>
+        call(manager, 'lots', 'POST', {
+          lot: form({ supplierLabel: racing }),
+          expectedUpdatedAt: null,
+          idempotencyKey: randomUUID(),
+        }),
+      ),
+    );
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+  });
+
+  it('allows the same label from another supplier, and again once the old lot ends or is deleted', async () => {
+    const code = label();
+    const { supplierId } = await ledger.db.batch.findUniqueOrThrow({
+      where: { id: batchId },
+    });
+    const ended = await seed('unsold', { supplierLabel: code, supplierId });
+    const deleted = await seed('draft', {
+      supplierLabel: code,
+      supplierId,
+      deletedAt: new Date(),
+      deleteReason: 'Test',
+      deletedById: people.admin.userId,
+    });
+    const fresh = await create(manager, { supplierLabel: code });
+    expect(fresh.lot.supplierLabel).toBe(code);
+    expect(ended.id).not.toBe(deleted.id);
+    // Restoring the deleted one would clash with the new active lot.
+    const restore = await call(
+      people.admin,
+      `lots/${deleted.id}/restore`,
+      'POST',
+      { expectedUpdatedAt: deleted.updatedAt.toISOString() },
+    );
+    expect(restore.status).toBe(409);
+    // Another supplier's batch may use the same code.
+    const supplier = await ledger.db.supplier.create({
+      data: { name: `Other supplier ${unique()}`, type: 'retailer' },
+    });
+    const otherBatch = await ledger.db.batch.create({
+      data: {
+        name: 'Other batch',
+        supplierId: supplier.id,
+        locationId,
+        boughtOn: new Date(),
+        receivedOn: new Date(),
+        status: 'received',
+        itemsExpected: 10,
+        costSupplierKobo: 100_000n,
+      },
+    });
+    const elsewhere = await create(manager, {
+      supplierLabel: code,
+      batchId: otherBatch.id,
+    });
+    expect(elsewhere.lot.supplierLabel).toBe(code);
+  });
+
+  it('never copies the label when duplicating, never tells buyers and never shows it publicly', async () => {
+    const code = label();
+    const live = await seed('live', { supplierLabel: null });
+    const editor = await ok(lotEditorSchema, manager, `lots/${live.id}/editor`);
+    await ok(anything, manager, `lots/${live.id}`, 'PATCH', {
+      lot: { ...editor.lot, supplierLabel: code },
+      expectedUpdatedAt: editor.updatedAt,
+      idempotencyKey: randomUUID(),
+    });
+    expect(
+      await ledger.db.lotBidderMessage.count({ where: { lotId: live.id } }),
+    ).toBe(0);
+    const labelled = await create(manager, { supplierLabel: label() });
+    const { id } = await ok(
+      lotDuplicateResultSchema,
+      manager,
+      `lots/${labelled.id}/duplicate`,
+      'POST',
+      { idempotencyKey: randomUUID() },
+    );
+    expect(
+      (await ledger.db.lot.findUniqueOrThrow({ where: { id } })).supplierLabel,
+    ).toBeNull();
+    const { CatalogueService } =
+      await import('../src/catalogue/catalogue-service');
+    const catalogue = new CatalogueService(
+      process.env.LOTS_ADMIN_TEST_DATABASE_URL,
+    );
+    try {
+      const publicLot = await catalogue.detail(live.id);
+      expect(JSON.stringify(publicLot)).not.toContain(code);
+    } finally {
+      await catalogue.onModuleDestroy();
+    }
+  });
+});
+
 describe('duplicate and delete', () => {
   it('duplicates without photos, bin or history', async () => {
     const source = await create(people.manager, { binId });

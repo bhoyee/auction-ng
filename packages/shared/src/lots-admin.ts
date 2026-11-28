@@ -324,6 +324,19 @@ export function allowedLotActions(input: {
 
 const text = (max: number) => z.string().trim().max(max);
 const tag = z.string().trim().min(1).max(60);
+export const SUPPLIER_LABEL_MAX = 60;
+/** Staff-only supplier sticker code; blank becomes null. */
+export const supplierLabelSchema = z
+  .string()
+  .trim()
+  .max(SUPPLIER_LABEL_MAX, 'Keep the supplier label to 60 characters.')
+  .regex(
+    /^[A-Za-z0-9 ./_-]*$/,
+    'Use letters, numbers, spaces, dashes, dots or slashes.',
+  )
+  .nullable()
+  .default(null)
+  .transform((value) => (value ? value.replace(/\s+/g, ' ') : null));
 const runTime = z
   .number()
   .int()
@@ -374,6 +387,8 @@ export const lotListRowSchema = z
   .object({
     id: z.uuid(),
     lotNumber: z.string(),
+    /** Staff-only supplier sticker code (2026-11-28). */
+    supplierLabel: z.string().nullable().default(null),
     title: z.string(),
     thumbnailUrl: z.string().nullable(),
     categoryName: z.string(),
@@ -449,6 +464,12 @@ export type LotListPage = z.infer<typeof lotListPageSchema>;
 export const lotFormSchema = z
   .object({
     title: z.string().trim().min(1).max(LOT_TITLE_MAX),
+    /**
+     * The code on the sticker the item arrived with (owner request
+     * 2026-11-28), so the warehouse can find it. Staff only; unique per
+     * supplier among active lots. Empty saves as null.
+     */
+    supplierLabel: supplierLabelSchema,
     description: z.string().trim().min(1).max(10_000),
     condition: z.enum(databaseValues.lotConditions),
     categoryId: z.uuid(),

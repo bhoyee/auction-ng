@@ -597,6 +597,9 @@ model Lot {
   createdBy User? @relation("LotCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
   supplierId String? @map("supplier_id") @db.Uuid
   supplier Supplier? @relation(fields: [supplierId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  // The code on the sticker the item arrived with (staff only, 2026-11-28).
+  // Unique per supplier among active lots: see the SQL partial index.
+  supplierLabel String? @map("supplier_label") @db.VarChar(60)
   runTimeMinutes Int? @map("run_time_minutes")
   included String[] @default([])
   defects String[] @default([])
