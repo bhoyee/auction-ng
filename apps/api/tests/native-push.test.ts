@@ -124,3 +124,37 @@ it('does not replay older account notifications to a newly registered shared pho
   await service.deliver();
   expect(send).toHaveBeenCalledTimes(1);
 });
+it('pushes one ending-soon reminder per check, with its own text, and not the bell-only item notices', async () => {
+  const a = await buyer();
+  await service.register(a.identity, {
+    token: 'ExponentPushToken[' + randomUUID() + ']',
+    platform: 'android',
+  });
+  for (const template of ['watch-ending-item-v1', 'watch-ending-item-v1'])
+    await ledger.db.notification.create({
+      data: {
+        userId: a.user.id,
+        channel: 'in_app',
+        status: 'sent',
+        template,
+        payloadCiphertext: encryptPii('{}', 'notification'),
+      },
+    });
+  await ledger.db.notification.create({
+    data: {
+      userId: a.user.id,
+      channel: 'email',
+      template: 'watch-ending-v1',
+      payloadCiphertext: encryptPii('{}', 'notification'),
+    },
+  });
+  send.mockClear();
+  await service.deliver();
+  await service.deliver();
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0]).toEqual([
+    expect.objectContaining({
+      body: 'Items you watched end within the hour. Open GiddyDeal to bid.',
+    }),
+  ]);
+});

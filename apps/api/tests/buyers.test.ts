@@ -1174,3 +1174,49 @@ it('saved-search alert settings are owner-only and strict', async () => {
     401,
   );
 });
+
+it('ending-soon reminder settings are owner-only and strict', async () => {
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    'X-Device-Id': deviceId,
+    'Content-Type': 'application/json',
+  };
+  const read = async () =>
+    (await fetch(`${url}/buyers/reminders`, { headers })).json();
+  expect(await read()).toEqual({ endingSoon: true });
+  const off = await fetch(`${url}/buyers/reminders`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ endingSoon: false }),
+  });
+  expect(off.status).toBe(200);
+  expect(await read()).toEqual({ endingSoon: false });
+  for (const body of [
+    { endingSoon: 'no' },
+    { endingSoon: true, userId: otherId },
+    {},
+  ])
+    expect(
+      (
+        await fetch(`${url}/buyers/reminders`, {
+          method: 'PATCH',
+          headers,
+          body: JSON.stringify(body),
+        })
+      ).status,
+    ).toBe(400);
+  expect(
+    (await fetch(`${url}/buyers/reminders?userId=${otherId}`, { headers }))
+      .status,
+  ).toBe(400);
+  expect((await fetch(`${url}/buyers/reminders`)).status).toBe(401);
+  // Another buyer's setting is untouched.
+  expect(
+    (
+      await buyers.db.user.findUniqueOrThrow({
+        where: { id: otherId },
+        select: { endingSoonReminders: true },
+      })
+    ).endingSoonReminders,
+  ).toBe(true);
+});

@@ -437,6 +437,12 @@
     display: block;
     color: var(--color-slate-600);
   }
+  /* Watchlist ending-soon reminder switch (2026-11-28). */
+  .agn-watch-reminders {
+    display: grid;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
   /* Saved searches page (2026-11-28). */
   .agn-saved-searches {
     display: grid;

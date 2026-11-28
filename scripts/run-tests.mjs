@@ -42,6 +42,7 @@ const storageDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const liveMonitorDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const watchResultsDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const savedSearchDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
+const watchEndingDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const lotSetupDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const unsoldRelistDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const lotsAdminDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
@@ -80,6 +81,7 @@ try {
   await pool.query(`CREATE DATABASE "${liveMonitorDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${watchResultsDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${savedSearchDatabaseName}"`);
+  await pool.query(`CREATE DATABASE "${watchEndingDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${lotSetupDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${unsoldRelistDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${lotsAdminDatabaseName}"`);
@@ -131,6 +133,8 @@ const watchResultsUrl = new URL(adminUrl);
 watchResultsUrl.pathname = `/${watchResultsDatabaseName}`;
 const savedSearchUrl = new URL(adminUrl);
 savedSearchUrl.pathname = `/${savedSearchDatabaseName}`;
+const watchEndingUrl = new URL(adminUrl);
+watchEndingUrl.pathname = `/${watchEndingDatabaseName}`;
 const lotSetupUrl = new URL(adminUrl);
 lotSetupUrl.pathname = `/${lotSetupDatabaseName}`;
 const unsoldRelistUrl = new URL(adminUrl);
@@ -181,6 +185,7 @@ const env = {
   LIVE_MONITOR_TEST_DATABASE_URL: liveMonitorUrl.href,
   WATCH_RESULTS_TEST_DATABASE_URL: watchResultsUrl.href,
   SAVED_SEARCH_TEST_DATABASE_URL: savedSearchUrl.href,
+  WATCH_ENDING_TEST_DATABASE_URL: watchEndingUrl.href,
   LOT_SETUP_TEST_DATABASE_URL: lotSetupUrl.href,
   UNSOLD_RELIST_TEST_DATABASE_URL: unsoldRelistUrl.href,
   LOTS_ADMIN_TEST_DATABASE_URL: lotsAdminUrl.href,
@@ -267,6 +272,7 @@ for (const url of [
   liveMonitorUrl,
   watchResultsUrl,
   savedSearchUrl,
+  watchEndingUrl,
   lotSetupUrl,
   unsoldRelistUrl,
   lotsAdminUrl,
