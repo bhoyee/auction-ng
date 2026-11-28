@@ -450,6 +450,17 @@ export const lotFormSchema = z
     batchId: z.uuid().nullable().default(null),
     startPriceKobo: koboSchema.refine((v) => v > 0, 'Set a start price.'),
     retailPriceKobo: koboSchema,
+    /**
+     * Optional Buy now price (owner decision 2026-11-28): empty means
+     * auction only; set, buyers see Buy now. Staff with auctions.manage only.
+     */
+    fixedPriceKobo: koboSchema
+      .refine(
+        (v) => v > 0,
+        'Enter a Buy now price above ₦0, or leave it empty.',
+      )
+      .nullable()
+      .default(null),
     runTimeMinutes: runTime,
     details: lotDetailsSchema,
     included: z.array(tag).max(LOT_TAG_MAX),

@@ -131,6 +131,7 @@ function fake() {
     batchId: BATCH.id,
     startPriceKobo: 500_000,
     retailPriceKobo: 21_500_000,
+    fixedPriceKobo: null,
     runTimeMinutes: 1440,
     details: { storage: '256GB' },
     included: ['Phone', 'Charger'],
@@ -204,6 +205,7 @@ function fake() {
     batchId: l.batchId,
     startPriceKobo: l.startPriceKobo,
     retailPriceKobo: l.retailPriceKobo,
+    fixedPriceKobo: l.fixedPriceKobo,
     runTimeMinutes: l.runTimeMinutes,
     details: l.details,
     included: l.included,
@@ -1300,6 +1302,36 @@ test('chooses Top deals and Coming soon from the lot form', async ({
   // "Set a go-live time" opens the Schedule dialog.
   await card.getByRole('button', { name: 'Set a go-live time' }).click();
   await expect(page.getByLabel('Goes live (WAT)')).toBeVisible();
+});
+
+test('sets an optional Buy now price in the lot form', async ({
+  page,
+}, testInfo) => {
+  const api = await open(page);
+  const draft = api.addDraft({ title: 'Hisense 43-inch smart TV' });
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.goto(staffUrl + `/lots/${draft.id}/edit`);
+  const price = page.getByRole('region', { name: 'Price' });
+  const buyNow = price.getByLabel('Buy now price (₦, optional)');
+  await expect(buyNow).toBeEnabled();
+  await expect(buyNow).toHaveValue('');
+  await expect(price).toContainText('Leave empty for auction only.');
+  await buyNow.fill('185000');
+  await page.getByRole('button', { name: 'Save as draft' }).click();
+  await expect.poll(() => draft.fixedPriceKobo).toBe(18_500_000);
+  // Removing it saves auction only.
+  await page.goto(staffUrl + `/lots/${draft.id}/edit`);
+  await expect(buyNow).toHaveValue('185000');
+  for (const width of [360, 768, 1280]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await price.scrollIntoViewIfNeeded();
+    await price.screenshot({
+      path: testInfo.outputPath(`lot-form-buy-now-${width}.png`),
+    });
+  }
+  await buyNow.fill('');
+  await page.getByRole('button', { name: 'Save as draft' }).click();
+  await expect.poll(() => draft.fixedPriceKobo).toBeNull();
 });
 
 test('Coming soon tab after Unsold, with coloured counters', async ({

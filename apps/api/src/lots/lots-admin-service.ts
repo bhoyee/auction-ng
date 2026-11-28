@@ -167,6 +167,8 @@ function formOf(lot: LotRow): LotForm {
     batchId: lot.batchId,
     startPriceKobo: fromLedgerKobo(lot.startPriceKobo),
     retailPriceKobo: fromLedgerKobo(lot.retailPriceKobo),
+    fixedPriceKobo:
+      lot.fixedPriceKobo === null ? null : fromLedgerKobo(lot.fixedPriceKobo),
     // Drafts keep their chosen run time; once scheduled, the real start and
     // end (set by scheduling, relists or extensions) are the run time.
     runTimeMinutes: Math.min(
@@ -916,7 +918,16 @@ export class LotsAdminService {
       .digest('hex');
     return this.db.$transaction(
       async (tx) => {
-        await this.access(tx, actorId, 'inventory.write');
+        const access = await this.access(tx, actorId, 'inventory.write');
+        // Buy now prices are set by staff who manage auctions, as in Unsold
+        // review and the fixed-price endpoint.
+        const buyNowDenied = () =>
+          fieldError(
+            'fixedPriceKobo',
+            'Only staff who manage auctions can set a Buy now price.',
+            409,
+          );
+        const canSetBuyNow = access.permissions.includes('auctions.manage');
         const replay = await this.replay(
           tx,
           'lot-save',
@@ -928,6 +939,8 @@ export class LotsAdminService {
         let result;
         if (!id) {
           const lot = await this.withBatch(tx, v.lot, null);
+          if (lot.fixedPriceKobo !== null && !canSetBuyNow)
+            throw buyNowDenied();
           await this.checkReferences(tx, lot, null);
           const now = new Date();
           const row = await tx.lot.create({
@@ -967,7 +980,9 @@ export class LotsAdminService {
           const blocked = changed.filter(
             (k) =>
               (locks.priceLocked &&
-                (k === 'startPriceKobo' || k === 'retailPriceKobo')) ||
+                (k === 'startPriceKobo' ||
+                  k === 'retailPriceKobo' ||
+                  k === 'fixedPriceKobo')) ||
               (locks.runTimeLocked && k === 'runTimeMinutes') ||
               (locks.categoryLocked && k === 'categoryId') ||
               (locks.locationLocked && k === 'locationId'),
@@ -978,6 +993,8 @@ export class LotsAdminService {
               locks.reason ?? 'This can’t change now.',
               409,
             );
+          if (changed.includes('fixedPriceKobo') && !canSetBuyNow)
+            throw buyNowDenied();
           await this.checkReferences(tx, lot, before.binId);
           // Only a draft's end follows its run time; scheduled and live lots
           // keep the times the scheduler or bid engine set.
@@ -1043,6 +1060,8 @@ export class LotsAdminService {
       batchId: lot.batchId,
       startPriceKobo: BigInt(lot.startPriceKobo),
       retailPriceKobo: BigInt(lot.retailPriceKobo),
+      fixedPriceKobo:
+        lot.fixedPriceKobo === null ? null : BigInt(lot.fixedPriceKobo),
       runTimeMinutes: lot.runTimeMinutes,
       details: lot.details,
       included: lot.included,

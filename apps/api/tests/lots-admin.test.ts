@@ -517,6 +517,93 @@ describe('create, edit and locks', () => {
     });
     expect(stale.status).toBe(409);
   });
+
+  it('sets an optional Buy now price on create and edit for staff who manage auctions', async () => {
+    // Empty means auction only.
+    const plain = await create(people.manager);
+    expect(plain.lot.fixedPriceKobo).toBeNull();
+    const priced = await create(people.manager, { fixedPriceKobo: 1_500_000 });
+    expect(priced.lot.fixedPriceKobo).toBe(1_500_000);
+    expect(
+      (await ledger.db.lot.findUniqueOrThrow({ where: { id: priced.id } }))
+        .fixedPriceKobo,
+    ).toBe(1_500_000n);
+    // Changing and removing it.
+    const changed = await ok(
+      lotEditorSchema,
+      people.manager,
+      `lots/${priced.id}`,
+      'PATCH',
+      {
+        lot: { ...priced.lot, fixedPriceKobo: 1_200_000 },
+        expectedUpdatedAt: priced.updatedAt,
+        idempotencyKey: randomUUID(),
+      },
+    );
+    expect(changed.lot.fixedPriceKobo).toBe(1_200_000);
+    const removed = await ok(
+      lotEditorSchema,
+      people.manager,
+      `lots/${priced.id}`,
+      'PATCH',
+      {
+        lot: { ...changed.lot, fixedPriceKobo: null },
+        expectedUpdatedAt: changed.updatedAt,
+        idempotencyKey: randomUUID(),
+      },
+    );
+    expect(removed.lot.fixedPriceKobo).toBeNull();
+    // Buyers see it once the lot is public.
+    await ledger.db.lot.update({
+      where: { id: plain.id },
+      data: {
+        fixedPriceKobo: 900_000n,
+        status: 'scheduled',
+        startAt: new Date(Date.now() + 86_400_000),
+        endAt: new Date(Date.now() + 2 * 86_400_000),
+      },
+    });
+    const { CatalogueService } =
+      await import('../src/catalogue/catalogue-service');
+    const catalogue = new CatalogueService(
+      process.env.LOTS_ADMIN_TEST_DATABASE_URL,
+    );
+    try {
+      expect((await catalogue.detail(plain.id)).fixedPriceKobo).toBe(900_000);
+    } finally {
+      await catalogue.onModuleDestroy();
+    }
+  });
+
+  it('refuses a Buy now price from intake staff and while prices are locked', async () => {
+    const denied = await call(people.intake, 'lots', 'POST', {
+      lot: form({ fixedPriceKobo: 1_000_000 }),
+      expectedUpdatedAt: null,
+      idempotencyKey: randomUUID(),
+    });
+    expect(denied.status).toBe(409);
+    expect(denied.json).toMatchObject({ field: 'fixedPriceKobo' });
+    // Intake can still edit a lot that already has one, leaving it as is.
+    const priced = await create(people.manager, { fixedPriceKobo: 1_000_000 });
+    await ok(lotEditorSchema, people.intake, `lots/${priced.id}`, 'PATCH', {
+      lot: { ...priced.lot, title: 'Tecno Camon 30, boxed' },
+      expectedUpdatedAt: priced.updatedAt,
+      idempotencyKey: randomUUID(),
+    });
+    const live = await seed('live');
+    const editor = await ok(
+      lotEditorSchema,
+      people.manager,
+      `lots/${live.id}/editor`,
+    );
+    const locked = await call(people.manager, `lots/${live.id}`, 'PATCH', {
+      lot: { ...editor.lot, fixedPriceKobo: 2_000_000 },
+      expectedUpdatedAt: editor.updatedAt,
+      idempotencyKey: randomUUID(),
+    });
+    expect(locked.status).toBe(409);
+    expect(locked.json).toMatchObject({ field: 'fixedPriceKobo' });
+  });
 });
 
 describe('duplicate and delete', () => {
