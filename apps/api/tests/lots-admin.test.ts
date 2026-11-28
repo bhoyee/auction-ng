@@ -641,8 +641,24 @@ describe('supplier label (staff only, 2026-11-28)', () => {
       expectedUpdatedAt: null,
       idempotencyKey: randomUUID(),
     });
-    // Refused before anything is saved (the form also checks it first).
-    expect(bad.status).not.toBe(200);
+    // A plain field error the form shows next to the field, not a 500.
+    expect(bad.status).toBe(400);
+    expect(bad.json).toMatchObject({
+      code: 'FIELD_ERROR',
+      field: 'supplierLabel',
+      message: 'Use letters, numbers, spaces, dashes, dots or slashes.',
+    });
+    const noTitle = await call(manager, 'lots', 'POST', {
+      lot: form({ title: '' }),
+      expectedUpdatedAt: null,
+      idempotencyKey: randomUUID(),
+    });
+    expect(noTitle.status).toBe(400);
+    expect(noTitle.json).toMatchObject({ field: 'title' });
+    const badDelete = await call(manager, `lots/${editor.id}/delete`, 'POST', {
+      reason: 'x',
+    });
+    expect(badDelete.status).toBe(400);
   });
 
   it('refuses a second active lot with the same label from the same supplier', async () => {

@@ -77,6 +77,27 @@ async function inOrder<T extends unknown[]>(
 // Conflicts carry their message to the form (the error filter keeps field errors).
 const conflict = (message: string) => fieldError('form', message, 409);
 type LotDeleteInput = z.infer<typeof lotDeleteSchema>;
+/**
+ * Request bodies and queries: a Zod failure becomes a 400 field error the
+ * form can show next to the field ("lot.title" → "title"), not a 500.
+ */
+function parseLotInput<T extends z.ZodType>(
+  schema: T,
+  input: unknown,
+): z.output<T> {
+  const result = schema.safeParse(input);
+  if (result.success) return result.data;
+  const issue = result.error.issues[0];
+  const path = (issue?.path ?? []).map(String);
+  const field = (path[0] === 'lot' ? path.slice(1) : path).join('.') || 'form';
+  throw fieldError(
+    /^[a-zA-Z][a-zA-Z0-9.]{0,60}$/.test(field) ? field : 'form',
+    issue?.message && !issue.message.startsWith('Invalid')
+      ? issue.message
+      : 'Check this field and try again.',
+    400,
+  );
+}
 // Excel needs the UTF-8 byte-order mark to show ₦ and accents correctly.
 const BOM = String.fromCharCode(0xfeff);
 type Access = Awaited<ReturnType<typeof staffAccess>>;
@@ -316,7 +337,7 @@ export class LotsAdminService {
   // ----------------------------------------------------------- list ----
 
   async list(actorId: string, input: unknown) {
-    const f = lotListQuerySchema.parse(input);
+    const f = parseLotInput(lotListQuerySchema, input);
     return this.db.$transaction(async (tx) => {
       const access = await this.access(tx, actorId, 'inventory.read');
       const canSeeDeleted = access.permissions.includes('records.purge');
@@ -428,8 +449,8 @@ export class LotsAdminService {
   }
 
   async saveView(actorId: string, input: unknown) {
-    const v = lotViewSaveSchema.parse(input);
-    lotListQuerySchema.partial().parse(v.query);
+    const v = parseLotInput(lotViewSaveSchema, input);
+    parseLotInput(lotListQuerySchema.partial(), v.query);
     return this.db.$transaction(async (tx) => {
       await this.access(tx, actorId, 'inventory.read');
       if ((await tx.staffLotView.count({ where: { userId: actorId } })) >= 20)
@@ -471,7 +492,7 @@ export class LotsAdminService {
   }
 
   async savePreferences(actorId: string, input: unknown) {
-    const prefs = lotPreferencesSchema.parse(input);
+    const prefs = parseLotInput(lotPreferencesSchema, input);
     return this.db.$transaction(async (tx) => {
       const access = await this.access(tx, actorId, 'inventory.read');
       const current = (access.user.staffPreferences ?? {}) as Record<
@@ -709,7 +730,7 @@ export class LotsAdminService {
   }
 
   async bids(actorId: string, id: string, input: unknown) {
-    const { cursor } = pageSchema.parse(input);
+    const { cursor } = parseLotInput(pageSchema, input);
     const offset = offsetCursor.read(cursor);
     return this.db.$transaction(async (tx) => {
       const access = await this.access(tx, actorId, 'inventory.read');
@@ -752,7 +773,7 @@ export class LotsAdminService {
   }
 
   async watchers(actorId: string, id: string, input: unknown) {
-    const { cursor } = pageSchema.parse(input);
+    const { cursor } = parseLotInput(pageSchema, input);
     const offset = offsetCursor.read(cursor);
     return this.db.$transaction(async (tx) => {
       const access = await this.access(tx, actorId, 'inventory.read');
@@ -777,7 +798,7 @@ export class LotsAdminService {
   }
 
   async activity(actorId: string, id: string, input: unknown) {
-    const { cursor } = pageSchema.parse(input);
+    const { cursor } = parseLotInput(pageSchema, input);
     const offset = offsetCursor.read(cursor);
     return this.db.$transaction(async (tx) => {
       const access = await this.access(tx, actorId, 'inventory.read');
@@ -934,7 +955,7 @@ export class LotsAdminService {
       return await this.saveOnce(actorId, id, input);
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;
-      const v = lotSaveSchema.parse(input);
+      const v = parseLotInput(lotSaveSchema, input);
       const prior = await this.db.idempotencyKey.findUnique({
         where: {
           scope_key: {
@@ -953,7 +974,7 @@ export class LotsAdminService {
   }
 
   private async saveOnce(actorId: string, id: string | null, input: unknown) {
-    const v = lotSaveSchema.parse(input);
+    const v = parseLotInput(lotSaveSchema, input);
     const requestHash = createHash('sha256')
       .update(
         JSON.stringify({
@@ -1182,7 +1203,7 @@ export class LotsAdminService {
   }
 
   async photos(actorId: string, id: string, input: unknown) {
-    const v = lotPhotoOrderSchema.parse(input);
+    const v = parseLotInput(lotPhotoOrderSchema, input);
     return this.db.$transaction(async (tx) => {
       await this.access(tx, actorId, 'inventory.write');
       const lot = await this.lockLot(tx, id);
@@ -1356,7 +1377,7 @@ export class LotsAdminService {
    * later uses the normal scheduling step.
    */
   async setComingSoon(actorId: string, id: string, input: unknown) {
-    const v = lotComingSoonInputSchema.parse(input);
+    const v = parseLotInput(lotComingSoonInputSchema, input);
     const hash = createHash('sha256')
       .update(`coming-soon:${id}:${v.comingSoon}:${v.expectedUpdatedAt}`)
       .digest('hex');
@@ -1461,7 +1482,7 @@ export class LotsAdminService {
     input: unknown,
     archived: boolean,
   ) {
-    const v = lotVersionSchema.parse(input);
+    const v = parseLotInput(lotVersionSchema, input);
     return this.db.$transaction(async (tx) => {
       await this.access(tx, actorId, 'records.archive');
       const lot = await this.lockLot(tx, id);
@@ -1577,7 +1598,7 @@ export class LotsAdminService {
     input: unknown,
     liveDelete?: (v: LotDeleteInput) => Promise<{ message: string }>,
   ) {
-    const v = lotDeleteSchema.parse(input);
+    const v = parseLotInput(lotDeleteSchema, input);
     const outcome = await this.db.$transaction(async (tx) => {
       const access = await this.access(tx, actorId, 'inventory.read');
       const result = await this.deleteOne(
@@ -1621,7 +1642,7 @@ export class LotsAdminService {
   }
 
   async restore(actorId: string, id: string, input: unknown) {
-    const v = lotVersionSchema.parse(input);
+    const v = parseLotInput(lotVersionSchema, input);
     return this.db.$transaction(async (tx) => {
       await this.access(tx, actorId, 'records.purge');
       const lot = await this.lockLot(tx, id);
@@ -1682,7 +1703,7 @@ export class LotsAdminService {
   // ------------------------------------------------------------- bulk ----
 
   async bulk(actorId: string, input: unknown) {
-    const v = lotBulkSchema.parse(input);
+    const v = parseLotInput(lotBulkSchema, input);
     const hash = createHash('sha256')
       .update(JSON.stringify({ ...v, idempotencyKey: undefined }))
       .digest('hex');
