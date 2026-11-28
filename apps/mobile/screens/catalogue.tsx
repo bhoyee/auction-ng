@@ -52,6 +52,13 @@ import { PhotoBidStatus } from '../components/ui/bid-status-pill';
 import { cardBidStatus } from '@auction-ng/shared/card-bid-status';
 import type { BidStatusState } from '@auction-ng/shared/bid-status-schemas';
 import { useBidStates, useSawLead } from '../lib/bid-status';
+import { useRecentSearches } from '../lib/recent-searches';
+import { searchFromParams, type SearchFilters } from '../lib/mobile-search';
+import {
+  NoResultsCard,
+  RecentSearchChips,
+  SaveSearchBar,
+} from '../components/ui/search-extras';
 export function ProductCard({
   lot,
   upcoming = false,
@@ -233,7 +240,17 @@ export function photoUrl(value?: string | null) {
 }
 export function BrowseScreen({ upcoming = false }: { upcoming?: boolean }) {
   const router = useRouter();
-  const params = useLocalSearchParams<{ mode?: string }>();
+  const params = useLocalSearchParams<{
+    mode?: string;
+    q?: string;
+    categoryId?: string;
+    locationId?: string;
+    maxPriceKobo?: string;
+  }>();
+  const recent = useRecentSearches();
+  const [focused, setFocused] = useState(false);
+  // Filters from a saved search or link; cleared when the buyer types.
+  const [searchExtra, setSearchExtra] = useState<Omit<SearchFilters, 'q'>>({});
   const { width, fontScale } = useWindowDimensions();
   const columns = width >= 1100 ? 4 : width >= 700 ? 3 : 2;
   const [search, setSearch] = useState('');
@@ -264,6 +281,17 @@ export function BrowseScreen({ upcoming = false }: { upcoming?: boolean }) {
     setCursor(undefined);
     setHistory([]);
   }, [params.mode]);
+  // Opened from a saved search or a link: run that exact search.
+  useEffect(() => {
+    const opened = searchFromParams(params);
+    if (!opened) return;
+    const { q, ...extra } = opened;
+    setQuery(q);
+    setSearch(q);
+    setSearchExtra(extra);
+    setCursor(undefined);
+    setHistory([]);
+  }, [params.q, params.categoryId, params.locationId, params.maxPriceKobo]);
   const scheduled = upcoming || mode === 'Upcoming';
   // Search covers every auction, so it never limits itself to Instant Win.
   const instantWin = !scheduled && !search && mode === 'Instant Win';
@@ -272,15 +300,43 @@ export function BrowseScreen({ upcoming = false }: { upcoming?: boolean }) {
       scheduled
         ? readUpcomingWithComingSoon(cursor)
         : search
-          ? createSearchClient(apiUrl).search({ q: search, limit: 20, cursor })
+          ? createSearchClient(apiUrl).search({
+              q: search,
+              limit: 20,
+              cursor,
+              ...searchExtra,
+            })
           : browseDeals(apiUrl, {
               ...filters,
               limit: 20,
               cursor,
               section: collectionSection(mode),
             }),
-    [scheduled, mode, search, cursor, JSON.stringify(filters)],
+    [
+      scheduled,
+      mode,
+      search,
+      cursor,
+      JSON.stringify(filters),
+      JSON.stringify(searchExtra),
+    ],
   );
+  const searched: SearchFilters | null =
+    search && !scheduled ? { q: search, ...searchExtra } : null;
+  // Remember a search once its results have loaded.
+  const { record } = recent;
+  useEffect(() => {
+    if (searched && read.data && !cursor) record(searched.q);
+    // Only when a new search's results arrive.
+  }, [search, read.data === undefined]);
+  const runSearch = (text: string) => {
+    setQuery(text);
+    setSearch(text.trim());
+    setSearchExtra({});
+    setCursor(undefined);
+    setHistory([]);
+    setFocused(false);
+  };
   const bidStates = useBidStates(
     scheduled ? [] : (read.data?.items ?? []).map((lot) => lot.id),
   );
@@ -342,13 +398,28 @@ export function BrowseScreen({ upcoming = false }: { upcoming?: boolean }) {
                 autoCorrect={false}
                 style={n.browseSearchInput}
                 value={query}
+                onFocus={() => setFocused(true)}
+                onBlur={() => setTimeout(() => setFocused(false), 150)}
+                onSubmitEditing={() => runSearch(query)}
                 onChangeText={(text) => {
                   setQuery(text);
+                  setSearchExtra({});
                   setCursor(undefined);
                   setHistory([]);
                 }}
               />
             </View>
+            {focused && query.trim().length < 2 && (
+              <RecentSearchChips
+                items={recent.items}
+                onPick={runSearch}
+                onRemove={recent.remove}
+                onClear={recent.clear}
+              />
+            )}
+            {searched && (read.data?.items.length ?? 0) > 0 && (
+              <SaveSearchBar search={searched} />
+            )}
             <CatalogueFilter
               value={filters}
               onChange={(value) => {
@@ -404,6 +475,20 @@ export function BrowseScreen({ upcoming = false }: { upcoming?: boolean }) {
                   See all deals
                 </Button>
               </View>
+            ) : searched ? (
+              <NoResultsCard
+                search={searched}
+                categories={categories.data?.items ?? []}
+                onSearch={runSearch}
+                onCategory={(categoryId) => {
+                  setQuery('');
+                  setSearch('');
+                  setSearchExtra({});
+                  setFilters((value) => ({ ...value, categoryId }));
+                  setCursor(undefined);
+                  setHistory([]);
+                }}
+              />
             ) : (
               <View style={n.surface}>
                 <Body>No matching deals. Try another search.</Body>
