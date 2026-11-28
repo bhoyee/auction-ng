@@ -244,6 +244,8 @@ export function validateLotCsv(text: string, ctx: LotCsvContext): LotCsvResult {
       row,
       lot: {
         title,
+        // CSV import has no supplier label column; add it on the lot.
+        supplierLabel: null,
         description,
         condition: condition as (typeof databaseValues.lotConditions)[number],
         categoryId: ctx.categoryId,

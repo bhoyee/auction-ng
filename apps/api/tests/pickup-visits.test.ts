@@ -134,12 +134,17 @@ it('lists only handed-over items, including partial and legacy pickups, without 
     lineIds: [first.id],
     finishVisit: false,
   });
-  const lot = await ledger.db.lot.findUniqueOrThrow({
+  const lot = await ledger.db.lot.update({
     where: { id: first.lotId },
+    data: { supplierLabel: 'JUMIA-77-B' },
   });
   const page = await service.history(staff, { limit: 10, q: f.invoice.number });
   expect(page.items.map((item) => item.id)).toEqual([first.id]);
+  // Staff can also find a handover by the supplier sticker code.
+  const byLabel = await service.history(staff, { limit: 10, q: 'jumia-77' });
+  expect(byLabel.items.map((item) => item.id)).toEqual([first.id]);
   expect(page.items[0]).toMatchObject({
+    supplierLabel: 'JUMIA-77-B',
     itemNumber: lot.lotNumber,
     invoiceNumber: f.invoice.number,
     staffName: 'Synthetic pickup buyer',
@@ -242,7 +247,25 @@ it('uses one visit for multiple orders and repeated token/short-code scans', asy
   expect(new Set(visits.map((v) => v.id)).size).toBe(1);
   const visit = visits[0];
   if (!visit) throw Error('Missing visit');
-  expect((await service.items(staff, visit.id, 50)).items).toHaveLength(3);
+  const scanned = await service.items(staff, visit.id, 50);
+  expect(scanned.items).toHaveLength(3);
+  // After the scan, each item shows its supplier sticker code (if any), and
+  // staff can filter the checklist by it.
+  const tagged = scanned.items[0];
+  if (!tagged) throw Error('Missing item');
+  await ledger.db.lot.update({
+    where: { id: tagged.lotId },
+    data: { supplierLabel: 'SLOT-9-ABC' },
+  });
+  const withLabel = await service.items(staff, visit.id, 50);
+  expect(
+    withLabel.items.find((item) => item.id === tagged.id)?.supplierLabel,
+  ).toBe('SLOT-9-ABC');
+  expect(
+    (
+      await service.items(staff, visit.id, 50, undefined, 'slot-9-abc')
+    ).items.map((item) => item.id),
+  ).toEqual([tagged.id]);
   expect(
     await ledger.db.auditLog.count({
       where: { entityId: visit.id, action: 'pickup.visit.scan' },

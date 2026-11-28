@@ -7,6 +7,7 @@ import {
   LOT_MAX_PHOTOS,
   LOT_RUN_TIME_PRESETS,
   LOT_TITLE_MAX,
+  SUPPLIER_LABEL_MAX,
   lotFormSchema,
   type LotEditor,
   type LotForm,
@@ -40,6 +41,8 @@ import { conditionLabel, hoursLabel, wat } from './lots-ui';
 type Catalogue = ReturnType<typeof createCatalogueClient>;
 type State = {
   title: string;
+  /** Staff-only supplier sticker code. */
+  supplierLabel?: string | null;
   description: string;
   condition: string;
   categoryId: string;
@@ -97,6 +100,7 @@ const toForm = (s: State) =>
     startPriceKobo: s.startPriceKobo,
     retailPriceKobo: s.retailPriceKobo ?? 0,
     fixedPriceKobo: s.fixedPriceKobo || null,
+    supplierLabel: s.supplierLabel?.trim() || null,
   });
 
 /** Browser-side compression: WebP, longest side 2000 px, when it's smaller. */
@@ -954,6 +958,15 @@ export function LotFormPage({
               hint={`Brand, model, size or capacity, colour. ${LOT_TITLE_MAX} characters max.`}
               error={errors.title}
               onChange={(e) => set('title', e.target.value)}
+            />
+            <Input
+              label="Supplier label (optional)"
+              value={state.supplierLabel ?? ''}
+              maxLength={SUPPLIER_LABEL_MAX}
+              disabled={!editable}
+              hint="The code on the sticker the item arrived with, so the warehouse can find it. Staff only; buyers never see it."
+              error={errors.supplierLabel}
+              onChange={(e) => set('supplierLabel', e.target.value || null)}
             />
             <div className="lv-lot-grid2">
               <Select

@@ -556,6 +556,9 @@ export class RelistService {
             binId: old.binId,
             brandId: old.brandId,
             supplierId: old.supplierId,
+            // The same physical item, so its sticker code moves with it; the
+            // old lot has ended, so it no longer counts as active.
+            supplierLabel: old.supplierLabel,
             batchId: old.batchId,
             details: old.details ?? {},
             autoRelistEnabled: old.autoRelistEnabled,

@@ -64,6 +64,8 @@ export const pickupVisitItemSchema = z
     id: z.uuid(),
     lotId: z.uuid(),
     itemNumber: z.string(),
+    /** Staff-only supplier sticker code (2026-11-28). */
+    supplierLabel: z.string().nullable().default(null),
     title: z.string(),
     invoiceNumber: z.string(),
   })
@@ -130,6 +132,7 @@ export const collectionHistoryPageSchema = z
           .object({
             id: z.uuid(),
             itemNumber: z.string(),
+            supplierLabel: z.string().nullable().default(null),
             title: z.string(),
             invoiceNumber: z.string(),
             buyerName: z.string(),

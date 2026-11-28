@@ -1,4 +1,5 @@
 'use client';
+import { SupplierLabelTag } from '@auction-ng/ui/web/supplier-label';
 import { useEffect, useRef, useState } from 'react';
 import { createPickupVisitClient } from '@auction-ng/api-client/pickup-visits';
 import { ApiError } from '@auction-ng/api-client/auth';
@@ -462,8 +463,9 @@ export function ActivePickupDesk({
                           <span>
                             <strong>{item.title}</strong>
                             <small>
-                              Item {item.itemNumber} · Order{' '}
-                              {item.invoiceNumber}
+                              Item {item.itemNumber}{' '}
+                              <SupplierLabelTag label={item.supplierLabel} /> ·
+                              Order {item.invoiceNumber}
                             </small>
                           </span>
                         </label>
@@ -583,7 +585,9 @@ export function ActivePickupDesk({
         <ul>
           {confirmation?.lineIds.map((id) => (
             <li key={id}>
-              {selected[id]?.itemNumber} — {selected[id]?.title}
+              {selected[id]?.itemNumber}{' '}
+              <SupplierLabelTag label={selected[id]?.supplierLabel} compact /> —{' '}
+              {selected[id]?.title}
             </li>
           ))}
         </ul>

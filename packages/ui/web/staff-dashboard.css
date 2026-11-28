@@ -1850,3 +1850,25 @@ html[data-staff-reduce-motion='true'] .agn-dialog * {
   min-height: 48px;
   text-decoration: none;
 }
+
+/* Supplier label: the item's own sticker code, staff only (2026-11-28). */
+.lv-supplier-label {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--color-outbid-600) 45%, transparent);
+  border-radius: var(--radius-badge);
+  background: color-mix(
+    in srgb,
+    var(--color-outbid-600) 9%,
+    var(--color-surface)
+  );
+  color: var(--color-outbid-600);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  vertical-align: middle;
+}

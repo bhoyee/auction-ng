@@ -89,6 +89,7 @@ async function fixture(page: Page, pickup = true, pickupApp = false) {
             id: randomUUID(),
             lotId: randomUUID(),
             itemNumber: 'LV8J7H6G',
+            supplierLabel: 'KONGA-A1-0042',
             title: 'Demo headphones',
             invoiceNumber: 'INV8J7H6G',
           },
@@ -156,6 +157,25 @@ test('overview check-in dialog handles errors and opens the registered buyer che
   await expect(
     page.getByText('Buyer checked in. Verify the items below before handover.'),
   ).toBeVisible();
+  // The supplier sticker code shows in red next to the item number.
+  const tag = page.locator('.lv-supplier-label', { hasText: 'KONGA-A1-0042' });
+  await expect(tag).toBeVisible();
+  expect(await tag.evaluate((node) => getComputedStyle(node).color)).not.toBe(
+    await page
+      .getByText('Demo headphones', { exact: true })
+      .evaluate((node) => getComputedStyle(node).color),
+  );
+  const checklist = page.locator('section', {
+    has: page.getByRole('heading', { name: 'Collection checklist' }),
+  });
+  for (const width of [360, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await tag.scrollIntoViewIfNeeded();
+    await checklist.first().screenshot({
+      path: test.info().outputPath(`checklist-supplier-label-${width}.png`),
+    });
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page
     .locator('.lv-staff-heading')
     .getByRole('button', { name: 'Check in a buyer', exact: true })

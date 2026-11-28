@@ -1,4 +1,5 @@
 'use client';
+import { SupplierLabelTag } from '@auction-ng/ui/web/supplier-label';
 import { useEffect, useRef, useState } from 'react';
 import { formatNaira, type LotView } from '@auction-ng/shared';
 import { ApiError } from '@auction-ng/api-client/auth';
@@ -177,8 +178,9 @@ export function LotViewPage({
             }}
           />
           <p className="lv-lot-meta">
-            <b>{e.lotNumber}</b> · {view.categoryPath} ·{' '}
-            {conditionLabel(lot.condition)} · {view.locationName}
+            <b>{e.lotNumber}</b> <SupplierLabelTag label={lot.supplierLabel} />{' '}
+            · {view.categoryPath} · {conditionLabel(lot.condition)} ·{' '}
+            {view.locationName}
             {view.binCode ? `, bin ${view.binCode}` : ', no bin'}
             {view.supplierName ? ` · ${view.supplierName}` : ''}
           </p>

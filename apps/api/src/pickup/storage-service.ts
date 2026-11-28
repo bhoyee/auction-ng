@@ -357,10 +357,10 @@ export class PickupStorageService {
       const filters = [
         v.locationId ? Prisma.sql`f.location_id=${v.locationId}::uuid` : null,
         v.reference
-          ? Prisma.sql`upper(l.lot_number)=${normalisePickupReference(v.reference)}`
+          ? Prisma.sql`(upper(l.lot_number)=${normalisePickupReference(v.reference)} OR upper(regexp_replace(l.supplier_label, '[^A-Za-z0-9-]', '', 'g'))=${normalisePickupReference(v.reference)})`
           : null,
         v.search
-          ? Prisma.sql`(l.title ILIKE ${like} OR l.lot_number ILIKE ${like} OR i.number ILIKE ${like} OR u.name ILIKE ${like})`
+          ? Prisma.sql`(l.title ILIKE ${like} OR l.lot_number ILIKE ${like} OR l.supplier_label ILIKE ${like} OR i.number ILIKE ${like} OR u.name ILIKE ${like})`
           : null,
         cursor
           ? Prisma.sql`(f.created_at, il.id) > (${new Date(cursor.paidAt)}::timestamptz, ${cursor.invoiceLineId}::uuid)`
@@ -371,6 +371,7 @@ export class PickupStorageService {
           line_id: string;
           lot_id: string;
           reference: string;
+          supplier_label: string | null;
           title: string;
           invoice_number: string;
           buyer_name: string;
@@ -381,7 +382,7 @@ export class PickupStorageService {
           policy_enabled: boolean;
         }[]
       >`SELECT il.id AS line_id, l.id AS lot_id, l.lot_number AS reference,
-          l.title, i.number AS invoice_number, u.name AS buyer_name,
+          l.supplier_label, l.title, i.number AS invoice_number, u.name AS buyer_name,
           f.location_id, loc.name AS location, f.created_at AS paid_at,
           (SELECT coalesce(li.thumbnail_url, li.url) FROM lot_images li
             WHERE li.lot_id=l.id ORDER BY li.sort_order LIMIT 1) AS thumbnail,
@@ -421,6 +422,7 @@ export class PickupStorageService {
           invoiceLineId: r.line_id,
           lotId: r.lot_id,
           reference: r.reference,
+          supplierLabel: r.supplier_label,
           title: r.title,
           invoiceNumber: r.invoice_number,
           buyerName: r.buyer_name,

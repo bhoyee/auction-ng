@@ -1,4 +1,5 @@
 'use client';
+import { SupplierLabelTag } from '@auction-ng/ui/web/supplier-label';
 import { useEffect, useState } from 'react';
 import { createPickupVisitClient } from '@auction-ng/api-client/pickup-visits';
 import { ApiError } from '@auction-ng/api-client/auth';
@@ -111,7 +112,9 @@ export function CollectionHistory({
                     <td>
                       <strong>{item.title}</strong>
                       <small>
-                        {item.itemNumber} · {item.invoiceNumber}
+                        {item.itemNumber}{' '}
+                        <SupplierLabelTag label={item.supplierLabel} compact />{' '}
+                        · {item.invoiceNumber}
                       </small>
                     </td>
                     <td>

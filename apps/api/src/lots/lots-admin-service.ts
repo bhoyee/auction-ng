@@ -158,9 +158,51 @@ async function audit(
   });
 }
 
+const NO_SUPPLIER = '00000000-0000-0000-0000-000000000000';
+/**
+ * Supplier labels are unique per supplier among active lots (draft,
+ * scheduled, live); see migration 20261128150000_lot_supplier_label.
+ */
+async function assertSupplierLabelFree(
+  tx: Tx,
+  label: string | null,
+  supplierId: string | null,
+  exceptId: string | null,
+) {
+  if (!label) return;
+  const [clash] = await tx.$queryRaw<{ lot_number: string }[]>`
+    SELECT lot_number FROM lots
+    WHERE supplier_label IS NOT NULL
+      AND lower(supplier_label) = lower(${label})
+      AND COALESCE(supplier_id, ${NO_SUPPLIER}::uuid) = COALESCE(${supplierId}::uuid, ${NO_SUPPLIER}::uuid)
+      AND deleted_at IS NULL
+      AND status IN ('draft', 'scheduled', 'open', 'closing')
+      AND (${exceptId}::uuid IS NULL OR id <> ${exceptId}::uuid)
+    LIMIT 1`;
+  if (clash) throw supplierLabelTaken(label, clash.lot_number);
+}
+function supplierLabelTaken(label: string, lotNumber?: string) {
+  return fieldError(
+    'supplierLabel',
+    lotNumber
+      ? `Another active lot (${lotNumber}) already uses supplier label ${label}. Check the sticker, or edit that lot first.`
+      : `Another active lot already uses supplier label ${label}. Check the sticker, or edit that lot first.`,
+    409,
+  );
+}
+/** A race past the check above hits the partial unique index instead. */
+function isSupplierLabelClash(error: unknown) {
+  const e = error as { meta?: unknown; message?: string };
+  return (
+    String(e?.message ?? '').includes('lots_supplier_label_active_uniq') ||
+    JSON.stringify(e?.meta ?? '').includes('lots_supplier_label_active_uniq')
+  );
+}
+
 function formOf(lot: LotRow): LotForm {
   return {
     title: lot.title,
+    supplierLabel: lot.supplierLabel,
     description: lot.description,
     condition: lot.condition as LotForm['condition'],
     categoryId: lot.categoryId,
@@ -295,6 +337,7 @@ export class LotsAdminService {
           return {
             id: r.id,
             lotNumber: r.lot_number,
+            supplierLabel: r.supplier_label,
             title: r.title,
             thumbnailUrl: r.thumbnail_url,
             categoryName: r.category_name,
@@ -946,17 +989,29 @@ export class LotsAdminService {
           if (lot.fixedPriceKobo !== null && !canSetBuyNow)
             throw buyNowDenied();
           await this.checkReferences(tx, lot, null);
+          await assertSupplierLabelFree(
+            tx,
+            lot.supplierLabel,
+            lot.supplierId,
+            null,
+          );
           const now = new Date();
-          const row = await tx.lot.create({
-            data: {
-              ...this.data(lot),
-              status: 'draft',
-              createdById: actorId,
-              startAt: now,
-              endAt: new Date(now.getTime() + v.lot.runTimeMinutes * 60_000),
-            },
-            include: { settlement: true, images: true },
-          });
+          const row = await tx.lot
+            .create({
+              data: {
+                ...this.data(lot),
+                status: 'draft',
+                createdById: actorId,
+                startAt: now,
+                endAt: new Date(now.getTime() + v.lot.runTimeMinutes * 60_000),
+              },
+              include: { settlement: true, images: true },
+            })
+            .catch((error: unknown) => {
+              if (lot.supplierLabel && isSupplierLabelClash(error))
+                throw supplierLabelTaken(lot.supplierLabel);
+              throw error;
+            });
           result = (await this.editorOf(tx, row)).editor;
           await audit(tx, actorId, 'lots.created', row.id, null, lot);
         } else {
@@ -1000,6 +1055,16 @@ export class LotsAdminService {
           if (changed.includes('fixedPriceKobo') && !canSetBuyNow)
             throw buyNowDenied();
           await this.checkReferences(tx, lot, before.binId);
+          if (
+            changed.includes('supplierLabel') ||
+            changed.includes('supplierId')
+          )
+            await assertSupplierLabelFree(
+              tx,
+              lot.supplierLabel,
+              lot.supplierId,
+              id,
+            );
           // Only a draft's end follows its run time; scheduled and live lots
           // keep the times the scheduler or bid engine set.
           const timing =
@@ -1010,20 +1075,26 @@ export class LotsAdminService {
                   ),
                 }
               : {};
-          const row = await tx.lot.update({
-            where: { id },
-            data: {
-              ...this.data(lot),
-              ...timing,
-              updatedAt: new Date(
-                Math.max(Date.now(), before.updatedAt.getTime() + 1),
-              ),
-            },
-            include: {
-              settlement: true,
-              images: { orderBy: { sortOrder: 'asc' } },
-            },
-          });
+          const row = await tx.lot
+            .update({
+              where: { id },
+              data: {
+                ...this.data(lot),
+                ...timing,
+                updatedAt: new Date(
+                  Math.max(Date.now(), before.updatedAt.getTime() + 1),
+                ),
+              },
+              include: {
+                settlement: true,
+                images: { orderBy: { sortOrder: 'asc' } },
+              },
+            })
+            .catch((error: unknown) => {
+              if (lot.supplierLabel && isSupplierLabelClash(error))
+                throw supplierLabelTaken(lot.supplierLabel);
+              throw error;
+            });
           result = (
             await this.editorOf(
               tx,
@@ -1034,8 +1105,10 @@ export class LotsAdminService {
             ...lot,
             changed,
           });
-          if (locks.tellBuyers && changed.length)
-            await this.tellBuyers(tx, actorId, id, changed);
+          // The supplier label is staff-only: never tell buyers about it.
+          const public_ = changed.filter((k) => k !== 'supplierLabel');
+          if (locks.tellBuyers && public_.length)
+            await this.tellBuyers(tx, actorId, id, public_);
         }
         await this.remember(
           tx,
@@ -1054,6 +1127,7 @@ export class LotsAdminService {
   private data(lot: LotForm) {
     return {
       title: lot.title,
+      supplierLabel: lot.supplierLabel,
       description: lot.description,
       condition: lot.condition,
       categoryId: lot.categoryId,
@@ -1579,6 +1653,7 @@ export class LotsAdminService {
       }
       // A deleted scheduled lot had its schedule cancelled; it comes back as
       // a draft to schedule again.
+      await assertSupplierLabelFree(tx, lot.supplierLabel, lot.supplierId, id);
       await tx.lot.update({
         where: { id },
         data: {

@@ -1,4 +1,5 @@
 'use client';
+import { SupplierLabelTag } from '@auction-ng/ui/web/supplier-label';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   TriangleAlert as AlertTriangle,
@@ -548,7 +549,12 @@ export function PickupPrepare({
                           <div>
                             <strong>{item.title}</strong>
                             <small>
-                              {item.reference} · {item.invoiceNumber}
+                              {item.reference}{' '}
+                              <SupplierLabelTag
+                                label={item.supplierLabel}
+                                compact
+                              />{' '}
+                              · {item.invoiceNumber}
                             </small>
                           </div>
                         </div>
@@ -641,7 +647,8 @@ export function PickupPrepare({
             {target.map((c) => (
               <li key={c.invoiceLineId}>
                 <span>
-                  <strong>{c.reference}</strong> {c.title}
+                  <strong>{c.reference}</strong>{' '}
+                  <SupplierLabelTag label={c.supplierLabel} compact /> {c.title}
                 </span>
                 <small>
                   {c.buyerName} · {c.location}

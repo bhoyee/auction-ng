@@ -825,6 +825,21 @@ it('lists paid pickup items awaiting preparation, oldest first, without starting
       })
     ).items.filter((i) => i.invoiceLineId === middle.id),
   ).toEqual([]);
+  // Staff can scan or type the supplier sticker code too (2026-11-28).
+  await ledger.db.lot.update({
+    where: { id: lot.id },
+    data: { supplierLabel: 'KONGA 2611-28/A1' },
+  });
+  for (const reference of ['KONGA2611-28A1', 'konga 2611-28a1']) {
+    const hit = await service.prepareQueue(f.admin, { reference });
+    expect(hit.items.map((i) => i.invoiceLineId)).toEqual([middle.id]);
+    expect(hit.items[0]?.supplierLabel).toBe('KONGA 2611-28/A1');
+  }
+  const byLabel = await service.prepareQueue(f.admin, {
+    locationId: f.centre.id,
+    search: '2611-28/A1',
+  });
+  expect(byLabel.items.map((i) => i.invoiceLineId)).toEqual([middle.id]);
   const searched = await service.prepareQueue(f.admin, {
     locationId: f.centre.id,
     search: lot.title.slice(-12),

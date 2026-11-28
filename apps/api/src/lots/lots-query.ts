@@ -55,7 +55,7 @@ export function filterSql(f: LotListFilters) {
   if (f.search) {
     const like = `%${f.search.replace(/[\\%_]/g, '\\$&')}%`;
     parts.push(
-      sql`(l.title ILIKE ${like} OR l.lot_number ILIKE ${like} OR b.code ILIKE ${like} OR sp.name ILIKE ${like} OR ba.code ILIKE ${like})`,
+      sql`(l.title ILIKE ${like} OR l.lot_number ILIKE ${like} OR l.supplier_label ILIKE ${like} OR b.code ILIKE ${like} OR sp.name ILIKE ${like} OR ba.code ILIKE ${like})`,
     );
   }
   if (f.categoryIds?.length)
@@ -286,13 +286,14 @@ export type LotRowData = {
   created_at: Date;
   updated_at: Date;
   coming_soon_at: Date | null;
+  supplier_label: string | null;
 };
 
 /** The page's rows, with counts per lot from indexed lookups. */
 export async function rowDetails(tx: Tx, ids: string[]) {
   if (!ids.length) return [];
   const rows = await tx.$queryRaw<LotRowData[]>`
-    SELECT l.id::text, l.lot_number, l.title,
+    SELECT l.id::text, l.lot_number, l.supplier_label, l.title,
       (SELECT COALESCE(i.thumbnail_url, i.url) FROM lot_images i WHERE i.lot_id = l.id ORDER BY i.sort_order LIMIT 1) AS thumbnail_url,
       c.name AS category_name, c.icon AS category_icon,
       COALESCE(c.min_photos, pc.min_photos) AS min_photos,
