@@ -152,6 +152,7 @@ export function LotViewPage({
     lotNumber: e.lotNumber,
     title: lot.title,
     stageLabel: stageLabel[e.stage],
+    live: e.stage === 'live',
     bids: view.bids,
     binCode: view.binCode,
     updatedAt: e.updatedAt,

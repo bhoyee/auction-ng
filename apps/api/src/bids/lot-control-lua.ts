@@ -33,6 +33,9 @@ if stage=='begin' then
  local book=redis.call('GET',p..'lot:'..lotId);if not book then return encode({status='unavailable'}) end
  local lot=cjson.decode(book)
  if not lot.open or lot.launching or (lot.streamId or '0-0')~=ARGV[5] then return encode({status='stale'}) end
+ -- Deleting a live lot needs no bids: checked here, atomically with the fence,
+ -- so no bid can be accepted between the check and the delete.
+ if ARGV[8]=='empty' and lot.leader and lot.leader~=cjson.null then return encode({status='has_bids'}) end
  local effective=lot.pausedAt or now
  if effective>=lot.endsAt then return encode({status='stale'}) end
  if (op=='pause' and lot.pausedAt) or (op=='resume' and not lot.pausedAt) then return encode({status='stale'}) end
