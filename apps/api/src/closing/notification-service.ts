@@ -64,6 +64,13 @@ import {
   scanSavedSearches,
 } from '../saved-searches/saved-search-alerts';
 import {
+  WATCH_ENDING_TEMPLATE,
+  enqueueWatchEndingReminders,
+  watchEndingItems,
+  watchEndingMailSchema,
+} from './watch-ending';
+import { watchEndingEmail } from './watch-ending-email';
+import {
   STAFF_INVITE_TEMPLATE,
   staffInviteEmail,
   staffInviteMailSchema,
@@ -111,6 +118,15 @@ export class NotificationService {
       }
     }
     if (!supportOnly) await enqueueWatchLaunches(this.ledger.db);
+    if (!supportOnly) {
+      try {
+        await enqueueWatchEndingReminders(this.ledger.db);
+      } catch {
+        console.warn(
+          'Ending-soon reminders will retry; other notification delivery continues.',
+        );
+      }
+    }
     if (!supportOnly) {
       try {
         await scanSavedSearches(
@@ -164,7 +180,7 @@ export class NotificationService {
             >`SELECT id FROM notifications WHERE template IN ('support-v1','staff-activity-v1') AND status='pending' ORDER BY created_at,id LIMIT ${batchSize} FOR UPDATE SKIP LOCKED`
           : await tx.$queryRaw<
               { id: string }[]
-            >`SELECT id FROM notifications WHERE template IN ('auction-result-v1','watch-lost-v1','watch-launch-v1','outbid-v1','lot-message-v1','withdrawal-v1','support-v1','prebid-v1','bid-cancellation-v1','staff-refund-v1','invoice-v1','pickup-storage-v1','welcome-v1','bid-placed-v1','wallet-funded-v1','saved-search-instant-v1','saved-search-digest-v1','staff-invite-v1') AND status='pending' ORDER BY created_at,id LIMIT ${batchSize} FOR UPDATE SKIP LOCKED`;
+            >`SELECT id FROM notifications WHERE template IN ('auction-result-v1','watch-lost-v1','watch-launch-v1','outbid-v1','lot-message-v1','withdrawal-v1','support-v1','prebid-v1','bid-cancellation-v1','staff-refund-v1','invoice-v1','pickup-storage-v1','welcome-v1','bid-placed-v1','wallet-funded-v1','saved-search-instant-v1','saved-search-digest-v1','staff-invite-v1','watch-ending-v1') AND status='pending' ORDER BY created_at,id LIMIT ${batchSize} FOR UPDATE SKIP LOCKED`;
         for (const { id } of rows) {
           const row = await tx.notification.findUniqueOrThrow({
             where: { id },
@@ -245,6 +261,34 @@ export class NotificationService {
             await tx.notification.update({
               where: { id },
               data: { status: 'failed' },
+            });
+            continue;
+          }
+          if (row.template === WATCH_ENDING_TEMPLATE) {
+            // Items bid on, unwatched or closed since are left out; nothing
+            // is sent when none are left or reminders were switched off.
+            const mail = watchEndingMailSchema.safeParse(payload.message);
+            const found = mail.success
+              ? await watchEndingItems(tx, row.userId, mail.data)
+              : undefined;
+            const content = found
+              ? watchEndingEmail(found.items, found.user?.name)
+              : null;
+            if (!content) {
+              await tx.notification.update({
+                where: { id },
+                data: { status: 'failed' },
+              });
+              continue;
+            }
+            await delivery.send(
+              email,
+              content,
+              `auction-ng/notification/${row.id}`,
+            );
+            await tx.notification.update({
+              where: { id },
+              data: { status: 'sent', sentAt: new Date() },
             });
             continue;
           }

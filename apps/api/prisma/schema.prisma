@@ -102,6 +102,7 @@ model User {
   storagePayments PickupStoragePayment[]
   staffPreferences Json @default("{}") @map("staff_preferences") @db.JsonB
   savedSearchDigest Boolean @default(true) @map("saved_search_digest")
+  endingSoonReminders Boolean @default(true) @map("ending_soon_reminders")
   savedSearchMatches SavedSearchMatch[]
   hiddenFromStaffDirectory Boolean @default(false) @map("hidden_from_staff_directory")
   archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
@@ -919,6 +920,7 @@ model BidAcceptance {
 model Watchlist {
   launchRemindedVersion Int? @map("launch_reminded_version")
   liveNotifiedVersion Int? @map("live_notified_version")
+  endingRemindedVersion Int? @map("ending_reminded_version")
   userId    String   @map("user_id") @db.Uuid
   lotId     String   @map("lot_id") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)

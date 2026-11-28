@@ -2939,6 +2939,7 @@ Indexes (including those backing primary/unique keys):
 | staff_preferences           | jsonb                       | No       | '{}'::jsonb                     |
 | hidden_from_staff_directory | boolean                     | No       | false                           |
 | saved_search_digest         | boolean                     | No       | true                            |
+| ending_soon_reminders       | boolean                     | No       | true                            |
 
 Relations and constraints:
 
@@ -3073,6 +3074,7 @@ Indexes (including those backing primary/unique keys):
 | result_handled_at       | timestamp(3) with time zone | Yes      | —                 |
 | launch_reminded_version | integer                     | Yes      | —                 |
 | live_notified_version   | integer                     | Yes      | —                 |
+| ending_reminded_version | integer                     | Yes      | —                 |
 
 Relations and constraints:
 

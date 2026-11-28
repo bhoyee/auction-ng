@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Patch,
   Get,
   HttpCode,
   Inject,
@@ -37,6 +38,7 @@ import {
   pageQuerySchema,
   watchInputSchema,
   watchCountSchema,
+  buyerRemindersSchema,
   watchPageSchema,
   watchStatusInputSchema,
   watchStatusSchema,
@@ -265,6 +267,41 @@ export class BuyerController {
     return this.buyers.bidStatus(
       userId,
       parse(bidStatusInputSchema, body).lotIds,
+    );
+  }
+  @Get('reminders')
+  @ApiOperation({
+    summary:
+      'Your reminder settings: ending-soon reminders for watched items you have not bid on.',
+  })
+  @ApiOkResponse({ schema: schema(buyerRemindersSchema) })
+  reminders(
+    @Query() query: unknown,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    const userId = owner(request, response);
+    parse(z.object({}).strict(), query);
+    return this.buyers.reminders(userId);
+  }
+  @Patch('reminders')
+  @ApiOperation({
+    summary:
+      'Turn ending-soon reminders (about an hour before a watched item ends) on or off.',
+  })
+  @ApiBody({ schema: schema(buyerRemindersSchema) })
+  @ApiOkResponse({ schema: schema(buyerRemindersSchema) })
+  setReminders(
+    @Body() body: unknown,
+    @Query() query: unknown,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    const userId = owner(request, response);
+    parse(z.object({}).strict(), query);
+    return this.buyers.setReminders(
+      userId,
+      parse(buyerRemindersSchema, body).endingSoon,
     );
   }
   @Get('watchlist/count')

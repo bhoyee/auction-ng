@@ -61,6 +61,10 @@ export const policyContent = {
         text: 'When you save a search, we keep its words and filters (up to 20) and the new deals that matched it. We tell you about a match in your notifications, and by email in one daily summary at 8:00 am WAT, or straight away for searches where you choose it (up to 3 such emails a day). Turn emails off or remove a search on the Saved searches page at any time.',
       },
       {
+        title: 'Ending-soon reminders',
+        text: 'About an hour before an item on your watchlist ends, if you haven’t bid on it, we remind you in your notifications, with a phone notification if you use the app, and in one email listing the items. Turn reminders off on your Watchlist page at any time.',
+      },
+      {
         title: 'Support conversations',
         text: 'Customer service stores your messages, attached images and conversation status so our authorised support team can help you. Private staff notes are not shown to buyers. The guided assistant uses predefined help topics; your messages are not sent to a generative AI provider. Support messages and images are encrypted at rest. Email notifications link back to your conversation rather than including its contents. Never send passwords, verification codes, BVN, full card details or pickup passes in chat.',
       },

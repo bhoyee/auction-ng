@@ -39,6 +39,7 @@
     "./search-history": "./src/search-history.ts",
     "./search-history-schemas": "./src/search-history-schemas.ts",
     "./saved-search-schemas": "./src/saved-search-schemas.ts",
+    "./buyer-reminder-schemas": "./src/buyer-reminder-schemas.ts",
     "./bid-schemas": "./src/bid-schemas.ts",
     "./closing": "./src/closing.ts",
     "./relist-schemas": "./src/relist-schemas.ts",

@@ -350,3 +350,5 @@ Recent searches (2026-11-27, search & retention step 1): guests keep 8 recent se
 No-results page (2026-11-27, search & retention step 2): no-results panel with tips, save search (hidden until step 3 alerts), category links and closing-next deals; saved searches API with 20 per buyer. Tests in apps/api/tests/buyers.test.ts.
 
 Saved-search alerts (2026-11-28, search & retention step 3): in-app alert per saved search when matching items go live, daily 08:00 WAT digest email, optional straight-away emails (3 a day), `/saved-searches` page, account badge, homepage row and save button on search results; `SAVED_SEARCHES_ENABLED` on. Tests in apps/api/tests/saved-search-alerts.test.ts and apps/api/tests/buyers.test.ts.
+
+Ending-soon reminders (2026-11-28, search & retention step 5): bell notice per watched item not bid on about an hour before it ends, one phone notification and one combined email per check, Watchlist switch to turn them off. Tests in apps/api/tests/watch-ending.test.ts, native-push.test.ts and buyers.test.ts. Step 4 (guest email alerts) parked.

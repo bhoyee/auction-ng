@@ -15,6 +15,7 @@ import { bidCancellationEmailTemplate } from '../packages/ui/emails/bid-cancella
 import { refundEmailTemplate } from '../packages/ui/emails/refund-email.ts';
 import { welcomeEmailTemplate } from '../packages/ui/emails/welcome-email.ts';
 import { savedSearchEmailTemplate } from '../packages/ui/emails/saved-search-email.ts';
+import { watchEndingEmailTemplate } from '../packages/ui/emails/watch-ending-email.ts';
 writeFileSync(
   new URL(
     '../apps/api/src/staff-admin/refund-email.generated.json',
@@ -150,4 +151,11 @@ writeFileSync(
     import.meta.url,
   ),
   await format(JSON.stringify(savedSearchEmailTemplate()), { parser: 'json' }),
+);
+writeFileSync(
+  new URL(
+    '../apps/api/src/closing/watch-ending-email.generated.json',
+    import.meta.url,
+  ),
+  await format(JSON.stringify(watchEndingEmailTemplate()), { parser: 'json' }),
 );
