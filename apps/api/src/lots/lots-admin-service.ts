@@ -1,7 +1,9 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -18,6 +20,7 @@ import {
   lotBulkResultSchema,
   lotBulkSchema,
   lotCsvHeaders,
+  LIVE_DELETE_HAS_BIDS,
   lotDeleteRule,
   lotDeleteSchema,
   lotComingSoonInputSchema,
@@ -73,6 +76,7 @@ async function inOrder<T extends unknown[]>(
 }
 // Conflicts carry their message to the form (the error filter keeps field errors).
 const conflict = (message: string) => fieldError('form', message, 409);
+type LotDeleteInput = z.infer<typeof lotDeleteSchema>;
 // Excel needs the UTF-8 byte-order mark to show ₦ and accents correctly.
 const BOM = String.fromCharCode(0xfeff);
 type Access = Awaited<ReturnType<typeof staffAccess>>;
@@ -1455,6 +1459,8 @@ export class LotsAdminService {
         reason: rule.reason,
         block: rule.block,
       };
+    // Never a plain row update: bids must be stopped and checked atomically.
+    if (rule.viaLiveControl) return { ok: 'live' as const, lot };
     await tx.lot.update({
       where: { id },
       data: {
@@ -1486,9 +1492,19 @@ export class LotsAdminService {
     return { ok: true as const, lot };
   }
 
-  async remove(actorId: string, id: string, input: unknown) {
+  /**
+   * `liveDelete` deletes a live lot with no bids through the fenced Live
+   * monitor control (LotControlService.deleteLive). Without it, live lots are
+   * refused rather than ever deleted by a plain row update.
+   */
+  async remove(
+    actorId: string,
+    id: string,
+    input: unknown,
+    liveDelete?: (v: LotDeleteInput) => Promise<{ message: string }>,
+  ) {
     const v = lotDeleteSchema.parse(input);
-    return this.db.$transaction(async (tx) => {
+    const outcome = await this.db.$transaction(async (tx) => {
       const access = await this.access(tx, actorId, 'inventory.read');
       const result = await this.deleteOne(
         tx,
@@ -1504,11 +1520,30 @@ export class LotsAdminService {
           result.reason,
           409,
         );
+      if (result.ok === 'live') return 'live' as const;
       return {
         id,
         message: `${result.lot.lotNumber} moved to Deleted. An admin can restore it for ${LOT_RESTORE_DAYS} days.`,
       };
     });
+    if (outcome !== 'live') return outcome;
+    if (!liveDelete)
+      throw new ServiceUnavailableException(
+        'Live lots can’t be deleted right now. Try again shortly.',
+      );
+    try {
+      return { id, message: (await liveDelete(v)).message };
+    } catch (failure) {
+      // Show the reason in the Delete dialog (the safe-exception filter
+      // masks plain conflict messages).
+      if (failure instanceof ConflictException)
+        throw fieldError(
+          failure.message === LIVE_DELETE_HAS_BIDS ? 'delete.never' : 'form',
+          failure.message,
+          409,
+        );
+      throw failure;
+    }
   }
 
   async restore(actorId: string, id: string, input: unknown) {
@@ -1522,6 +1557,11 @@ export class LotsAdminService {
       if (await tx.bid.count({ where: { lotId: id } }))
         throw conflict(
           'This lot has bid history, so it can’t come back as a draft. Duplicate it instead.',
+        );
+      // Its bid-engine book is closed for good, so it can't go live again.
+      if (await tx.lotControlCommand.count({ where: { lotId: id } }))
+        throw conflict(
+          'Lots deleted while live can’t come back. Duplicate it instead.',
         );
       if (Date.now() - lot.deletedAt.getTime() > LOT_RESTORE_DAYS * 86_400_000)
         throw conflict(
@@ -1604,6 +1644,12 @@ export class LotsAdminService {
               v.reason ?? 'Bulk delete',
               false,
             );
+            if (r.ok === 'live')
+              return {
+                lotNumber: r.lot.lotNumber,
+                reason:
+                  'It’s live. Delete live lots one at a time from the lot page.',
+              };
             return r.ok
               ? null
               : { lotNumber: r.lot.lotNumber, reason: r.reason };

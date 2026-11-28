@@ -1421,6 +1421,8 @@ export class BidService {
     expectedStreamId = '0-0',
     addition = 0,
     confirmation = '',
+    /** 'empty': begin only if the lot has no leader (deleting a live lot). */
+    requirement: '' | 'empty' = '',
   ) {
     this.available();
     return JSON.parse(
@@ -1435,6 +1437,7 @@ export class BidService {
             expectedStreamId,
             String(addition),
             confirmation,
+            requirement,
           ],
         }),
       ),

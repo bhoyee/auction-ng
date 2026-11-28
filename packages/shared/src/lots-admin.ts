@@ -72,12 +72,25 @@ export function lotStage(input: {
 
 // ---------------------------------------------------------------- delete --
 
+/** Shown when a bid lands before a live delete takes effect. */
+export const LIVE_DELETE_HAS_BIDS =
+  'It has bids now, so it can’t be deleted. Use Cancel in the Live monitor instead: every hold is released and bidders get a message.';
+
 export type LotDeleteDecision =
-  | { allowed: true; cancelsSchedule: boolean }
+  | {
+      allowed: true;
+      cancelsSchedule: boolean;
+      /**
+       * A live lot with no bids (owner decision 2026-11-28): deleted through
+       * the fenced Live monitor control, which stops bidding and Buy Now and
+       * checks for bids in the same step. Never a plain row update.
+       */
+      viaLiveControl?: true;
+    }
   | {
       allowed: false;
-      /** cancel-first: cancel in the Live monitor; archive-only: sold/unsold. */
-      block: 'cancel-first' | 'never' | 'archive-only' | 'permission' | 'done';
+      /** never: live with bids (use Cancel); archive-only: sold/unsold. */
+      block: 'never' | 'archive-only' | 'permission' | 'done';
       reason: string;
     };
 
@@ -109,12 +122,13 @@ export function lotDeleteRule(input: {
             reason:
               'It’s live with bids, so buyers’ money is on hold for it. Cancel it in the Live monitor instead: every hold is refunded and bidders get a message.',
           }
-        : {
-            allowed: false,
-            block: 'cancel-first',
-            reason:
-              'It’s live. Cancel it in the Live monitor first (watchers are told), then delete it.',
-          };
+        : input.canDeleteAny
+          ? { allowed: true, cancelsSchedule: false, viaLiveControl: true }
+          : {
+              allowed: false,
+              block: 'permission',
+              reason: 'Your role can’t delete live lots.',
+            };
     // A cancelled lot may have been live (Live monitor cancel) with bids and
     // a closed bid-engine state, so it is never deleted and restored.
     case 'sold':
@@ -201,7 +215,7 @@ export function lotEditLocks(input: {
       tellBuyers: true,
       reason: input.hasBids
         ? 'This lot has bids, so price and run time are locked and it can’t be deleted. You can still fix the description and photos; bidders will be told about the change.'
-        : 'This lot is live, so price, run time, category and location are locked. You can still fix the description and photos; watchers will be told about the change.',
+        : 'This lot is live, so price, run time, category and location are locked. You can still fix the description and photos; watchers will be told about the change. With no bids yet, it can still be deleted.',
     };
   return {
     ...locked,
@@ -299,13 +313,9 @@ export function allowedLotActions(input: {
     canDeleteOwnDrafts: write,
     isCreator: input.isCreator,
   });
-  // Live lots still show Delete to people who may delete, so the dialog can
-  // explain the block; anything else only when it's actually allowed.
-  if (
-    del.allowed ||
-    (can('lots.delete') &&
-      (del.block === 'cancel-first' || del.block === 'never'))
-  )
+  // Live lots with bids still show Delete to people who may delete, so the
+  // dialog can explain the block; anything else only when it's allowed.
+  if (del.allowed || (can('lots.delete') && del.block === 'never'))
     actions.push('delete');
   return actions;
 }
