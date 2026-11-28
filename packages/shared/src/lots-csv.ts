@@ -254,6 +254,8 @@ export function validateLotCsv(text: string, ctx: LotCsvContext): LotCsvResult {
         batchId: batch?.id ?? null,
         startPriceKobo: start ?? 0,
         retailPriceKobo: retail ?? 0,
+        // CSV import has no Buy now column; set it on the lot afterwards.
+        fixedPriceKobo: null,
         runTimeMinutes,
         details,
         included,

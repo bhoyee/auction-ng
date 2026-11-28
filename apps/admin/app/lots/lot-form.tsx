@@ -50,6 +50,8 @@ type State = {
   batchId: string | null;
   startPriceKobo?: number;
   retailPriceKobo?: number;
+  /** Buy now price; empty means auction only. */
+  fixedPriceKobo?: number | null;
   runTimeMinutes: number;
   details: Record<string, string | number | boolean>;
   included: string[];
@@ -94,6 +96,7 @@ const toForm = (s: State) =>
     ...s,
     startPriceKobo: s.startPriceKobo,
     retailPriceKobo: s.retailPriceKobo ?? 0,
+    fixedPriceKobo: s.fixedPriceKobo || null,
   });
 
 /** Browser-side compression: WebP, longest side 2000 px, when it's smaller. */
@@ -732,6 +735,8 @@ export function LotFormPage({
   ).toISOString();
   const runLocked = !!locks?.runTimeLocked;
   const priceLocked = !!locks?.priceLocked;
+  // The same people who may publish (auctions.manage) set Buy now prices.
+  const canSetBuyNow = !!publish;
 
   return (
     <div className="lv-lots">
@@ -1166,6 +1171,21 @@ export function LotFormPage({
                 error={errors.retailPriceKobo}
                 onAmountChange={(k) => set('retailPriceKobo', k)}
               />
+              <NairaInput
+                key={`buy-now-${editor?.id ?? 'new'}`}
+                label="Buy now price (₦, optional)"
+                initialValue={
+                  state.fixedPriceKobo ? String(state.fixedPriceKobo / 100) : ''
+                }
+                disabled={!editable || priceLocked || !canSetBuyNow}
+                hint={
+                  canSetBuyNow
+                    ? 'Leave empty for auction only. Buyers pay this price plus 7.5% tax.'
+                    : 'Only staff who manage auctions can set a Buy now price.'
+                }
+                error={errors.fixedPriceKobo}
+                onAmountChange={(k) => set('fixedPriceKobo', k ?? null)}
+              />
             </div>
           </section>
 
@@ -1429,6 +1449,9 @@ export function LotFormPage({
                   <s>{formatNaira(state.retailPriceKobo)}</s>
                 ) : null}
               </p>
+              {state.fixedPriceKobo ? (
+                <p>Buy now {formatNaira(state.fixedPriceKobo)}</p>
+              ) : null}
               <p>0 bids · {hoursLabel(state.runTimeMinutes)}</p>
             </div>
           </section>
