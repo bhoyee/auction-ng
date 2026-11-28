@@ -562,8 +562,17 @@ describe('duplicate and delete', () => {
     const blocked = await del(people.admin, liveWithBids);
     expect(blocked.status).toBe(409);
     expect(blocked.json).toMatchObject({ field: 'delete.never' });
-    expect((await del(people.admin, await seed('live'))).json).toMatchObject({
-      field: 'delete.cancelfirst',
+    // A live lot without bids goes through the fenced bid-engine control
+    // (covered with real Redis in live-monitor-database.test.ts). With the
+    // engine off it is refused, never deleted by a plain row update.
+    const liveNoBids = await seed('live');
+    expect((await del(people.admin, liveNoBids)).status).toBe(503);
+    expect(
+      (await ledger.db.lot.findUniqueOrThrow({ where: { id: liveNoBids.id } }))
+        .deletedAt,
+    ).toBeNull();
+    expect((await del(people.intake, liveNoBids)).json).toMatchObject({
+      field: 'delete.permission',
     });
     expect((await del(people.admin, await seed('sold'))).json).toMatchObject({
       field: 'delete.archiveonly',
@@ -739,7 +748,12 @@ describe('safety review fixes', () => {
       freeBin: false,
       expectedUpdatedAt: lot.updatedAt.toISOString(),
     });
-    expect(del.json).toMatchObject({ field: 'delete.cancelfirst' });
+    // Treated as live: only the fenced control may delete it (engine off here).
+    expect(del.status).toBe(503);
+    expect(
+      (await ledger.db.lot.findUniqueOrThrow({ where: { id: lot.id } }))
+        .deletedAt,
+    ).toBeNull();
   });
 
   it('never deletes a cancelled lot; archive only', async () => {

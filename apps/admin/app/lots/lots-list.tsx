@@ -384,6 +384,7 @@ export function LotsList({
         lotNumber: row.lotNumber,
         title: row.title,
         stageLabel: stageLabel[row.stage],
+        live: row.stage === 'live',
         bids: row.bids,
         binCode: row.binCode,
         updatedAt: row.updatedAt,

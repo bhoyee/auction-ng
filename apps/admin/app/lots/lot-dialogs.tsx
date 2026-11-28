@@ -45,6 +45,8 @@ export type DeleteTarget = {
   lotNumber: string;
   title: string;
   stageLabel: string;
+  /** Live lots stop at once and can't be restored. */
+  live?: boolean;
   bids: number;
   binCode: string | null;
   updatedAt: string;
@@ -142,9 +144,19 @@ export function DeleteLotDialog({
         </span>
         <p>
           {target.title} · {target.stageLabel} ·{' '}
-          {target.bids ? `${target.bids} bids` : 'no bids'}. It moves to{' '}
-          <strong>Deleted</strong> and an admin can restore it for{' '}
-          {LOT_RESTORE_DAYS} days.
+          {target.bids ? `${target.bids} bids` : 'no bids'}.{' '}
+          {target.live ? (
+            <>
+              Bidding stops straight away and buyers can no longer see it.
+              Watchers are told. It moves to <strong>Deleted</strong> and can’t
+              be restored; duplicate it to sell the item again.
+            </>
+          ) : (
+            <>
+              It moves to <strong>Deleted</strong> and an admin can restore it
+              for {LOT_RESTORE_DAYS} days.
+            </>
+          )}
         </p>
         <Select
           label="Reason"
@@ -229,7 +241,7 @@ export function LotBlockedDialog({
           <Button type="button" variant="secondary" onClick={onClose}>
             Close
           </Button>
-          {(kind === 'never' || kind === 'cancelfirst') && (
+          {kind === 'never' && (
             <Button type="button" onClick={() => openLiveMonitor(target.id)}>
               Cancel in Live monitor
             </Button>

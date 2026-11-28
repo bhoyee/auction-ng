@@ -52,7 +52,10 @@ describe('lotDeleteRule', () => {
     ['scheduled', false, 'intake', true, 'permission'],
     // Cancelled lots (e.g. from the Live monitor) may hold bid history.
     ['cancelled', false, 'manager', false, 'archive-only'],
-    ['live', false, 'admin', false, 'cancel-first'],
+    // A live lot with no bids is deleted through the fenced live control.
+    ['live', false, 'admin', false, 'allowed'],
+    ['live', false, 'manager', false, 'allowed'],
+    ['live', false, 'intake', true, 'permission'],
     ['live', true, 'admin', false, 'never'],
     ['live', true, 'intake', true, 'never'],
     ['sold', true, 'admin', false, 'archive-only'],
@@ -82,6 +85,28 @@ describe('lotDeleteRule', () => {
         canDeleteOwnDrafts: true,
       }),
     ).toEqual({ allowed: true, cancelsSchedule: true });
+  });
+  it('deletes a live lot without bids only through the live control', () => {
+    expect(
+      lotDeleteRule({
+        stage: 'live',
+        hasBids: false,
+        deleted: false,
+        isCreator: false,
+        canDeleteAny: true,
+        canDeleteOwnDrafts: true,
+      }),
+    ).toEqual({ allowed: true, cancelsSchedule: false, viaLiveControl: true });
+    const withBids = lotDeleteRule({
+      stage: 'live',
+      hasBids: true,
+      deleted: false,
+      isCreator: false,
+      canDeleteAny: true,
+      canDeleteOwnDrafts: true,
+    });
+    expect(withBids).toMatchObject({ allowed: false, block: 'never' });
+    expect(withBids.allowed ? '' : withBids.reason).toContain('Cancel');
   });
   it('never deletes twice', () => {
     expect(
@@ -197,6 +222,12 @@ describe('allowedLotActions', () => {
     expect(actions('live', admin, { hasBids: true })).not.toContain(
       'edit-price',
     );
+  });
+  it('offers delete on a live lot without bids only to people who may delete', () => {
+    expect(actions('live', admin)).toContain('delete');
+    expect(
+      actions('live', ['inventory.write', 'auctions.manage']),
+    ).not.toContain('delete');
   });
   it('archives ended lots but never deletes them', () => {
     expect(actions('sold', admin)).toContain('archive');

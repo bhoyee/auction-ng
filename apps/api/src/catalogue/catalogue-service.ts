@@ -712,6 +712,8 @@ export class CatalogueService {
           comingSoonLot,
           {
             status: 'cancelled',
+            // Lots deleted while live (no bids) are gone for buyers.
+            deletedAt: null,
             controls: {
               some: {
                 operation: 'cancel',
@@ -772,6 +774,8 @@ export class CatalogueService {
           comingSoonLot,
           {
             status: 'cancelled',
+            // Lots deleted while live (no bids) are gone for buyers.
+            deletedAt: null,
             controls: {
               some: {
                 operation: 'cancel',
