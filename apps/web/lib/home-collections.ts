@@ -88,3 +88,24 @@ export function buyerHomeCollections<T extends HomeLot>(
   ).deals.slice(0, 4);
   return { closing, ending, deals };
 }
+
+/**
+ * Upcoming Deals on the home page (owner request 2026-11-28): up to two rows
+ * (8 on wide screens; phones show the first 4), soonest first, only items
+ * that haven't started yet.
+ */
+export const HOME_UPCOMING_MAX = 8;
+export function homeUpcoming<
+  T extends Pick<CatalogueLot, 'id' | 'status' | 'startsAt'>,
+>(items: readonly T[], now: number, max = HOME_UPCOMING_MAX): T[] {
+  return items
+    .filter(
+      (lot) => lot.status === 'scheduled' && Date.parse(lot.startsAt) > now,
+    )
+    .sort(
+      (a, b) =>
+        Date.parse(a.startsAt) - Date.parse(b.startsAt) ||
+        a.id.localeCompare(b.id),
+    )
+    .slice(0, max);
+}
