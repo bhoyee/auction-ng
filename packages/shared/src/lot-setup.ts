@@ -259,6 +259,11 @@ export const categoryFieldTypeLabels: Record<
   boolean: 'Yes / No',
 };
 
+/**
+ * Icons staff can choose for a category (2026-11-29: widened from 9 to a
+ * bank of Lucide icons; the first nine are the original ones). Buyers see
+ * the chosen icon in the category menu and on /categories.
+ */
 export const categoryIcons = [
   'smartphone',
   'laptop',
@@ -269,7 +274,48 @@ export const categoryIcons = [
   'baby',
   'wrench',
   'tag',
+  'headphones',
+  'tv',
+  'camera',
+  'gamepad',
+  'watch',
+  'speaker',
+  'printer',
+  'plug',
+  'lightbulb',
+  'refrigerator',
+  'washing-machine',
+  'microwave',
+  'coffee',
+  'utensils',
+  'fan',
+  'armchair',
+  'bed',
+  'lamp',
+  'footprints',
+  'shopping-bag',
+  'gem',
+  'sparkles',
+  'heart-pulse',
+  'blocks',
+  'dumbbell',
+  'volleyball',
+  'bike',
+  'tent',
+  'car',
+  'drill',
+  'hammer',
+  'paintbrush',
+  'flower',
+  'paw-print',
+  'book',
+  'briefcase',
+  'luggage',
+  'music',
+  'gift',
+  'package',
 ] as const;
+export type CategoryIconId = (typeof categoryIcons)[number];
 
 export const categoryFieldSchema = z
   .object({

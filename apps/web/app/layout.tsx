@@ -53,6 +53,7 @@ export default async function RootLayout({
     catalogue?.categories.map((category) => ({
       id: category.id,
       name: category.name,
+      icon: category.icon,
       count: category.activeLotCount,
       image: catalogue.items.find((lot) => lot.categoryId === category.id)
         ?.thumbnail?.thumbnailUrl,

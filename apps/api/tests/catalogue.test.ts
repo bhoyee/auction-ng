@@ -1,5 +1,5 @@
 import { beforeAll, afterAll, expect, it, vi } from 'vitest';
-import { staffPermissionsFor } from '@auction-ng/shared';
+import { categoryPageSchema, staffPermissionsFor } from '@auction-ng/shared';
 import { createHash, randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { createApi } from '../src/app';
@@ -656,6 +656,29 @@ it('enforces HTTP roles without enabling staff email login, and documents every 
     '/admin/lots/{id}/images/uploads/{uploadId}/complete',
   ])
     expect(doc.paths).toHaveProperty(path);
+});
+it('adds category icons only when asked, so installed apps see the list unchanged', async () => {
+  const category = await service.db.category.create({
+    data: {
+      name: `Icon fixture ${randomUUID().slice(0, 8)}`,
+      slug: `aaa-icon-${randomUUID()}`,
+      icon: 'bike',
+    },
+  });
+  const plain = await (await fetch(`${baseUrl}/categories?limit=50`)).json();
+  // The installed app parses this strictly: its shape must not change.
+  expect(categoryPageSchema.parse(plain).items.length).toBeGreaterThan(0);
+  for (const item of plain.items as Record<string, unknown>[])
+    expect(item).not.toHaveProperty('icon');
+  const withIcons = await (
+    await fetch(`${baseUrl}/categories?limit=50&icons=1`)
+  ).json();
+  expect(
+    categoryPageSchema
+      .parse(withIcons)
+      .items.find((item) => item.id === category.id)?.icon,
+  ).toBe('bike');
+  expect((await fetch(`${baseUrl}/categories?icons=2`)).status).toBe(400);
 });
 it('filters deals using live prices and extensions, combines checkbox groups, and scopes cursors', async () => {
   const category = await service.db.category.create({

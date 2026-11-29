@@ -890,7 +890,7 @@ export class CatalogueService {
       })),
     });
   }
-  async categories(input: { limit: number; cursor?: string }) {
+  async categories(input: { limit: number; cursor?: string; icons?: '1' }) {
     const cursor = decode(input.cursor, 'categories');
     const rows = await this.db.category.findMany({
       where: {
@@ -911,6 +911,8 @@ export class CatalogueService {
         name: true,
         slug: true,
         parentId: true,
+        // The icon staff chose (buyer category menu and page, 2026-11-29).
+        icon: true,
         _count: {
           select: {
             lots: {
@@ -924,10 +926,14 @@ export class CatalogueService {
         },
       },
     });
-    const items = rows.slice(0, input.limit).map(({ _count, ...category }) => ({
-      ...category,
-      activeLotCount: _count.lots,
-    }));
+    const items = rows
+      .slice(0, input.limit)
+      .map(({ _count, icon, ...category }) => ({
+        ...category,
+        // Only when asked: installed apps reject unknown fields.
+        ...(input.icons ? { icon } : {}),
+        activeLotCount: _count.lots,
+      }));
     const last = items.at(-1);
     return {
       items,

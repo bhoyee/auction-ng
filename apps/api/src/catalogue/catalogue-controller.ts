@@ -36,6 +36,7 @@ import {
   categoryPageSchema,
   locationPageSchema,
   pageQuerySchema,
+  categoryQuerySchema,
   createLotInputSchema,
   editLotInputSchema,
   draftLotSchema,
@@ -291,9 +292,15 @@ export class CatalogueController {
   @Public()
   @ApiQuery({ name: 'limit', required: false, type: Number, maximum: 50 })
   @ApiQuery({ name: 'cursor', required: false, type: String })
+  @ApiQuery({
+    name: 'icons',
+    required: false,
+    enum: ['1'],
+    description: 'Include each category icon (buyer website).',
+  })
   @ApiOkResponse({ schema: schema(categoryPageSchema) })
   categories(@Query() query: unknown) {
-    return this.catalogue.categories(parse(pageQuerySchema, query));
+    return this.catalogue.categories(parse(categoryQuerySchema, query));
   }
   @Get('locations')
   @Public()

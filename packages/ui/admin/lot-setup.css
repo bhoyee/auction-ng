@@ -1662,3 +1662,59 @@
 .lv-bin-note[data-look='almost_full'] {
   color: color-mix(in srgb, var(--color-chart-amber) 75%, var(--color-ink));
 }
+
+/* Category icon bank (2026-11-29). */
+.lv-setup-icon-bank {
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.lv-setup-icon-bank legend {
+  padding: 0;
+  font-weight: 600;
+}
+.lv-setup-icon-bank legend span {
+  margin-left: 6px;
+  font-weight: 400;
+  color: var(--color-slate-600);
+}
+.lv-setup-icon-bank [role='radiogroup'] {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+.lv-setup-icon-choice {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-slate-600);
+  cursor: pointer;
+  transition:
+    border-color var(--duration-hover),
+    color var(--duration-hover),
+    background-color var(--duration-hover);
+}
+.lv-setup-icon-choice:hover {
+  border-color: var(--color-indigo-900);
+  color: var(--color-indigo-900);
+}
+.lv-setup-icon-choice:focus-visible {
+  outline: 2px solid var(--color-indigo-900);
+  outline-offset: 2px;
+}
+.lv-setup-icon-choice[data-chosen] {
+  border-color: var(--color-indigo-900);
+  background: var(--color-indigo-50);
+  color: var(--color-indigo-900);
+  box-shadow: inset 0 0 0 1px var(--color-indigo-900);
+}
+.lv-setup-icon-bank:disabled .lv-setup-icon-choice {
+  cursor: default;
+  opacity: 0.6;
+}
