@@ -47,7 +47,8 @@ import {
   type FieldErrors,
   type SetupContext,
 } from './setup-data';
-import { CategoryIcon, iconLabels } from './category-icon';
+import { CategoryIcon, categoryIconOf, iconLabels } from './category-icon';
+import type { CategoryIconId } from '@auction-ng/shared/lot-setup';
 import type { TabActions } from './workspace';
 
 // Condition chips use the live label and badge colour from the Conditions
@@ -762,28 +763,44 @@ function CategoryEditor({
               ))}
             </Select>
           </div>
-          <div className="lv-setup-grid lv-setup-grid--desc">
-            <Input
-              label="Short description for buyers"
-              value={draft.description}
-              disabled={!editable}
-              error={errorFor(errors, 'description')}
-              maxLength={240}
-              onChange={(e) => set('description', e.target.value)}
-            />
-            <Select
-              label="Icon"
-              value={draft.icon}
-              disabled={!editable}
-              onChange={(e) => set('icon', e.target.value)}
-            >
-              {categoryIcons.map((icon) => (
-                <option key={icon} value={icon}>
-                  {iconLabels[icon]}
-                </option>
-              ))}
-            </Select>
-          </div>
+          <Input
+            label="Short description for buyers"
+            value={draft.description}
+            disabled={!editable}
+            error={errorFor(errors, 'description')}
+            maxLength={240}
+            onChange={(e) => set('description', e.target.value)}
+          />
+          {/* A clickable icon bank instead of a dropdown (2026-11-29). */}
+          <fieldset className="lv-setup-icon-bank" disabled={!editable}>
+            <legend>
+              Icon <span>{iconLabels[draft.icon as CategoryIconId] ?? ''}</span>
+            </legend>
+            <p className="lv-setup-card-note">
+              Buyers see it in the category menu and on the categories page.
+            </p>
+            <div role="radiogroup" aria-label="Category icon">
+              {categoryIcons.map((icon) => {
+                const Icon = categoryIconOf(icon);
+                const chosen = draft.icon === icon;
+                return (
+                  <button
+                    key={icon}
+                    type="button"
+                    role="radio"
+                    aria-checked={chosen}
+                    aria-label={iconLabels[icon]}
+                    title={iconLabels[icon]}
+                    className="lv-setup-icon-choice"
+                    data-chosen={chosen || undefined}
+                    onClick={() => set('icon', icon)}
+                  >
+                    <Icon size={20} aria-hidden="true" />
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
         </section>
 
         <section className="lv-setup-card" aria-labelledby="cat-defaults">

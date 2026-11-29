@@ -31,6 +31,8 @@ export const categorySchema = z
     name: z.string(),
     slug: z.string(),
     parentId: z.uuid().nullable(),
+    /** The icon staff chose; unknown ids fall back to a name match. */
+    icon: z.string().max(32).optional(),
     activeLotCount: z.number().int().nonnegative().optional(),
   })
   .strict();
@@ -118,6 +120,14 @@ export const pageQuerySchema = z
     cursor,
   })
   .strict();
+/**
+ * Categories may include their icon, only when asked (`icons=1`, the buyer
+ * website). Installed apps parse the list strictly, so its default shape
+ * must not change (2026-11-29).
+ */
+export const categoryQuerySchema = pageQuerySchema.extend({
+  icons: z.enum(['1']).optional(),
+});
 const filters = {
   topDeals: z.boolean().optional(),
   categoryId: z.uuid().optional(),

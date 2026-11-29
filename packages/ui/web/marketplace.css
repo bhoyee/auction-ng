@@ -731,41 +731,33 @@
     position: absolute;
     top: calc(100% + 8px);
     left: 0;
-    width: min(900px, 90vw);
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
+    width: min(1080px, 94vw);
+    max-height: min(70vh, 640px);
+    overflow-y: auto;
     background: var(--color-surface);
     border: 1px solid var(--color-line);
-    padding: 24px;
+    padding: 20px 24px 24px;
     box-shadow: var(--shadow-floating);
     border-radius: var(--radius-card);
     z-index: 50;
   }
-  .agn-mega-menu a {
+  .agn-mega-menu-head {
     display: flex;
     align-items: center;
-    gap: 12px;
-    min-height: 64px;
-    padding: 8px;
-    border-radius: var(--radius-control);
+    justify-content: space-between;
+    gap: 16px;
+    margin: 0 0 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--color-line);
+    font-weight: 700;
   }
-  .agn-mega-menu a:hover {
-    background: var(--color-indigo-50);
+  .agn-mega-menu-head a {
+    color: var(--color-indigo-900);
+    font-size: 14px;
+    font-weight: 600;
   }
-  .agn-mega-menu img {
-    border-radius: var(--radius-control);
-    width: 64px;
-    height: 48px;
-    object-fit: cover;
-  }
-  .agn-mega-menu svg {
-    flex-shrink: 0;
-  }
-  .agn-mega-menu small {
-    display: block;
-    font-weight: 400;
-    color: var(--color-slate-600);
+  .agn-mega-menu-head a:hover {
+    text-decoration: underline;
   }
   .agn-account-menu {
     position: absolute;
@@ -1995,4 +1987,95 @@
   background: var(--color-indigo-900);
   color: var(--color-surface);
   transform: none;
+}
+
+/* Compact category tiles (2026-11-29): six to a row on desktop, fewer as the
+   screen narrows. Used in the category menu and on /categories. */
+@layer marketplace {
+  .agn-category-chips {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 8px;
+  }
+  .agn-category-chip {
+    display: grid;
+    justify-items: center;
+    align-content: start;
+    gap: 8px;
+    min-height: 44px;
+    padding: 12px 8px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    color: var(--color-ink);
+    text-align: center;
+    text-decoration: none;
+    transition:
+      background-color var(--duration-hover),
+      border-color var(--duration-hover);
+  }
+  .agn-category-chip:hover {
+    background: var(--color-indigo-50);
+    border-color: var(--color-line);
+  }
+  .agn-category-chip:focus-visible {
+    outline: 2px solid var(--color-indigo-900);
+    outline-offset: 2px;
+  }
+  .agn-category-chip-icon {
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 52px;
+    border-radius: var(--radius-card);
+    background: var(--color-indigo-50);
+    color: var(--color-indigo-900);
+    transition:
+      background-color var(--duration-hover),
+      color var(--duration-hover);
+  }
+  .agn-category-chip:hover .agn-category-chip-icon {
+    background: var(--color-indigo-900);
+    color: var(--color-surface);
+  }
+  .agn-category-chip-name {
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+  /* Six to a row on desktop, wherever the grid sits. */
+  @media (min-width: 1024px) {
+    .agn-category-chips {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 767px) {
+    .agn-category-chips {
+      grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    }
+    .agn-category-chip-icon {
+      width: 46px;
+      height: 46px;
+    }
+    .agn-category-chip-name {
+      font-size: 13px;
+    }
+  }
+}
+
+/* Inside the header strip, its link style (inline, no wrap) must not reach
+   the menu's tiles. */
+@layer marketplace {
+  .agn-category-strip .agn-mega-menu .agn-category-chip {
+    display: grid;
+    min-height: 44px;
+    white-space: normal;
+    color: var(--color-ink);
+  }
+  .agn-category-strip .agn-mega-menu .agn-mega-menu-head a {
+    display: inline;
+    min-height: 0;
+    white-space: nowrap;
+    color: var(--color-indigo-900);
+  }
 }

@@ -817,8 +817,12 @@ test('creates a lot with custom fields and photos, edits, duplicates, deletes th
   await expect(
     page.getByRole('heading', { name: 'Lots', level: 1 }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Create lot' }).click();
-  await expect(page).toHaveURL(/\/lots\/new$/);
+  // In CI's dev server the first click can land before the list hydrates;
+  // retry it until the form opens (the navigation itself is still checked).
+  await expect(async () => {
+    await page.getByRole('button', { name: 'Create lot' }).click();
+    await expect(page).toHaveURL(/\/lots\/new$/, { timeout: 2000 });
+  }).toPass({ timeout: 15000 });
 
   // Create: category fields appear, photos wait for the first save.
   const form = page.locator('.lv-lot-form');

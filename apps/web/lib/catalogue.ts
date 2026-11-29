@@ -45,7 +45,7 @@ export function publicPastAuctions(cursor?: string) {
   return publicRead(`/past-auctions?${query}`, pastAuctionPageSchema, true);
 }
 export const publicCategories = (fresh = false) =>
-  publicRead('/categories?limit=50', categoryPageSchema, fresh);
+  publicRead('/categories?limit=50&icons=1', categoryPageSchema, fresh);
 export const publicLocations = () =>
   publicRead('/locations?limit=50', locationPageSchema);
 export const publicLot = (id: string) =>
