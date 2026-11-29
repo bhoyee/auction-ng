@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { safeMobilePath } from '../apps/mobile/lib/mobile-path';
+import { productInformationRows } from '../apps/mobile/lib/product-information';
 import {
   searchFromParams,
   searchParams,
@@ -59,5 +60,35 @@ describe('allowed in-app links', () => {
     expect(safeMobilePath('/saved-searches-evil')).toBe('/');
     expect(safeMobilePath('//evil.example')).toBe('/');
     expect(safeMobilePath('https://evil.example')).toBe('/');
+  });
+});
+
+describe('item page Product information', () => {
+  it('lists the cards in the website order, brand only when set', () => {
+    const lot = {
+      lotNumber: 'LOT-XNNLFS9H',
+      category: { name: 'Kitchen' },
+      brand: null,
+      details: [{ name: 'Capacity', value: '5L' }],
+      retailPriceKobo: 8_250_000,
+      location: { name: 'Lekki hub' },
+    };
+    expect(productInformationRows(lot).map((row) => row.name)).toEqual([
+      'Condition',
+      'Lot number',
+      'Category',
+      'Capacity',
+      'Retail estimate',
+      'Pickup centre',
+    ]);
+    const withBrand = productInformationRows({ ...lot, brand: 'Kenwood' });
+    expect(withBrand[3]).toEqual({
+      name: 'Brand',
+      kind: 'text',
+      value: 'Kenwood',
+    });
+    expect(
+      withBrand.find((row) => row.name === 'Retail estimate'),
+    ).toMatchObject({ value: '₦82,500', tabular: true });
   });
 });

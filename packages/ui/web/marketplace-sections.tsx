@@ -1,4 +1,5 @@
 import { APP_STORE_URL, GOOGLE_PLAY_URL } from './store-links';
+import { DeferredImage } from './deferred-image';
 import { BrandLogo } from './brand-logo';
 import { Button } from './button';
 import { NairaText } from './auction';
@@ -416,8 +417,15 @@ export function AppBanner({
     width: number,
     height: number,
   ) => {
+    // Far below the hero: fetched once the page has loaded (2026-11-29).
     const image = (
-      <img src={src} alt={label} width={width} height={height} loading="lazy" />
+      <DeferredImage
+        src={src}
+        alt={label}
+        width={width}
+        height={height}
+        loading="lazy"
+      />
     );
     return (
       <a
@@ -459,7 +467,7 @@ export function AppBanner({
         </div>
       </div>
       <figure className="agn-app-feature-media">
-        <img
+        <DeferredImage
           className="agn-app-phone"
           src="/app/app-upright-600.webp"
           srcSet="/app/app-upright-320.webp 320w, /app/app-upright-600.webp 600w"
@@ -470,7 +478,7 @@ export function AppBanner({
           loading="lazy"
           decoding="async"
         />
-        <img
+        <DeferredImage
           className="agn-app-phone agn-app-phone--second"
           src="/app/app-browse-600.webp"
           srcSet="/app/app-browse-320.webp 320w, /app/app-browse-600.webp 600w"

@@ -1,7 +1,7 @@
 'use client';
 import { BrandLogo } from './brand-logo';
 import { productImageSource } from './demo-image';
-import { type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   Smartphone,
   Headphones,
@@ -105,9 +105,15 @@ export function CategoryMenu({
 }: {
   categories: MarketplaceCategory[];
 }) {
+  // Category pictures load only once the menu is opened (2026-11-29); in the
+  // closed menu they were fetched before the home hero painted.
+  const [opened, setOpened] = useState(false);
   return (
     <details
       className="agn-menu agn-category-menu"
+      onToggle={(event) => {
+        if (event.currentTarget.open) setOpened(true);
+      }}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.currentTarget.open = false;
@@ -136,7 +142,7 @@ export function CategoryMenu({
                 if (details) details.open = false;
               }}
             >
-              {category.image && (
+              {opened && category.image && (
                 <img
                   src={productImageSource(category.image)}
                   alt=""
