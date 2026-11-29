@@ -252,12 +252,15 @@ export function LotBlockedDialog({
   );
 }
 
-export type BulkAction = 'edit' | 'move' | 'archive' | 'delete';
+export type BulkAction =
+  'edit' | 'move' | 'archive' | 'delete' | 'restore' | 'purge';
 const bulkTitle: Record<BulkAction, string> = {
   edit: 'Edit fields',
   move: 'Move location',
   archive: 'Archive lots',
   delete: 'Delete lots',
+  restore: 'Restore lots',
+  purge: 'Delete permanently',
 };
 
 /** Bulk changes; the result lists every skipped lot and why. */
@@ -285,6 +288,7 @@ export function BulkDialog({
   const [hours, setHours] = useState('');
   const [batchId, setBatchId] = useState('');
   const [reason, setReason] = useState('');
+  const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] =
@@ -304,6 +308,8 @@ export function BulkDialog({
   };
   const ready =
     action === 'archive' ||
+    action === 'restore' ||
+    (action === 'purge' && typed.trim() === 'DELETE') ||
     (action === 'delete' && reason.trim().length >= 3) ||
     (action === 'move' && !!locationId) ||
     (action === 'edit' && Object.keys(changes).length > 0);
@@ -318,6 +324,7 @@ export function BulkDialog({
         ...(action === 'delete' || action === 'archive'
           ? { reason: reason.trim() || undefined }
           : {}),
+        ...(action === 'purge' ? { confirmation: 'DELETE' as const } : {}),
         idempotencyKey: key,
       });
       setResult(r);
@@ -343,11 +350,21 @@ export function BulkDialog({
       {result ? (
         <div className="lv-lots-dialog">
           <p className="lv-lots-toast" role="status">
-            {result.done} {result.done === 1 ? 'lot' : 'lots'} changed.
+            {result.done} {result.done === 1 ? 'lot' : 'lots'}{' '}
+            {action === 'purge'
+              ? 'deleted permanently'
+              : action === 'restore'
+                ? 'restored'
+                : 'changed'}
+            .
           </p>
           {result.skipped.length > 0 && (
             <div className="lv-lots-skips">
-              <strong>{result.skipped.length} skipped</strong>
+              <strong>
+                {result.skipped.length}{' '}
+                {result.skipped.length === 1 ? 'lot' : 'lots'} left as they
+                were:
+              </strong>
               <ul>
                 {result.skipped.slice(0, 20).map((s) => (
                   <li key={s.id}>
@@ -456,6 +473,28 @@ export function BulkDialog({
               rest are skipped.
             </p>
           )}
+          {action === 'restore' && (
+            <p>
+              Restore {count} as drafts? Lots deleted more than{' '}
+              {LOT_RESTORE_DAYS} days ago, deleted while live or with bid
+              history stay deleted, and you’ll see which and why.
+            </p>
+          )}
+          {action === 'purge' && (
+            <>
+              <p>
+                Permanently delete {count}? This can’t be undone. Lots with sale
+                or money records (bids, pre-bids, an invoice, a payment or a
+                relist) stay as records, and you’ll see which and why.
+              </p>
+              <Input
+                label="Type DELETE to confirm"
+                value={typed}
+                autoComplete="off"
+                onChange={(e) => setTyped(e.target.value)}
+              />
+            </>
+          )}
           {action === 'delete' && (
             <>
               <p>
@@ -487,15 +526,21 @@ export function BulkDialog({
             </Button>
             <Button
               type="submit"
-              variant={action === 'delete' ? 'danger' : 'primary'}
+              variant={
+                action === 'delete' || action === 'purge' ? 'danger' : 'primary'
+              }
               busy={busy}
               disabled={!ready}
             >
               {action === 'delete'
                 ? `Delete ${count}`
-                : action === 'archive'
-                  ? `Archive ${count}`
-                  : `Change ${count}`}
+                : action === 'purge'
+                  ? `Delete ${count} permanently`
+                  : action === 'restore'
+                    ? `Restore ${count}`
+                    : action === 'archive'
+                      ? `Archive ${count}`
+                      : `Change ${count}`}
             </Button>
           </div>
         </form>

@@ -43,6 +43,7 @@ import {
   lotSavedViewSchema,
   lotTabPageSchema,
   lotVersionSchema,
+  lotPurgeSchema,
   lotViewSaveSchema,
   lotViewSchema,
   lotWatcherRowSchema,
@@ -355,6 +356,23 @@ export class LotsAdminController {
     @Res({ passthrough: true }) s: ServerResponse,
   ) {
     return this.lots.restore(await this.actor(r, s), uuid(id), body);
+  }
+
+  @Post('lots/:id/purge')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Admins permanently delete a deleted lot that has no sale or money records (typed DELETE to confirm).',
+  })
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiBody({ schema: schema(lotPurgeSchema) })
+  async purge(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Req() r: AuthRequest,
+    @Res({ passthrough: true }) s: ServerResponse,
+  ) {
+    return this.lots.purge(await this.actor(r, s), uuid(id), body);
   }
 
   @Post('bulk')

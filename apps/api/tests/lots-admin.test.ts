@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { createApi } from '../src/app';
 import { encryptPii, hashPii } from '../src/security/pii';
 import { LedgerService } from '../src/ledger/ledger-service';
+import { LotsAdminService } from '../src/lots/lots-admin-service';
 import {
   lotBulkResultSchema,
   lotCsvCheckSchema,
@@ -775,6 +776,118 @@ describe('supplier label (staff only, 2026-11-28)', () => {
     } finally {
       await catalogue.onModuleDestroy();
     }
+  });
+});
+
+describe('delete permanently (2026-11-29)', () => {
+  // Its own admin account, so these calls don't use up the shared rate limit.
+  let admin: Who;
+  beforeAll(async () => {
+    admin = await staff('admin');
+  });
+  const deleted = (extra: Record<string, unknown> = {}) =>
+    seed('draft', {
+      deletedAt: new Date(),
+      deleteReason: 'Entered by mistake',
+      deletedById: people.admin.userId,
+      ...extra,
+    });
+  it('removes a deleted lot without sale records, its leftovers, and keeps one audit note', async () => {
+    const lot = await deleted();
+    await ledger.db.lotImage.create({
+      data: { lotId: lot.id, url: 'https://example.test/x.webp', sortOrder: 0 },
+    });
+    await ledger.db.watchlist.create({
+      data: { lotId: lot.id, userId: buyerId },
+    });
+    // Without the typed confirmation nothing is removed.
+    await expect(
+      new LotsAdminService(ledger).purge(admin.userId, lot.id, {
+        expectedUpdatedAt: lot.updatedAt.toISOString(),
+      }),
+    ).rejects.toThrow();
+    const done = await call(admin, `lots/${lot.id}/purge`, 'POST', {
+      expectedUpdatedAt: lot.updatedAt.toISOString(),
+      confirmation: 'DELETE',
+    });
+    expect(done.status).toBe(200);
+    expect(
+      await ledger.db.lot.findUnique({ where: { id: lot.id } }),
+    ).toBeNull();
+    expect(await ledger.db.lotImage.count({ where: { lotId: lot.id } })).toBe(
+      0,
+    );
+    expect(await ledger.db.watchlist.count({ where: { lotId: lot.id } })).toBe(
+      0,
+    );
+    expect(
+      await ledger.db.auditLog.count({
+        where: { entityId: lot.id, action: 'lots.purged' },
+      }),
+    ).toBe(1);
+  });
+
+  // The rules below call the service directly: the whole file shares one
+  // per-address API rate limit.
+  it('keeps lots with sale records, lots not deleted, and refuses non-admins', async () => {
+    const service = new LotsAdminService(ledger);
+    const purge = (who: string, lot: { id: string; updatedAt: Date }) =>
+      service.purge(who, lot.id, {
+        expectedUpdatedAt: lot.updatedAt.toISOString(),
+        confirmation: 'DELETE',
+      });
+    const withBid = await deleted();
+    await bid(withBid.id);
+    await expect(purge(admin.userId, withBid)).rejects.toMatchObject({
+      response: expect.objectContaining({ field: 'purge.records' }),
+    });
+    expect(
+      await ledger.db.lot.findUnique({ where: { id: withBid.id } }),
+    ).not.toBeNull();
+    await expect(purge(admin.userId, await seed('draft'))).rejects.toThrow();
+    await expect(purge(people.manager.userId, await deleted())).rejects.toThrow(
+      'permission',
+    );
+  });
+
+  it('restores or permanently deletes many deleted lots, listing each one left and why', async () => {
+    const service = new LotsAdminService(ledger);
+    const plain = await deleted();
+    const withBid = await deleted();
+    await bid(withBid.id);
+    const purged = await service.bulk(admin.userId, {
+      ids: [plain.id, withBid.id],
+      action: 'purge',
+      confirmation: 'DELETE',
+      idempotencyKey: randomUUID(),
+    });
+    expect(purged.done).toBe(1);
+    expect(purged.skipped).toEqual([
+      expect.objectContaining({
+        lotNumber: withBid.lotNumber,
+        reason: expect.stringContaining('sale or money records'),
+      }),
+    ]);
+    const restoreMe = await deleted();
+    const restored = await service.bulk(admin.userId, {
+      ids: [restoreMe.id, withBid.id],
+      action: 'restore',
+      idempotencyKey: randomUUID(),
+    });
+    expect(restored.done).toBe(1);
+    expect(restored.skipped[0]?.reason).toContain('bid history');
+    expect(
+      (await ledger.db.lot.findUniqueOrThrow({ where: { id: restoreMe.id } }))
+        .deletedAt,
+    ).toBeNull();
+    // Without the typed confirmation nothing is removed.
+    await expect(
+      service.bulk(admin.userId, {
+        ids: [restoreMe.id],
+        action: 'purge',
+        idempotencyKey: randomUUID(),
+      }),
+    ).rejects.toThrow();
   });
 });
 

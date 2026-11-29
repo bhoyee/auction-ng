@@ -148,6 +148,14 @@ export function createLotsClient(
           expectedUpdatedAt,
         }),
       ),
+    /** Permanently delete a deleted lot (admins; lots without sale records). */
+    purge: async (lotId: string, expectedUpdatedAt: string) =>
+      lotMessageResultSchema.parse(
+        await request(`lots/${id(lotId)}/purge`, 'POST', {
+          expectedUpdatedAt,
+          confirmation: 'DELETE',
+        }),
+      ),
     bulk: async (input: LotBulk) =>
       lotBulkResultSchema.parse(await request('bulk', 'POST', input, 120000)),
     csvTemplate: async (categoryId: string) =>

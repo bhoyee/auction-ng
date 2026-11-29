@@ -267,6 +267,7 @@ export const lotActions = [
   'unarchive',
   'delete',
   'restore',
+  'purge',
   'live-monitor',
 ] as const;
 export type LotAction = (typeof lotActions)[number];
@@ -283,13 +284,15 @@ export function allowedLotActions(input: {
   permissions: readonly string[];
 }): LotAction[] {
   const can = (p: string) => input.permissions.includes(p);
-  if (input.deleted)
-    return can('records.purge') &&
+  if (input.deleted) {
+    if (!can('records.purge')) return ['view'];
+    const restorable =
       !!input.deletedAt &&
       input.now.getTime() - input.deletedAt.getTime() <
-        LOT_RESTORE_DAYS * 86_400_000
-      ? ['view', 'restore']
-      : ['view'];
+        LOT_RESTORE_DAYS * 86_400_000;
+    // Delete permanently: the server refuses lots with sale records.
+    return restorable ? ['view', 'restore', 'purge'] : ['view', 'purge'];
+  }
   const actions: LotAction[] = ['view'];
   const locks = lotEditLocks(input);
   const write = can('inventory.write');
@@ -686,7 +689,8 @@ export const lotBulkSchema = z
       .array(z.uuid())
       .min(1)
       .max(LOT_PAGE_SIZE * 2),
-    action: z.enum(['edit', 'move', 'archive', 'delete']),
+    // restore and purge act on the Deleted tab (purge: permanently).
+    action: z.enum(['edit', 'move', 'archive', 'delete', 'restore', 'purge']),
     changes: z
       .object({
         categoryId: z.uuid().optional(),
@@ -699,10 +703,23 @@ export const lotBulkSchema = z
       .strict()
       .optional(),
     reason: z.string().trim().min(3).max(200).optional(),
+    /** Typed by the admin to delete permanently. */
+    confirmation: z.literal('DELETE').optional(),
     idempotencyKey: z.uuid(),
   })
-  .strict();
+  .strict()
+  .refine((v) => v.action !== 'purge' || v.confirmation === 'DELETE', {
+    message: 'Type DELETE to confirm.',
+    path: ['confirmation'],
+  });
 export type LotBulk = z.infer<typeof lotBulkSchema>;
+/** Permanently delete one deleted lot (2026-11-29). */
+export const lotPurgeSchema = z
+  .object({
+    expectedUpdatedAt: z.iso.datetime(),
+    confirmation: z.literal('DELETE', { error: 'Type DELETE to confirm.' }),
+  })
+  .strict();
 export const lotBulkResultSchema = z
   .object({
     done: z.number().int(),

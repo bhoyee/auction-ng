@@ -240,20 +240,20 @@ describe('allowedLotActions', () => {
     ).toContain('delete');
     expect(actions('draft', ['inventory.write'])).not.toContain('delete');
   });
-  it('restores deleted lots for admins within 30 days only', () => {
+  it('restores deleted lots for admins within 30 days only; admins can always delete them permanently', () => {
     const deleted = { deleted: true };
     expect(
       actions('draft', admin, {
         ...deleted,
         deletedAt: new Date('2026-11-01T10:00:00Z'),
       }),
-    ).toEqual(['view', 'restore']);
+    ).toEqual(['view', 'restore', 'purge']);
     expect(
       actions('draft', admin, {
         ...deleted,
         deletedAt: new Date('2026-10-01T10:00:00Z'),
       }),
-    ).toEqual(['view']);
+    ).toEqual(['view', 'purge']);
     expect(
       actions('draft', ['inventory.write'], {
         ...deleted,
