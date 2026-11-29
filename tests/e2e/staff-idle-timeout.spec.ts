@@ -77,12 +77,14 @@ async function fixture(page: Page, pickup = false) {
   );
   await page.goto(url + (pickup ? '/pickup/desk' : '/'));
   await expect(
-    page.getByLabel('Open account menu').or(
-      page.getByRole('heading', {
-        name: 'Ready for collection.',
-        exact: true,
-      }),
-    ),
+    page
+      .getByLabel('Open account menu')
+      .or(
+        page.getByRole('heading', {
+          name: /^Good (morning|afternoon|evening), /,
+        }),
+      )
+      .first(),
   ).toBeVisible();
   await sessionRead;
   await expect.poll(() => refreshes).toBeGreaterThan(0);

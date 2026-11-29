@@ -106,7 +106,7 @@ async function fixture(page: Page, pickup = true, pickupApp = false) {
   await expect(
     page.getByRole('heading', {
       name: pickupApp
-        ? 'Ready for collection.'
+        ? /Good (morning|afternoon|evening), Ada\./
         : /Good (morning|afternoon|evening), /,
     }),
   ).toBeVisible();
@@ -148,14 +148,16 @@ test('overview check-in dialog handles errors and opens the registered buyer che
   await expect(
     page.getByRole('heading', { name: 'Pickup desk', exact: true }),
   ).toBeVisible();
+  // The checklist opens as a sheet titled with the buyer (2026-11-29).
+  const sheet = page.getByRole('dialog', { name: 'Ada Okafor' });
+  await expect(sheet).toBeVisible();
   await expect(
-    page.getByRole('heading', { name: 'Collection checklist', exact: true }),
+    sheet.getByText('Demo headphones', { exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByText('Demo headphones', { exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByText('Buyer checked in. Verify the items below before handover.'),
+    sheet.getByText(
+      'Buyer checked in. Verify the items below before handover.',
+    ),
   ).toBeVisible();
   // The supplier sticker code shows in red next to the item number.
   const tag = page.locator('.lv-supplier-label', { hasText: 'KONGA-A1-0042' });
@@ -165,17 +167,16 @@ test('overview check-in dialog handles errors and opens the registered buyer che
       .getByText('Demo headphones', { exact: true })
       .evaluate((node) => getComputedStyle(node).color),
   );
-  const checklist = page.locator('section', {
-    has: page.getByRole('heading', { name: 'Collection checklist' }),
-  });
   for (const width of [360, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await tag.scrollIntoViewIfNeeded();
-    await checklist.first().screenshot({
+    await sheet.screenshot({
       path: test.info().outputPath(`checklist-supplier-label-${width}.png`),
     });
   }
   await page.setViewportSize({ width: 1280, height: 900 });
+  await sheet.getByRole('button', { name: 'Close dialog' }).click();
+  await expect(sheet).not.toBeVisible();
   await page
     .locator('.lv-staff-heading')
     .getByRole('button', { name: 'Check in a buyer', exact: true })
@@ -206,13 +207,24 @@ for (const width of [360, 768, 1280]) {
       });
       await dialog.getByLabel('Scan pass or enter code').fill('AB12CD34');
       await dialog.getByRole('button', { name: 'Register arrival' }).click();
+      const sheet = page.getByRole('dialog', { name: 'Ada Okafor' });
+      await expect(sheet).toBeVisible();
       await expect(
-        page.getByRole('heading', { name: 'Collection checklist' }),
-      ).toBeVisible();
-      await expect(
-        page.getByText('Demo headphones', { exact: true }),
+        sheet.getByText('Demo headphones', { exact: true }),
       ).toBeVisible();
       expect(state.scans()).toBe(1);
+      await mkdir('docs/design/pickup-app', { recursive: true });
+      await page.screenshot({
+        path: `docs/design/pickup-app/visit-sheet-${width}.png`,
+      });
+      // Tick the item: the action bar counts it.
+      await sheet.getByText('Demo headphones', { exact: true }).click();
+      await expect(
+        sheet.getByRole('button', { name: 'Confirm collection (1)' }),
+      ).toBeVisible();
+      await sheet.getByRole('button', { name: 'Close dialog' }).click();
+      await expect(sheet).not.toBeVisible();
+      await expect(page.locator('.agn-visit-queue-card').first()).toBeVisible();
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth + 1,
@@ -226,7 +238,8 @@ for (const width of [360, 768, 1280]) {
       await page.route('http://localhost:4000/auth/staff/logout', (route) =>
         route.fulfill({ status: 204 }),
       );
-      await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+      await page.getByRole('button', { name: /^Account: Ada Okafor/ }).click();
+      await page.getByRole('menuitem', { name: 'Sign out' }).click();
       await expect(
         page.getByRole('heading', { name: 'Staff sign in' }),
       ).toBeVisible();
@@ -260,7 +273,8 @@ test('pickup app signs out and retains its dedicated entry', async ({
   await page.route('http://localhost:4000/auth/staff/logout', (route) =>
     route.fulfill({ status: 204 }),
   );
-  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await page.getByRole('button', { name: /^Account: Ada Okafor/ }).click();
+  await page.getByRole('menuitem', { name: 'Sign out' }).click();
   await expect(
     page.getByRole('heading', { name: 'Staff sign in' }),
   ).toBeVisible();
@@ -349,15 +363,22 @@ for (const width of [360, 768, 1280])
     const appEntry = page.getByRole('complementary', {
       name: 'Pickup app for phones',
     });
+    // QR code, the visible link, and Copy link (2026-11-29).
     await expect(
-      appEntry.getByRole('link', { name: /Open Pickup app/ }),
-    ).toHaveAttribute('href', '/pickup/desk');
+      appEntry.getByRole('img', { name: 'QR code that opens the Pickup app' }),
+    ).toBeVisible();
     await expect(
       appEntry.getByRole('link', {
         name: new URL('/pickup/desk', url).href,
         exact: true,
       }),
+    ).toHaveAttribute('href', '/pickup/desk');
+    await expect(
+      appEntry.getByRole('button', { name: 'Copy link' }),
     ).toBeVisible();
+    await appEntry.screenshot({
+      path: 'docs/design/check-in-dialog/app-card-' + width + '.png',
+    });
     await expect(
       page.getByRole('heading', { name: 'Check in a buyer', exact: true }),
     ).not.toBeVisible();
