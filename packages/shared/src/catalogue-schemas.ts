@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { imageRules } from './image-rules';
 import { lotNumberInputSchema } from './references';
 import { databaseValues } from './database-values';
 import { koboSchema } from './kobo-schema';
@@ -17,16 +18,7 @@ export const publicLotResultSchema = z
   .strict();
 export type PublicLotResult = z.infer<typeof publicLotResultSchema>;
 
-export const imageRules = {
-  maxUploadBytes: 8 * 1024 * 1024,
-  maxPixels: 20_000_000,
-  maxImages: 20,
-  thumbnailWidth: 320,
-  displayWidth: 960,
-  maxThumbnailBytes: 30_000,
-  uploadSeconds: 300,
-  endingSoonMs: 60 * 60 * 1000,
-} as const;
+export { imageRules };
 export const catalogueRules = {
   publicStatuses: ['scheduled', 'open', 'closing', 'closed'],
   browseStatuses: ['scheduled', 'open', 'closing'],
