@@ -26,6 +26,11 @@ export function PromoCarousel({ slides }: { slides: PromoSlide[] }) {
   const [focus, setFocus] = useState(false);
   const [reduced, setReduced] = useState(true);
   const [touch, setTouch] = useState<number>();
+  // Autoplay starts once the visitor starts using the page (2026-11-29).
+  // Browsers stop recording Largest Contentful Paint at the first scroll, tap
+  // or key press; rotating before that let a later slide count as the page's
+  // largest paint ~6 s in, which slowed real and measured LCP alike.
+  const [engaged, setEngaged] = useState(false);
   useEffect(() => {
     const query = matchMedia('(prefers-reduced-motion: reduce)');
     const update = () => setReduced(query.matches);
@@ -34,13 +39,24 @@ export function PromoCarousel({ slides }: { slides: PromoSlide[] }) {
     return () => query.removeEventListener('change', update);
   }, []);
   useEffect(() => {
-    if (paused || hover || focus || reduced || slides.length < 2) return;
+    if (engaged) return;
+    const events = ['scroll', 'wheel', 'pointerdown', 'keydown'] as const;
+    const engage = () => setEngaged(true);
+    for (const event of events)
+      window.addEventListener(event, engage, { once: true, passive: true });
+    return () => {
+      for (const event of events) window.removeEventListener(event, engage);
+    };
+  }, [engaged]);
+  useEffect(() => {
+    if (!engaged || paused || hover || focus || reduced || slides.length < 2)
+      return;
     const timer = setInterval(
       () => setIndex((value) => (value + 1) % slides.length),
       6000,
     );
     return () => clearInterval(timer);
-  }, [paused, hover, focus, reduced, slides.length]);
+  }, [engaged, paused, hover, focus, reduced, slides.length]);
   const select = (next: number) => {
     setPaused(true);
     setIndex((next + slides.length) % slides.length);
