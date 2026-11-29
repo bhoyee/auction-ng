@@ -2,7 +2,7 @@
 import { BrandLogo } from './brand-logo';
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 
-const CategoryMenuChips = lazy(() => import('./category-menu-chips'));
+const CategoryMenuIcon = lazy(() => import('./category-menu-icon'));
 import {
   Grid2X2,
   ChevronDown,
@@ -65,8 +65,8 @@ export function CategoryMenu({
 }: {
   categories: MarketplaceCategory[];
 }) {
-  // Compact icon tiles, six to a row on desktop (2026-11-29). The tiles and
-  // their icon bank load when the menu is first opened, not with the page.
+  // Compact icon tiles, six to a row on desktop (2026-11-29). The links are
+  // in the page HTML; the icon bank loads when the menu is first opened.
   const [opened, setOpened] = useState(false);
   return (
     <details
@@ -91,17 +91,31 @@ export function CategoryMenu({
           <span>Categories</span>
           <a href="/categories">Browse all categories</a>
         </p>
-        {opened && (
-          <Suspense
-            fallback={
-              <p className="agn-mega-menu-loading" role="status">
-                Loading categories…
-              </p>
-            }
-          >
-            <CategoryMenuChips categories={categories} />
-          </Suspense>
-        )}
+        <div className="agn-category-chips">
+          {categories.map((category) => (
+            <a
+              key={category.id}
+              className="agn-category-chip"
+              href={`/categories/${category.id}`}
+              onClick={(event) => {
+                const details = event.currentTarget.closest('details');
+                if (details) details.open = false;
+              }}
+            >
+              <span className="agn-category-chip-icon" aria-hidden="true">
+                {opened && (
+                  <Suspense fallback={null}>
+                    <CategoryMenuIcon
+                      name={category.name}
+                      icon={category.icon}
+                    />
+                  </Suspense>
+                )}
+              </span>
+              <span className="agn-category-chip-name">{category.name}</span>
+            </a>
+          ))}
+        </div>
       </div>
     </details>
   );

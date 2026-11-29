@@ -2079,11 +2079,3 @@
     color: var(--color-indigo-900);
   }
 }
-@layer marketplace {
-  .agn-mega-menu-loading {
-    margin: 0;
-    padding: 24px 0;
-    color: var(--color-slate-600);
-    text-align: center;
-  }
-}
