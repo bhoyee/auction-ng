@@ -20,7 +20,7 @@ export function ScheduleControl({
   deviceId: string;
   disabled: boolean;
   onSaved: (value: {
-    status: 'scheduled' | 'cancelled';
+    status: 'scheduled' | 'cancelled' | 'draft';
     startsAt: string;
     endsAt: string;
     updatedAt: string;
