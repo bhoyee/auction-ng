@@ -736,7 +736,7 @@
     overflow-y: auto;
     background: var(--color-surface);
     border: 1px solid var(--color-line);
-    padding: 20px 24px 24px;
+    padding: 14px 18px 16px;
     box-shadow: var(--shadow-floating);
     border-radius: var(--radius-card);
     z-index: 50;
@@ -746,8 +746,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 16px;
-    margin: 0 0 12px;
-    padding-bottom: 12px;
+    margin: 0 0 8px;
+    padding-bottom: 10px;
     border-bottom: 1px solid var(--color-line);
     font-weight: 700;
   }
@@ -1989,33 +1989,28 @@
   transform: none;
 }
 
-/* Compact category tiles (2026-11-29): six to a row on desktop, fewer as the
-   screen narrows. Used in the category menu and on /categories. */
+/* Compact category tiles (2026-11-29, revised): a small icon beside the name
+   with tight spacing, like the owner's reference. Six to a row on desktop,
+   fewer as the screen narrows. Used in the category menu and on /categories. */
 @layer marketplace {
   .agn-category-chips {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: 8px;
+    gap: 2px 8px;
   }
   .agn-category-chip {
-    display: grid;
-    justify-items: center;
-    align-content: start;
+    display: flex;
+    align-items: center;
     gap: 8px;
     min-height: 44px;
-    padding: 12px 8px;
-    border: 1px solid transparent;
+    padding: 4px 6px;
     border-radius: var(--radius-control);
     color: var(--color-ink);
-    text-align: center;
     text-decoration: none;
-    transition:
-      background-color var(--duration-hover),
-      border-color var(--duration-hover);
+    transition: background-color var(--duration-hover);
   }
   .agn-category-chip:hover {
     background: var(--color-indigo-50);
-    border-color: var(--color-line);
   }
   .agn-category-chip:focus-visible {
     outline: 2px solid var(--color-indigo-900);
@@ -2023,22 +2018,28 @@
   }
   .agn-category-chip-icon {
     display: grid;
+    flex: none;
     place-items: center;
-    width: 52px;
-    height: 52px;
-    border-radius: var(--radius-card);
+    width: 34px;
+    height: 34px;
+    border-radius: var(--radius-control);
     background: var(--color-indigo-50);
     color: var(--color-indigo-900);
     transition:
       background-color var(--duration-hover),
       color var(--duration-hover);
   }
+  .agn-category-chip-icon svg {
+    width: 18px;
+    height: 18px;
+  }
   .agn-category-chip:hover .agn-category-chip-icon {
     background: var(--color-indigo-900);
     color: var(--color-surface);
   }
   .agn-category-chip-name {
-    font-size: 14px;
+    min-width: 0;
+    font-size: 13px;
     font-weight: 600;
     line-height: 1.25;
     overflow-wrap: anywhere;
@@ -2051,14 +2052,7 @@
   }
   @media (max-width: 767px) {
     .agn-category-chips {
-      grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
-    }
-    .agn-category-chip-icon {
-      width: 46px;
-      height: 46px;
-    }
-    .agn-category-chip-name {
-      font-size: 13px;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
     }
   }
 }
@@ -2067,7 +2061,7 @@
    the menu's tiles. */
 @layer marketplace {
   .agn-category-strip .agn-mega-menu .agn-category-chip {
-    display: grid;
+    display: flex;
     min-height: 44px;
     white-space: normal;
     color: var(--color-ink);
