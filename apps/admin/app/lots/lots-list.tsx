@@ -183,11 +183,12 @@ export function LotsList({
     history.replaceState(null, '', '/lots' + (query ? '?' + query : ''));
   }, [filters]);
   useEffect(() => {
-    const t = setTimeout(
-      () =>
-        setFilters((f) => ({ ...f, search: searchText.trim() || undefined })),
-      300,
-    );
+    // Keep the same filters object when the search is unchanged: a new one
+    // reloads the list and clears ticked rows.
+    const t = setTimeout(() => {
+      const search = searchText.trim() || undefined;
+      setFilters((f) => (f.search === search ? f : { ...f, search }));
+    }, 300);
     return () => clearTimeout(t);
   }, [searchText]);
   useEffect(() => {

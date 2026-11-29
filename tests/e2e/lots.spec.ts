@@ -917,18 +917,23 @@ test('creates a lot with custom fields and photos, edits, duplicates, deletes th
       { timeout: 2000 },
     );
   }).toPass({ timeout: 15000 });
-  const deletedCopy = page.locator('tr', {
-    has: page.getByRole('checkbox', { name: /^Select / }),
-  });
-  await expect(deletedCopy.first()).toBeVisible();
+  // The deleted lot's own row checkbox (not the header's select-all).
+  const deletedBox = page.getByRole('checkbox', { name: /^Select LOT-/ });
+  await expect(deletedBox.first()).toBeVisible();
   await expect(page.locator('.lv-lots-table')).toContainText('Deleted');
   // Deleted tab bulk bar: only what applies to deleted lots (2026-11-29).
-  await deletedCopy
-    .first()
-    .getByRole('checkbox', { name: /^Select / })
-    .check();
+  // A late list reload can clear the selection, so tick until the bar stays.
   const bulk = page.getByRole('region', { name: 'Selected lots' });
-  await expect(bulk.getByRole('button', { name: 'Restore' })).toBeVisible();
+  await expect(async () => {
+    await deletedBox.first().check({ timeout: 2000 });
+    await expect(bulk.getByRole('button', { name: 'Restore' })).toBeVisible({
+      timeout: 2000,
+    });
+    await bulk.screenshot({
+      path: testInfo.outputPath('deleted-bulk-bar-1440.png'),
+      timeout: 2000,
+    });
+  }).toPass({ timeout: 15000 });
   await expect(
     bulk.getByRole('button', { name: 'Delete permanently' }),
   ).toBeVisible();
@@ -936,13 +941,7 @@ test('creates a lot with custom fields and photos, edits, duplicates, deletes th
   await expect(bulk.getByRole('button', { name: /Edit fields/ })).toHaveCount(
     0,
   );
-  await bulk.screenshot({
-    path: testInfo.outputPath('deleted-bulk-bar-1440.png'),
-  });
-  await page
-    .getByRole('checkbox', { name: /^Select / })
-    .first()
-    .uncheck();
+  await deletedBox.first().uncheck();
   await page
     .getByRole('button', { name: /More actions for/ })
     .first()
