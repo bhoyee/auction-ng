@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Heart, Check, X, ImageOff, Clock3, Minus, Trophy } from 'lucide-react';
 import { formatNaira } from '@auction-ng/shared/money';
-import { merchandisingRules, type databaseValues } from '@auction-ng/shared';
+import type { databaseValues } from '@auction-ng/shared';
+// The schema-free module: cards render on the home page's first view.
+import { merchandisingRules } from '@auction-ng/shared/merchandising';
 import { countdown, retailDiscountPercent } from '../presentation';
 import { useConditionDisplay } from './conditions';
 import { motionTokens } from '../motion-tokens';
