@@ -11,6 +11,7 @@
     "brand:generate": "node scripts/prepare-mobile-brand.mjs",
     "mobile:connect": "node scripts/mobile-local.mjs",
     "mobile:check": "node scripts/check-mobile.mjs",
+    "mobile:update": "node scripts/mobile-update.mjs",
     "bids:recover:demo": "node --import ./apps/api/node_modules/tsx/dist/loader.mjs scripts/recover-demo-bids.mts",
     "paystack:local": "node scripts/paystack-local.mjs",
     "paystack:check": "node scripts/check-paystack-webhook.mjs",
