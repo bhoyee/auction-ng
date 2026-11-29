@@ -905,11 +905,25 @@ test('creates a lot with custom fields and photos, edits, duplicates, deletes th
 
   // Restore it as admin from the Deleted tab.
   await page.getByRole('button', { name: 'Lots', exact: true }).first().click();
-  await page.getByRole('tab', { name: /^Deleted/ }).click();
+  // Wait until the Deleted tab is really open (CI's dev server can be slow
+  // to switch) and its deleted copy has loaded before selecting it.
+  await expect(async () => {
+    await page.getByRole('tab', { name: /^Deleted/ }).click();
+    await expect(page.getByRole('tab', { name: /^Deleted/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+      { timeout: 2000 },
+    );
+  }).toPass({ timeout: 15000 });
+  const deletedCopy = page.locator('tr', {
+    has: page.getByRole('checkbox', { name: /^Select / }),
+  });
+  await expect(deletedCopy.first()).toBeVisible();
+  await expect(page.locator('.lv-lots-table')).toContainText('Deleted');
   // Deleted tab bulk bar: only what applies to deleted lots (2026-11-29).
-  await page
-    .getByRole('checkbox', { name: /^Select / })
+  await deletedCopy
     .first()
+    .getByRole('checkbox', { name: /^Select / })
     .check();
   const bulk = page.getByRole('region', { name: 'Selected lots' });
   await expect(bulk.getByRole('button', { name: 'Restore' })).toBeVisible();
