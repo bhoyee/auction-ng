@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { safeMobilePath } from '../apps/mobile/lib/mobile-path';
 import { productInformationRows } from '../apps/mobile/lib/product-information';
 import {
+  HOME_TWO_ROW_MAX,
+  homeColumnWidth,
+  homeColumns,
+} from '../apps/mobile/lib/home-columns';
+import {
   searchFromParams,
   searchParams,
   shorterSearch,
@@ -90,5 +95,18 @@ describe('item page Product information', () => {
     expect(
       withBrand.find((row) => row.name === 'Retail estimate'),
     ).toMatchObject({ value: '₦82,500', tabular: true });
+  });
+});
+
+describe('home sections in two sliding rows', () => {
+  it('splits up to eight items into columns of two', () => {
+    expect(homeColumns([1, 2, 3, 4, 5])).toEqual([[1, 2], [3, 4], [5]]);
+    expect(homeColumns([])).toEqual([]);
+    expect(HOME_TWO_ROW_MAX).toBe(8);
+  });
+  it('leaves room for the next column to peek in on phones', () => {
+    expect(homeColumnWidth(360, 1200)).toBeCloseTo(151.2);
+    expect(homeColumnWidth(360, 1200) * 2).toBeLessThan(360 - 32);
+    expect(homeColumnWidth(1024, 1200)).toBe(236);
   });
 });

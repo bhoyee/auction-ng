@@ -44,6 +44,12 @@ import logo from '../assets/giddydeal-logo.png';
 import { HomeHero } from '../components/ui/home-hero';
 import { homePrice } from '../lib/home-price';
 import { homeRailWidth } from '../lib/home-rail-width';
+import { mobileTheme } from '@auction-ng/ui';
+import {
+  HOME_TWO_ROW_MAX,
+  homeColumnWidth,
+  homeColumns,
+} from '../lib/home-columns';
 import { useBuyerActivity } from '../lib/buyer-activity';
 import { CountBadge } from '../components/ui/count-badge';
 import { PhotoBidStatus } from '../components/ui/bid-status-pill';
@@ -231,7 +237,9 @@ export default function HomeScreen() {
       api.list({ limit: 50, topDeals: true }),
       readUpcomingDeals(apiUrl),
       // Coming soon (no date yet) deals show after the dated ones.
-      readComingSoonDeals(apiUrl, undefined, 4).catch(() => null),
+      readComingSoonDeals(apiUrl, undefined, HOME_TWO_ROW_MAX).catch(
+        () => null,
+      ),
     ]);
     return {
       live: [
@@ -253,7 +261,7 @@ export default function HomeScreen() {
       (lot) =>
         Date.parse(lot.endsAt) - now <= merchandisingRules.closingWindowMs,
     )
-    .slice(0, 4);
+    .slice(0, HOME_TWO_ROW_MAX);
   const ending = source
     .filter(
       (lot) =>
@@ -266,12 +274,12 @@ export default function HomeScreen() {
   const top = source
     .filter((lot) => lot.isTopDeal && !used.has(lot.id))
     .sort((a, b) => a.topDealOrder - b.topDealOrder)
-    .slice(0, 4);
+    .slice(0, HOME_TWO_ROW_MAX);
   const upcoming = homeUpcoming(
     read.data?.upcoming ?? [],
     read.data?.soon ?? [],
     now,
-    4,
+    HOME_TWO_ROW_MAX,
   );
   const visibleIds = [...closing, ...top, ...ending, ...upcoming].map(
     (lot) => lot.id,
@@ -337,11 +345,13 @@ export default function HomeScreen() {
       items: closing,
       href: '/browse?mode=ending',
       urgent: true,
+      twoRows: true,
     },
     {
       title: 'Top deals',
       items: top,
       href: '/browse?mode=top',
+      twoRows: true,
     },
     {
       title: 'Ending soon',
@@ -353,6 +363,7 @@ export default function HomeScreen() {
       items: upcoming,
       href: '/upcoming',
       upcoming: true,
+      twoRows: true,
     },
   ];
   return (
@@ -475,7 +486,48 @@ export default function HomeScreen() {
                     </Pressable>
                   </View>
                 </View>
-                {section.urgent || section.upcoming ? (
+                {section.twoRows && section.items.length > 2 ? (
+                  // Two rows that slide sideways, up to eight items
+                  // (2026-11-29): four cards show and the next column peeks.
+                  <FlashList
+                    key={`${section.title}-${Math.round(width)}-columns`}
+                    horizontal
+                    directionalLockEnabled
+                    nestedScrollEnabled
+                    data={homeColumns(section.items)}
+                    keyExtractor={(column) => column.map((l) => l.id).join()}
+                    contentContainerStyle={h.railContent}
+                    showsHorizontalScrollIndicator={false}
+                    renderItem={({ item: column }) => (
+                      <View
+                        style={[
+                          h.railItem,
+                          h.railColumn,
+                          {
+                            width: homeColumnWidth(
+                              width,
+                              mobileTheme.layout.content,
+                            ),
+                          },
+                        ]}
+                      >
+                        {column.map((lot) => (
+                          <HomeLot
+                            key={lot.id}
+                            lot={lot}
+                            upcoming={section.upcoming}
+                            bidState={bidStates.get(lot.id)}
+                            watching={watches.data?.lotIds.includes(lot.id)}
+                            watchDisabled={
+                              watchBusy || (!!session && !watches.data)
+                            }
+                            onWatch={toggleWatch}
+                          />
+                        ))}
+                      </View>
+                    )}
+                  />
+                ) : section.urgent || section.upcoming ? (
                   <FlashList
                     key={`${section.title}-${Math.round(width)}-${section.items.length === 1 ? 'single' : 'multiple'}`}
                     horizontal

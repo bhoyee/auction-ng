@@ -194,6 +194,7 @@ export const h = StyleSheet.create({
   },
   railContent: { paddingHorizontal: t.spacing.lg },
   railItem: { marginRight: t.spacing.md },
+  railColumn: { gap: t.spacing.md },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
