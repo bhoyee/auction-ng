@@ -156,6 +156,26 @@ registry cache), or `deploy.sh <commit-sha>` on the server if that image is
 still there. Database migrations are forward-only; if a migration must be
 undone, restore the pre-deploy backup (below).
 
+## Mobile app updates
+
+The Android app (EAS project `@binsalith/lotvanta`) gets screen and code
+changes over the air (owner-approved 2026-11-29). No new APK is needed for
+those.
+
+- **Publish after an app change merges to main:**
+  `pnpm mobile:update "What changed"` (add `--channel production` for
+  Play Store builds later). It uses the Expo-hosted preview variables, the same
+  ones the APK builds use, and refuses local or non-HTTPS endpoints. Phones
+  download it in the background and use it on the next launch.
+- **A new APK is still needed** for anything native: new permissions, native
+  packages, an Expo SDK upgrade, the icon, name or splash. Bump `version` in
+  `apps/mobile/app.json`, then build:
+  `cd apps/mobile && npx eas-cli build --platform android --profile preview`.
+  Updates only reach installs with the same app version, so an update can
+  never land on an APK it wasn't built for.
+- Installs older than 1.1.1 have no update support; they need the 1.1.1 APK
+  once.
+
 ## Uptime watchdog
 
 `.github/workflows/watchdog.yml` checks `https://<API_DOMAIN>/health` every
