@@ -1,7 +1,8 @@
 'use client';
 import { BrandLogo } from './brand-logo';
-import { CategoryIconTile } from './category-icons';
-import { type ReactNode } from 'react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
+
+const CategoryMenuChips = lazy(() => import('./category-menu-chips'));
 import {
   Grid2X2,
   ChevronDown,
@@ -64,11 +65,15 @@ export function CategoryMenu({
 }: {
   categories: MarketplaceCategory[];
 }) {
-  // Compact icon tiles, six to a row on desktop (2026-11-29): no photos and
-  // no "open lots" counts, so nothing is fetched until a tile is chosen.
+  // Compact icon tiles, six to a row on desktop (2026-11-29). The tiles and
+  // their icon bank load when the menu is first opened, not with the page.
+  const [opened, setOpened] = useState(false);
   return (
     <details
       className="agn-menu agn-category-menu"
+      onToggle={(event) => {
+        if (event.currentTarget.open) setOpened(true);
+      }}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.currentTarget.open = false;
@@ -86,20 +91,17 @@ export function CategoryMenu({
           <span>Categories</span>
           <a href="/categories">Browse all categories</a>
         </p>
-        <div className="agn-category-chips">
-          {categories.map((category) => (
-            <CategoryIconTile
-              key={category.id}
-              href={`/categories/${category.id}`}
-              name={category.name}
-              icon={category.icon}
-              onClick={(event) => {
-                const details = event.currentTarget.closest('details');
-                if (details) details.open = false;
-              }}
-            />
-          ))}
-        </div>
+        {opened && (
+          <Suspense
+            fallback={
+              <p className="agn-mega-menu-loading" role="status">
+                Loading categories…
+              </p>
+            }
+          >
+            <CategoryMenuChips categories={categories} />
+          </Suspense>
+        )}
       </div>
     </details>
   );
