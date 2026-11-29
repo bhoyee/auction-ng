@@ -399,7 +399,7 @@ it('moves a scheduled deal back to Coming soon, releasing every pre-bid once and
     idempotencyKey: randomUUID(),
     reason: 'Delivery confirmed for tomorrow',
   });
-  expect(again.status).toBe('scheduled');
+  expect(preBidScheduleResultSchema.parse(again).status).toBe('scheduled');
   expect(
     (await ledger.db.lot.findUniqueOrThrow({ where: { id: item.id } }))
       .comingSoonAt,
