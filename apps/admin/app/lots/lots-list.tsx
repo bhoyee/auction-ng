@@ -376,6 +376,7 @@ export function LotsList({
     else if (action === 'edit') go(`/lots/${row.id}/edit`);
     else if (action === 'print-label') void labels.print([row.id]);
     else if (action === 'move') setBulk({ action: 'move', ids: [row.id] });
+    else if (action === 'purge') setBulk({ action: 'purge', ids: [row.id] });
     else if (action === 'relist')
       openStaffSection('auctions', '/?section=auctions');
     else if (action === 'live-monitor') openLiveMonitor(row.id);
@@ -441,6 +442,8 @@ export function LotsList({
   // How many selected lots each bulk action would skip, and why.
   const skips = (action: BulkAction | 'publish' | 'labels') => {
     if (action === 'labels') return 0;
+    if (action === 'restore' || action === 'purge')
+      return selectedRows.filter((r) => !r.actions.includes(action)).length;
     return selectedRows.filter((r) =>
       action === 'publish'
         ? r.stage !== 'draft'
@@ -463,7 +466,9 @@ export function LotsList({
         className="lv-lots-bulkbtn"
         {...extra}
         title={
-          skip ? `${skip} of ${selectedRows.length} will be skipped` : undefined
+          skip
+            ? `${skip} of ${selectedRows.length} can’t be changed this way; you’ll see which and why`
+            : undefined
         }
         onClick={() =>
           action === 'labels'
@@ -472,7 +477,7 @@ export function LotsList({
         }
       >
         {label}
-        {skip ? ` (${skip} skipped)` : ''}
+        {skip ? ` (${skip} won’t change)` : ''}
       </button>
     );
   };
@@ -880,26 +885,40 @@ export function LotsList({
               </button>
             )}
             <span className="lv-lots-spacer" />
-            <button
-              type="button"
-              className="lv-lots-bulkbtn"
-              data-publish
-              title="Publishing comes in the next step: schedule or publish now from here."
-              onClick={() =>
-                setToast({
-                  text: 'Publishing many lots at once comes next. For now, schedule each lot from its page.',
-                })
-              }
-            >
-              Publish…
-              {skips('publish') ? ` (${skips('publish')} not drafts)` : ''}
-            </button>
-            {can('inventory.write') && bulkButton('Edit fields', 'edit')}
-            {can('inventory.write') && bulkButton('Move location', 'move')}
-            {bulkButton('Print labels', 'labels')}
-            {can('records.archive') && bulkButton('Archive', 'archive')}
-            {(can('lots.delete') || can('inventory.write')) &&
-              bulkButton('Delete', 'delete', { 'data-danger': '' })}
+            {tab === 'deleted' ? (
+              // Deleted lots: only what applies to them (2026-11-29).
+              can('records.purge') && (
+                <>
+                  {bulkButton('Restore', 'restore')}
+                  {bulkButton('Delete permanently', 'purge', {
+                    'data-danger': '',
+                  })}
+                </>
+              )
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="lv-lots-bulkbtn"
+                  data-publish
+                  title="Publishing comes in the next step: schedule or publish now from here."
+                  onClick={() =>
+                    setToast({
+                      text: 'Publishing many lots at once comes next. For now, schedule each lot from its page.',
+                    })
+                  }
+                >
+                  Publish…
+                  {skips('publish') ? ` (${skips('publish')} not drafts)` : ''}
+                </button>
+                {can('inventory.write') && bulkButton('Edit fields', 'edit')}
+                {can('inventory.write') && bulkButton('Move location', 'move')}
+                {bulkButton('Print labels', 'labels')}
+                {can('records.archive') && bulkButton('Archive', 'archive')}
+                {(can('lots.delete') || can('inventory.write')) &&
+                  bulkButton('Delete', 'delete', { 'data-danger': '' })}
+              </>
+            )}
           </div>
         )}
 
@@ -1310,6 +1329,7 @@ const actionLabel: Partial<Record<LotAction, [string, string?]>> = {
   unarchive: ['Take out of archive'],
   restore: ['Restore'],
   delete: ['Delete'],
+  purge: ['Delete permanently'],
 };
 
 /** The ⋯ menu lists only what this person can do to this lot. */
@@ -1360,10 +1380,10 @@ function RowMenu({
     };
   }, [onClose]);
   const first = row.actions.filter(
-    (a) => !['archive', 'unarchive', 'delete', 'restore'].includes(a),
+    (a) => !['archive', 'unarchive', 'delete', 'restore', 'purge'].includes(a),
   );
   const last = row.actions.filter((a) =>
-    ['archive', 'unarchive', 'delete', 'restore'].includes(a),
+    ['archive', 'unarchive', 'delete', 'restore', 'purge'].includes(a),
   );
   return createPortal(
     <div
@@ -1402,7 +1422,7 @@ function RowMenu({
           key={a}
           type="button"
           role="menuitem"
-          data-danger={a === 'delete' || undefined}
+          data-danger={a === 'delete' || a === 'purge' || undefined}
           onClick={() => onAction(a)}
         >
           {actionLabel[a]?.[0]}

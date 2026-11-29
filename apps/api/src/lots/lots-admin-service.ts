@@ -23,6 +23,7 @@ import {
   LIVE_DELETE_HAS_BIDS,
   lotDeleteRule,
   lotDeleteSchema,
+  lotPurgeSchema,
   lotComingSoonInputSchema,
   lotEditLocks,
   lotEditorSchema,
@@ -1642,62 +1643,157 @@ export class LotsAdminService {
     }
   }
 
+  /**
+   * Restore one deleted lot as a draft. Returns the reason instead of
+   * throwing when it can't, so bulk restore can list it.
+   */
+  private async restoreOne(
+    tx: Tx,
+    actorId: string,
+    id: string,
+    expectedUpdatedAt?: string,
+  ): Promise<
+    { ok: true; lot: LotRow } | { ok: false; lot: LotRow; reason: string }
+  > {
+    const lot = await this.lockLot(tx, id);
+    const refuse = (reason: string) => ({ ok: false as const, lot, reason });
+    if (!lot.deletedAt) return refuse('It isn’t deleted.');
+    if (expectedUpdatedAt && lot.updatedAt.toISOString() !== expectedUpdatedAt)
+      return refuse('This lot changed. Reload it first.');
+    if (await tx.bid.count({ where: { lotId: id } }))
+      return refuse(
+        'This lot has bid history, so it can’t come back as a draft. Duplicate it instead.',
+      );
+    // Its bid-engine book is closed for good, so it can't go live again.
+    if (await tx.lotControlCommand.count({ where: { lotId: id } }))
+      return refuse(
+        'Lots deleted while live can’t come back. Duplicate it instead.',
+      );
+    if (Date.now() - lot.deletedAt.getTime() > LOT_RESTORE_DAYS * 86_400_000)
+      return refuse(
+        `Lots can be restored for ${LOT_RESTORE_DAYS} days after they’re deleted.`,
+      );
+    if (lot.batchId) {
+      await tx.$queryRaw`SELECT id FROM batches WHERE id = ${lot.batchId}::uuid FOR SHARE`;
+      const batch = await tx.batch.findUnique({
+        where: { id: lot.batchId },
+      });
+      if (batch?.status === 'closed')
+        return refuse(
+          `${batch.code} is closed. Reopen the batch before restoring this lot.`,
+        );
+    }
+    // A deleted scheduled lot had its schedule cancelled; it comes back as
+    // a draft to schedule again.
+    await assertSupplierLabelFree(tx, lot.supplierLabel, lot.supplierId, id);
+    await tx.lot.update({
+      where: { id },
+      data: {
+        status: 'draft',
+        deletedAt: null,
+        deleteReason: null,
+        deletedById: null,
+        comingSoonAt: null,
+        updatedAt: new Date(Math.max(Date.now(), lot.updatedAt.getTime() + 1)),
+      },
+    });
+    await audit(
+      tx,
+      actorId,
+      'lots.restored',
+      id,
+      { status: lot.status },
+      { status: 'draft' },
+    );
+    return { ok: true, lot };
+  }
+
   async restore(actorId: string, id: string, input: unknown) {
     const v = parseLotInput(lotVersionSchema, input);
     return this.db.$transaction(async (tx) => {
       await this.access(tx, actorId, 'records.purge');
-      const lot = await this.lockLot(tx, id);
-      if (!lot.deletedAt) throw conflict('This lot isn’t deleted.');
-      if (lot.updatedAt.toISOString() !== v.expectedUpdatedAt)
-        throw conflict('This lot changed. Reload it first.');
-      if (await tx.bid.count({ where: { lotId: id } }))
-        throw conflict(
-          'This lot has bid history, so it can’t come back as a draft. Duplicate it instead.',
-        );
-      // Its bid-engine book is closed for good, so it can't go live again.
-      if (await tx.lotControlCommand.count({ where: { lotId: id } }))
-        throw conflict(
-          'Lots deleted while live can’t come back. Duplicate it instead.',
-        );
-      if (Date.now() - lot.deletedAt.getTime() > LOT_RESTORE_DAYS * 86_400_000)
-        throw conflict(
-          `Lots can be restored for ${LOT_RESTORE_DAYS} days after they’re deleted.`,
-        );
-      if (lot.batchId) {
-        await tx.$queryRaw`SELECT id FROM batches WHERE id = ${lot.batchId}::uuid FOR SHARE`;
-        const batch = await tx.batch.findUnique({
-          where: { id: lot.batchId },
-        });
-        if (batch?.status === 'closed')
-          throw conflict(
-            `${batch.code} is closed. Reopen the batch before restoring this lot.`,
-          );
-      }
-      // A deleted scheduled lot had its schedule cancelled; it comes back as
-      // a draft to schedule again.
-      await assertSupplierLabelFree(tx, lot.supplierLabel, lot.supplierId, id);
-      await tx.lot.update({
-        where: { id },
-        data: {
-          status: 'draft',
-          deletedAt: null,
-          deleteReason: null,
-          deletedById: null,
-          comingSoonAt: null,
-          updatedAt: new Date(
-            Math.max(Date.now(), lot.updatedAt.getTime() + 1),
-          ),
-        },
-      });
-      await audit(
-        tx,
-        actorId,
-        'lots.restored',
-        id,
-        { status: lot.status },
-        { status: 'draft' },
+      const r = await this.restoreOne(tx, actorId, id, v.expectedUpdatedAt);
+      if (!r.ok) throw conflict(r.reason);
+      return { id, message: `${r.lot.lotNumber} restored as a draft.` };
+    });
+  }
+
+  /**
+   * Permanently delete a deleted lot (owner request 2026-11-29). Only lots
+   * without sale or money records: those rows (bids, pre-bids, holds,
+   * invoices, purchases, settlements, live controls, cancellations, relists)
+   * must stay for the accounts and audit trail. The lot's own leftovers go
+   * with it; stored photo files stay, as relisted lots can share them. One
+   * audit row keeps who removed which lot and when.
+   */
+  private async purgeOne(
+    tx: Tx,
+    actorId: string,
+    id: string,
+    expectedUpdatedAt?: string,
+  ): Promise<
+    { ok: true; lot: LotRow } | { ok: false; lot: LotRow; reason: string }
+  > {
+    const lot = await this.lockLot(tx, id);
+    const refuse = (reason: string) => ({ ok: false as const, lot, reason });
+    if (!lot.deletedAt)
+      return refuse(
+        'Delete it first; only deleted lots can be removed permanently.',
       );
-      return { id, message: `${lot.lotNumber} restored as a draft.` };
+    if (expectedUpdatedAt && lot.updatedAt.toISOString() !== expectedUpdatedAt)
+      return refuse('This lot changed. Reload it first.');
+    const [records] = await tx.$queryRaw<{ kept: boolean }[]>`
+      SELECT (
+        EXISTS (SELECT 1 FROM bids WHERE lot_id = ${id}::uuid)
+        OR EXISTS (SELECT 1 FROM pre_bids WHERE lot_id = ${id}::uuid)
+        OR EXISTS (SELECT 1 FROM bid_funding_intents WHERE lot_id = ${id}::uuid)
+        OR EXISTS (SELECT 1 FROM bid_cancellation_approvals WHERE lot_id = ${id}::uuid)
+        OR EXISTS (SELECT 1 FROM invoice_lines WHERE lot_id = ${id}::uuid)
+        OR EXISTS (SELECT 1 FROM purchases WHERE lot_id = ${id}::uuid)
+        OR EXISTS (SELECT 1 FROM lot_settlements WHERE lot_id = ${id}::uuid OR relist_lot_id = ${id}::uuid)
+        OR EXISTS (SELECT 1 FROM lot_control_commands WHERE lot_id = ${id}::uuid)
+        OR EXISTS (SELECT 1 FROM auction_resume_lots WHERE lot_id = ${id}::uuid)
+        OR EXISTS (SELECT 1 FROM unsold_relists WHERE lot_id = ${id}::uuid OR relist_lot_id = ${id}::uuid)
+        OR EXISTS (SELECT 1 FROM unsold_dismissals WHERE lot_id = ${id}::uuid)
+      ) AS kept`;
+    if (records?.kept)
+      return refuse(
+        'It has sale or money records (bids, pre-bids, an invoice, a payment or a relist), so it stays as a record.',
+      );
+    // Its own leftovers, then the lot.
+    await tx.lotImage.deleteMany({ where: { lotId: id } });
+    await tx.imageUpload.deleteMany({ where: { lotId: id } });
+    await tx.watchlist.deleteMany({ where: { lotId: id } });
+    await tx.lotBidderMessage.deleteMany({ where: { lotId: id } });
+    await tx.savedSearchMatch.deleteMany({ where: { lotId: id } });
+    await tx.$executeRaw`DELETE FROM saved_search_scans WHERE lot_id = ${id}::uuid`;
+    await tx.$executeRaw`DELETE FROM search_index_jobs WHERE lot_id = ${id}::uuid`;
+    await tx.lot.delete({ where: { id } });
+    await audit(
+      tx,
+      actorId,
+      'lots.purged',
+      id,
+      {
+        lotNumber: lot.lotNumber,
+        title: lot.title,
+        deleteReason: lot.deleteReason,
+      },
+      { removed: true },
+    );
+    return { ok: true, lot };
+  }
+
+  async purge(actorId: string, id: string, input: unknown) {
+    const v = parseLotInput(lotPurgeSchema, input);
+    return this.db.$transaction(async (tx) => {
+      await this.access(tx, actorId, 'records.purge');
+      const r = await this.purgeOne(tx, actorId, id, v.expectedUpdatedAt);
+      if (!r.ok) throw fieldError('purge.records', r.reason, 409);
+      return {
+        id,
+        message: `${r.lot.lotNumber} was deleted permanently.`,
+      };
     });
   }
 
@@ -1725,7 +1821,9 @@ export class LotsAdminService {
         ? 'records.archive'
         : v.action === 'delete'
           ? 'inventory.read'
-          : 'inventory.write';
+          : v.action === 'restore' || v.action === 'purge'
+            ? 'records.purge'
+            : 'inventory.write';
     let done = 0;
     const skipped: { id: string; lotNumber: string; reason: string }[] = [];
     // Each lot in its own transaction: one locked lot never blocks the rest.
@@ -1733,6 +1831,16 @@ export class LotsAdminService {
       try {
         const outcome = await this.db.$transaction(async (tx) => {
           const access = await this.access(tx, actorId, permission);
+          // The Deleted tab: restore, or remove permanently (2026-11-29).
+          if (v.action === 'restore' || v.action === 'purge') {
+            const r =
+              v.action === 'restore'
+                ? await this.restoreOne(tx, actorId, id)
+                : await this.purgeOne(tx, actorId, id);
+            return r.ok
+              ? null
+              : { lotNumber: r.lot.lotNumber, reason: r.reason };
+          }
           if (v.action === 'delete') {
             const r = await this.deleteOne(
               tx,

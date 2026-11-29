@@ -20,6 +20,7 @@ import {
 import { categoryIconOf } from '../lot-setup/category-icon';
 import {
   apiMessage,
+  BulkDialog,
   DeleteLotDialog,
   openLiveMonitor,
   type DeleteTarget,
@@ -65,6 +66,7 @@ export function LotViewPage({
   const [menu, setMenu] = useState(false);
   const [toast, setToast] = useState('');
   const [deleting, setDeleting] = useState<DeleteTarget>();
+  const [purging, setPurging] = useState(false);
   const [messaging, setMessaging] = useState(false);
   const labels = useLotLabels(client);
   const now = useServerNow(view?.serverTime);
@@ -225,7 +227,8 @@ export function LotViewPage({
           {(can('archive') ||
             can('unarchive') ||
             can('delete') ||
-            can('restore')) && (
+            can('restore') ||
+            can('purge')) && (
             <div className="lv-lots-rowacts">
               <Button
                 variant="secondary"
@@ -280,6 +283,19 @@ export function LotViewPage({
                       }}
                     >
                       Restore
+                    </button>
+                  )}
+                  {can('purge') && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-danger
+                      onClick={() => {
+                        setMenu(false);
+                        setPurging(true);
+                      }}
+                    >
+                      Delete permanently
                     </button>
                   )}
                   {can('delete') && (
@@ -570,6 +586,19 @@ export function LotViewPage({
             setMessaging(false);
             setToast(text);
           }}
+        />
+      )}
+      {purging && (
+        <BulkDialog
+          action="purge"
+          ids={[e.id]}
+          options={undefined}
+          client={client}
+          onClose={() => {
+            setPurging(false);
+            setVersion((v) => v + 1);
+          }}
+          onDone={() => undefined}
         />
       )}
       {deleting && (
