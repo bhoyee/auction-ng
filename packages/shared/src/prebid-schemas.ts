@@ -37,7 +37,12 @@ export const preBidResponseSchema = z
   .strict();
 export const preBidScheduleSchema = z
   .object({
-    action: z.enum(['schedule', 'cancel']),
+    /**
+     * schedule: set or change the go-live time. cancel: end the upcoming deal.
+     * unschedule (2026-11-29): back to "Coming soon, date to be announced";
+     * active pre-bids are released and their buyers told.
+     */
+    action: z.enum(['schedule', 'cancel', 'unschedule']),
     startsAt: z.iso.datetime().optional(),
     endsAt: z.iso.datetime().optional(),
     expectedUpdatedAt: z.iso.datetime(),
@@ -47,7 +52,7 @@ export const preBidScheduleSchema = z
   .strict()
   .refine(
     (v) =>
-      v.action === 'cancel' ||
+      v.action !== 'schedule' ||
       (!!v.startsAt &&
         !!v.endsAt &&
         Date.parse(v.endsAt) > Date.parse(v.startsAt)),
@@ -69,7 +74,7 @@ export type PreBidSchedule = z.infer<typeof preBidScheduleSchema>;
 export const preBidScheduleResultSchema = z
   .object({
     lotId: z.uuid(),
-    status: z.enum(['scheduled', 'cancelled']),
+    status: z.enum(['scheduled', 'cancelled', 'draft']),
     startsAt: z.iso.datetime(),
     endsAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),

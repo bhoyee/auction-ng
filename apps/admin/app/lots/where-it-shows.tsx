@@ -5,7 +5,10 @@ import { ApiError } from '@auction-ng/api-client/auth';
 import type { createCatalogueClient } from '@auction-ng/api-client';
 import type { LotsClient } from '@auction-ng/api-client/lots';
 import { Button } from '@auction-ng/ui/web/button';
-import { CalendarClock } from '@auction-ng/ui/web/icons';
+import { CalendarClock, CalendarOff } from '@auction-ng/ui/web/icons';
+import { Dialog } from '@auction-ng/ui/web/dialog';
+import { Select } from '@auction-ng/ui/web/select';
+import { Input } from '@auction-ng/ui/web/input';
 
 type Catalogue = ReturnType<typeof createCatalogueClient>;
 
@@ -23,6 +26,7 @@ export function WhereItShows({
   run,
   onEditor,
   onSchedule,
+  onUnschedule,
 }: {
   editor: LotEditor | undefined;
   client: LotsClient;
@@ -35,8 +39,11 @@ export function WhereItShows({
   run: (task: () => Promise<void>) => Promise<void>;
   onEditor: (editor: LotEditor) => void;
   onSchedule: () => void;
+  /** Scheduled → Coming soon (no date); pre-bids are released. */
+  onUnschedule?: (reason: string) => Promise<void>;
 }) {
   const [busy, setBusy] = useState<'top' | 'soon'>();
+  const [unscheduling, setUnscheduling] = useState(false);
   // Show the choice at once; it falls back if the save is refused.
   const [wantTop, setWantTop] = useState<boolean>();
   const [wantSoon, setWantSoon] = useState<boolean>();
@@ -200,12 +207,66 @@ export function WhereItShows({
             >
               <CalendarClock size={16} aria-hidden="true" /> Set a go-live time
             </Button>
+            <p className="lv-lot-hint">
+              {blocking > 0 ? (
+                <>
+                  Finish the {blocking} {blocking === 1 ? 'item' : 'items'} in{' '}
+                  <a href="#ready-h">Ready to publish</a> to set a go-live time.
+                </>
+              ) : editor.comingSoon ? (
+                'Setting a time opens pre-bids with a countdown to go-live.'
+              ) : (
+                'Pick a time to schedule it, with pre-bids and a countdown.'
+              )}
+            </p>
           </>
         ) : stage === 'scheduled' ? (
-          <p className="lv-lot-hint">
-            Scheduled: buyers see it in Upcoming, with its go-live time, until
-            it goes live.
-          </p>
+          <>
+            <p className="lv-lot-hint">
+              Scheduled: buyers see it in Upcoming, with its go-live time and
+              pre-bids, until it goes live.
+            </p>
+            <div className="lv-lot-where-actions">
+              <Button
+                variant="secondary"
+                size="small"
+                disabled={!!busy}
+                onClick={onSchedule}
+              >
+                <CalendarClock size={16} aria-hidden="true" /> Change go-live
+                time
+              </Button>
+              {onUnschedule && (
+                <Button
+                  variant="secondary"
+                  size="small"
+                  disabled={!!busy || dirty}
+                  onClick={() => setUnscheduling(true)}
+                >
+                  <CalendarOff size={16} aria-hidden="true" /> Move to Coming
+                  soon (no date)
+                </Button>
+              )}
+            </div>
+            <p className="lv-lot-hint">
+              {dirty
+                ? 'Save your changes first.'
+                : editor.hasBids
+                  ? 'Changing the time or moving it to Coming soon cancels its pre-bids, releases the reserved funds and emails those buyers.'
+                  : 'No pre-bids yet.'}
+            </p>
+            {unscheduling && onUnschedule && (
+              <UnscheduleDialog
+                lotNumber={editor.lotNumber}
+                hasPreBids={editor.hasBids}
+                onClose={() => setUnscheduling(false)}
+                onConfirm={async (reason) => {
+                  await onUnschedule(reason);
+                  setUnscheduling(false);
+                }}
+              />
+            )}
+          </>
         ) : (
           <p className="lv-lot-hint">
             Only drafts and scheduled lots show in Upcoming.
@@ -218,5 +279,104 @@ export function WhereItShows({
         </p>
       )}
     </section>
+  );
+}
+
+const UNSCHEDULE_REASONS = [
+  'Delivery or stock date not confirmed',
+  'Item needs more checks before sale',
+  'Listing details need fixing',
+];
+
+/** Confirms moving a scheduled lot back to Coming soon (2026-11-29). */
+function UnscheduleDialog({
+  lotNumber,
+  hasPreBids,
+  onClose,
+  onConfirm,
+}: {
+  lotNumber: string;
+  hasPreBids: boolean;
+  onClose: () => void;
+  onConfirm: (reason: string) => Promise<void>;
+}) {
+  const [reason, setReason] = useState(UNSCHEDULE_REASONS[0] ?? '');
+  const [other, setOther] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const text = reason === 'Other' ? other.trim() : reason;
+  return (
+    <Dialog
+      open
+      onClose={busy ? () => undefined : onClose}
+      title={`Move ${lotNumber} to Coming soon?`}
+    >
+      <form
+        className="lv-lots-dialog"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (text.length < 5) {
+            setError('Give a reason of at least 5 characters.');
+            return;
+          }
+          setBusy(true);
+          setError('');
+          void onConfirm(text)
+            .catch((failure: unknown) =>
+              setError(
+                failure instanceof ApiError && failure.detail
+                  ? failure.detail
+                  : 'It didn’t move. Reload the lot and try again.',
+              ),
+            )
+            .finally(() => setBusy(false));
+        }}
+      >
+        <p>
+          The go-live time is removed and it shows in Upcoming as “Coming soon,
+          date to be announced”. Buyers can still watch it; pre-bids close until
+          you set a new time.
+          {hasPreBids &&
+            ' Every pre-bid on it is cancelled, the reserved funds are released straight away and those buyers get an email.'}
+        </p>
+        <Select
+          label="Reason"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+        >
+          {[...UNSCHEDULE_REASONS, 'Other'].map((r) => (
+            <option key={r} value={r}>
+              {r}
+            </option>
+          ))}
+        </Select>
+        {reason === 'Other' && (
+          <Input
+            label="Tell us why"
+            value={other}
+            maxLength={200}
+            onChange={(e) => setOther(e.target.value)}
+          />
+        )}
+        {error && (
+          <p className="lv-lots-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="lv-lots-dialog-actions">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={onClose}
+            disabled={busy}
+          >
+            Keep it scheduled
+          </Button>
+          <Button type="submit" busy={busy}>
+            Move to Coming soon
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }

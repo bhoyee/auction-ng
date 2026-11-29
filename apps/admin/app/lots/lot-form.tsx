@@ -143,6 +143,7 @@ export function LotFormPage({
   options,
   go,
   publish,
+  unschedule,
 }: {
   id: string | null;
   client: LotsClient;
@@ -155,6 +156,12 @@ export function LotFormPage({
     lotId: string,
     expectedUpdatedAt: string,
     request: PublishRequest,
+  ) => Promise<void>;
+  /** Scheduled → Coming soon (no date); releases pre-bids. */
+  unschedule?: (
+    lotId: string,
+    expectedUpdatedAt: string,
+    reason: string,
   ) => Promise<void>;
 }) {
   const [publishing, setPublishing] = useState<'now' | 'later'>();
@@ -1398,6 +1405,15 @@ export function LotFormPage({
               run={enqueue}
               onEditor={setEditor}
               onSchedule={() => void openPublish('later')}
+              onUnschedule={
+                unschedule && editor
+                  ? async (reason) => {
+                      const latest = await client.editor(editor.id);
+                      await unschedule(editor.id, latest.updatedAt, reason);
+                      setEditor(await client.editor(editor.id));
+                    }
+                  : undefined
+              }
             />
           )}
 

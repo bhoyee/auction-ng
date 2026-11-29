@@ -440,13 +440,16 @@ function fake() {
       const lot = lots.get(schedule[1] ?? '');
       if (!lot) return json({}, 404);
       scheduled.push({ lotId: lot.id, ...body });
-      lot.stage = 'scheduled';
+      const back = body.action === 'unschedule';
+      lot.stage = back ? 'draft' : 'scheduled';
+      lot.comingSoon = back;
       touch(lot);
       return json({
         lotId: lot.id,
-        status: 'scheduled',
-        startsAt: body.startsAt,
-        endsAt: body.endsAt,
+        status: back ? 'draft' : 'scheduled',
+        // Like the API: the lot's own times when no new ones are sent.
+        startsAt: body.startsAt ?? lot.startsAt,
+        endsAt: body.endsAt ?? lot.endsAt,
         updatedAt: iso(),
       });
     }
@@ -1367,6 +1370,58 @@ test('records a supplier label and shows it in red on the lot page and list', as
   await expect(
     page.locator('.lv-supplier-label', { hasText: 'JUMIA-2611-0042' }).first(),
   ).toBeVisible();
+});
+
+test('moves a scheduled lot back to Coming soon, and offers a go-live time from Coming soon', async ({
+  page,
+}, testInfo) => {
+  const api = await open(page);
+  const lot = api.addDraft({
+    title: 'Samsung 32-inch smart TV',
+    stage: 'scheduled',
+    photos: [0, 1].map((i) => ({
+      id: randomUUID(),
+      url: `http://localhost:4000/fake-image/${i}.png`,
+      thumbnailUrl: `http://localhost:4000/fake-image/${i}.png`,
+      sortOrder: i,
+      isDefect: false,
+    })),
+  });
+  await page.setViewportSize({ width: 1280, height: 1100 });
+  await page.goto(staffUrl + `/lots/${lot.id}/edit`);
+  const card = page.getByRole('region', { name: 'Where it shows' });
+  await expect(
+    card.getByRole('button', { name: /Change go-live time/ }),
+  ).toBeVisible();
+  for (const width of [360, 768, 1280]) {
+    await page.setViewportSize({ width, height: 1100 });
+    await card.scrollIntoViewIfNeeded();
+    await card.screenshot({
+      path: testInfo.outputPath(`upcoming-scheduled-${width}.png`),
+    });
+  }
+  await page.setViewportSize({ width: 1280, height: 1100 });
+  await card
+    .getByRole('button', { name: /Move to Coming soon \(no date\)/ })
+    .click();
+  const dialog = page.getByRole('dialog', { name: /Move .* to Coming soon\?/ });
+  await expect(dialog).toContainText('Buyers can still watch it');
+  await dialog.getByRole('button', { name: 'Move to Coming soon' }).click();
+  await expect(dialog).not.toBeVisible();
+  const sent = api.scheduled.at(-1) as { action: string; reason: string };
+  expect(sent.action).toBe('unschedule');
+  expect(sent.reason.length).toBeGreaterThanOrEqual(5);
+  // Now Coming soon: the go-live time can be set again from the same card.
+  await expect(
+    card.getByLabel(/Coming soon, date to be announced/),
+  ).toBeChecked();
+  await expect(
+    card.getByRole('button', { name: /Set a go-live time/ }),
+  ).toBeEnabled();
+  await expect(card).toContainText('Setting a time opens pre-bids');
+  await card.screenshot({
+    path: testInfo.outputPath('upcoming-coming-soon-1280.png'),
+  });
 });
 
 test('Coming soon tab after Unsold, with coloured counters', async ({
