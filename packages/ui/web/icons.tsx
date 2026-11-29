@@ -27,6 +27,7 @@ export {
   ScanLine,
   Settings2,
   CalendarClock,
+  CalendarOff,
   Smartphone,
   Laptop,
   CookingPot,

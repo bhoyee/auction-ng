@@ -1971,3 +1971,11 @@ button.lv-lot-photo-state:hover {
   line-height: 1.4;
   vertical-align: middle;
 }
+
+/* Scheduled lot: change time / back to Coming soon (2026-11-29). */
+.lv-lot-where-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 4px;
+}

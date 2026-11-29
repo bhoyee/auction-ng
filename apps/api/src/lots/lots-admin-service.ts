@@ -140,6 +140,7 @@ const activityLabels: Record<string, string> = {
   'lots.photos_updated': 'Photos changed',
   'lots.image_added': 'Photo added',
   'lots.scheduled': 'Scheduled to publish',
+  'lots.unscheduled': 'Moved back to Coming soon (no date)',
   'lots.upcoming_cancelled': 'Scheduled publish cancelled',
   'lots.written_off': 'Written off',
   'lots.archived': 'Archived',
