@@ -29,7 +29,6 @@ import { readAuctionFees } from '@auction-ng/api-client/auction-fees';
 import { createPreBidClient } from '@auction-ng/api-client/prebids';
 import { createSupportClient } from '@auction-ng/api-client/support';
 import {
-  databaseValues,
   calculateInvoiceLine,
   bidWalletShortfall,
   effectiveAuctionFeeRules,
@@ -57,6 +56,12 @@ import { AuctionCountdown } from '../components/ui/auction-countdown';
 import { Page, Notice, Loading, Pagination } from '../components/ui/page';
 import { BidHint, BidModeToggle } from '../components/ui/bid-mode-toggle';
 import { descriptionBlocks } from '../lib/description-blocks';
+import {
+  ConditionSection,
+  DealPolicies,
+  PickupDelivery,
+  ProductInformation,
+} from '../components/ui/lot-information';
 import { Body, Button, Input, Select, Dialog } from '../components/ui/controls';
 import { n } from '../components/ui/native-styles';
 import { bidHistoryStyles as bh } from '../components/ui/bid-history-styles';
@@ -615,22 +620,7 @@ export default function LotScreen() {
           </View>
         </View>
       )}
-      {(lot.brand || lot.details.length > 0) && (
-        <View style={n.surface}>
-          <Body tone="section">Item details</Body>
-          {[
-            ...(lot.brand ? [{ name: 'Brand', value: lot.brand }] : []),
-            ...lot.details,
-          ].map((row) => (
-            <View key={row.name} style={facts.spec}>
-              <Body tone="secondary" style={facts.specName}>
-                {row.name}
-              </Body>
-              <Body style={facts.specValue}>{row.value}</Body>
-            </View>
-          ))}
-        </View>
-      )}
+      <ProductInformation lot={lot} />
       <View style={[n.surface, d.history]}>
         <View style={bh.heading}>
           <Clock3 size={20} color={colors['indigo-900']} />
@@ -695,34 +685,18 @@ export default function LotScreen() {
           }
         />
       </View>
-      <View style={n.surface}>
-        <Body tone="section">Condition and deal policies</Body>
-        {lot.pickupStorage && (
-          <Body style={d.copy}>
-            Collect within five centre working days after your ready notice.
-            Your deadline appears in your account and invoice. Late storage is{' '}
-            {formatNaira(lot.pickupStorage.dailyKobo)} per working day per item,
-            capped at {formatNaira(lot.pickupStorage.capKobo)}. Pay explicitly
-            at collection using wallet, card or one-time transfer; processing
-            charges are shown separately. Your wallet is never automatically
-            charged.
-          </Body>
-        )}
-        <View style={d.badges}>
-          {databaseValues.lotConditions.map((grade) => (
-            <ConditionBadge key={grade} condition={grade} />
-          ))}
-        </View>
-        <Body style={d.copy}>
-          {lot.condition.replaceAll('_', ' ')}. Read the description and inspect
-          all photos before bidding. Check and test your item at the collection
-          centre before taking it away. No returns after collection.
-        </Body>
-        <Body style={d.copy}>
-          Fees are shown before you commit. Your invoice and pickup pass become
-          available after successful payment.
-        </Body>
-      </View>
+      <ConditionSection
+        condition={lot.condition}
+        demo={lot.lotNumber.startsWith('DEMO-')}
+      />
+      <PickupDelivery />
+      <DealPolicies
+        startPriceKobo={lot.startPriceKobo}
+        rules={rules}
+        feesUnavailable={!fees.data}
+        fixedPriceAvailable={!!lot.fixedPriceKobo && !comingSoon}
+        pickupStorage={lot.pickupStorage}
+      />
       <Dialog
         open={review}
         title={
@@ -1212,13 +1186,4 @@ const facts = StyleSheet.create({
     color: colors['outbid-600'],
     fontWeight: '600',
   },
-  spec: {
-    flexDirection: 'row',
-    gap: 12,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.line,
-  },
-  specName: { width: '40%' },
-  specValue: { flex: 1, fontWeight: '600' },
 });
