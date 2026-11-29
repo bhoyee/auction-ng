@@ -15,7 +15,11 @@ import {
   Trophy,
 } from 'lucide-react-native';
 import { createCatalogueClient } from '@auction-ng/api-client';
-import { readUpcomingDeals } from '@auction-ng/api-client/prebids';
+import {
+  readComingSoonDeals,
+  readUpcomingDeals,
+} from '@auction-ng/api-client/prebids';
+import { homeUpcoming } from '@auction-ng/shared/home-upcoming';
 import { createBuyerClient } from '@auction-ng/api-client/buyers';
 import {
   formatNaira,
@@ -164,12 +168,19 @@ const HomeLot = memo(function HomeLot({
           </View>
         )}
         <PhotoBidStatus status={status} />
-        <HomeCountdown
-          endsAt={ends}
-          live={fresh}
-          upcoming={upcoming}
-          pausedAt={live.lot?.pausedAt}
-        />
+        {lot.comingSoon ? (
+          // No date yet: no countdown (2026-11-29).
+          <View style={h.soonBadge}>
+            <Body style={h.soonText}>Coming soon · date to be announced</Body>
+          </View>
+        ) : (
+          <HomeCountdown
+            endsAt={ends}
+            live={fresh}
+            upcoming={upcoming}
+            pausedAt={live.lot?.pausedAt}
+          />
+        )}
       </View>
       <View style={h.cardCopy}>
         <Body numberOfLines={2} style={h.cardTitle}>
@@ -191,7 +202,11 @@ const HomeLot = memo(function HomeLot({
       </View>
       <View style={[h.bidLink, h.bidAction]}>
         <Body numberOfLines={1} style={[h.bidText, h.grow, h.bidActionText]}>
-          {upcoming ? 'View pre-bid' : 'Bid now'}
+          {lot.comingSoon
+            ? 'View and watch'
+            : upcoming
+              ? 'View pre-bid'
+              : 'Bid now'}
         </Body>
         <ArrowRight size={16} color={colors.surface} />
       </View>
@@ -211,10 +226,12 @@ export default function HomeScreen() {
   const { width } = useWindowDimensions();
   const read = useLiveRead(async () => {
     const api = createCatalogueClient(apiUrl);
-    const [live, featured, upcoming] = await Promise.all([
+    const [live, featured, upcoming, soon] = await Promise.all([
       api.list({ limit: 50 }),
       api.list({ limit: 50, topDeals: true }),
       readUpcomingDeals(apiUrl),
+      // Coming soon (no date yet) deals show after the dated ones.
+      readComingSoonDeals(apiUrl, undefined, 4).catch(() => null),
     ]);
     return {
       live: [
@@ -223,6 +240,7 @@ export default function HomeScreen() {
         ).values(),
       ],
       upcoming: upcoming.items,
+      soon: soon?.items ?? [],
       serverTime: live.serverTime,
     };
   });
@@ -249,10 +267,12 @@ export default function HomeScreen() {
     .filter((lot) => lot.isTopDeal && !used.has(lot.id))
     .sort((a, b) => a.topDealOrder - b.topDealOrder)
     .slice(0, 4);
-  const upcoming =
-    read.data?.upcoming
-      .filter((lot) => Date.parse(lot.startsAt) > now)
-      .slice(0, 4) ?? [];
+  const upcoming = homeUpcoming(
+    read.data?.upcoming ?? [],
+    read.data?.soon ?? [],
+    now,
+    4,
+  );
   const visibleIds = [...closing, ...top, ...ending, ...upcoming].map(
     (lot) => lot.id,
   );

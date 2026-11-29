@@ -128,26 +128,47 @@ it('never automatically fills Top Deals with unselected lots', () => {
   ).toHaveLength(1);
 });
 
-it('shows up to eight upcoming deals on the home page, soonest first', () => {
+it('shows dated upcoming deals first, then Coming soon ones, up to eight', () => {
+  type Lot = {
+    id: string;
+    status: string;
+    startsAt: string;
+    comingSoon?: boolean;
+  };
   const now = Date.parse('2026-11-28T12:00:00Z');
-  const lots = Array.from({ length: 12 }, (_, index) => ({
-    id: `up-${String(index).padStart(2, '0')}`,
+  const dated: Lot[] = Array.from({ length: 5 }, (_, index) => ({
+    id: `up-${index}`,
     status: 'scheduled' as const,
-    startsAt: new Date(now + (12 - index) * 60_000).toISOString(),
+    startsAt: new Date(now + (5 - index) * 60_000).toISOString(),
   }));
-  const started = {
+  const started: Lot = {
     id: 'started',
     status: 'scheduled' as const,
     startsAt: new Date(now - 1).toISOString(),
   };
-  const open = {
-    id: 'open',
-    status: 'open' as const,
-    startsAt: new Date(now + 1).toISOString(),
-  };
-  const picked = homeUpcoming([...lots, started, open], now);
-  expect(picked).toHaveLength(8);
-  expect(picked[0]?.id).toBe('up-11');
-  expect(picked.map((lot) => lot.id)).not.toContain('started');
-  expect(picked.map((lot) => lot.id)).not.toContain('open');
+  const soon: Lot[] = Array.from({ length: 6 }, (_, index) => ({
+    id: `soon-${index}`,
+    status: 'draft' as const,
+    // Coming soon drafts keep an old placeholder date; it is ignored.
+    startsAt: new Date(now - 86_400_000).toISOString(),
+    comingSoon: true,
+  }));
+  const picked = homeUpcoming([...dated, started], soon, now);
+  expect(picked.map((lot) => lot.id)).toEqual([
+    'up-4',
+    'up-3',
+    'up-2',
+    'up-1',
+    'up-0',
+    'soon-0',
+    'soon-1',
+    'soon-2',
+  ]);
+  // With nothing dated, Coming soon deals still show.
+  expect(homeUpcoming([], soon, now, 4).map((lot) => lot.id)).toEqual([
+    'soon-0',
+    'soon-1',
+    'soon-2',
+    'soon-3',
+  ]);
 });

@@ -264,6 +264,24 @@ export const h = StyleSheet.create({
     alignItems: 'center',
   },
   badgeText: { fontSize: 12, lineHeight: 16, fontWeight: '700' },
+  // Coming soon (no date): sits where the countdown would be.
+  soonBadge: {
+    position: 'absolute',
+    left: t.spacing.sm,
+    right: t.spacing.sm,
+    bottom: t.spacing.sm,
+    paddingHorizontal: t.spacing.sm,
+    paddingVertical: t.spacing.xs,
+    borderRadius: t.radius.control,
+    backgroundColor: t.colors['indigo-900'],
+  },
+  soonText: {
+    color: t.colors.surface,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
   fixedBadge: {
     position: 'absolute',
     top: 38,
