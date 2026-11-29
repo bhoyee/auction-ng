@@ -811,6 +811,8 @@ async function open(page: Page) {
 test('creates a lot with custom fields and photos, edits, duplicates, deletes the copy and restores it', async ({
   page,
 }, testInfo) => {
+  // A long journey; CI's dev server can need more than the default 30 s.
+  test.slow();
   await page.setViewportSize({ width: 1440, height: 1100 });
   const api = await open(page);
   await page.goto(staffUrl + '/lots');
