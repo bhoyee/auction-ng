@@ -2097,3 +2097,11 @@ model RiskAccountState {
 
   @@map("risk_account_states")
 }
+
+model RiskScanCursor {
+  source    String   @id @db.VarChar(20)
+  lastAt    DateTime @map("last_at") @db.Timestamptz(3)
+  lastId    String   @map("last_id") @db.Uuid
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  @@map("risk_scan_cursors")
+}

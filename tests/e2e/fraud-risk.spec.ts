@@ -78,7 +78,9 @@ async function open(page: Page) {
       updatedBy: null as string | null,
     })),
     saved: [] as unknown[],
+    revoked: 0,
   };
+  const strikeId = randomUUID();
   await page.route(/http:\/\/localhost:(4000|4400)\//, async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
@@ -193,8 +195,23 @@ async function open(page: Page) {
         flags: [flag],
         strikes: [],
       };
-    else if (path === '/admin/risk/strikes')
-      body = { items: [], nextCursor: null };
+    else if (path === '/admin/risk/strikes/revoke') {
+      state.revoked += 1;
+      body = { id: randomUUID(), message: 'Strike revoked.' };
+    } else if (path === '/admin/risk/strikes')
+      body = {
+        items: [
+          {
+            id: strikeId,
+            buyer: { id: buyer.id, name: buyer.name, email: buyer.email },
+            reason: 'Abusive messages to pickup staff',
+            issuedBy: 'Adaeze Okafor',
+            createdAt: now,
+            revokedAt: state.revoked ? now : null,
+          },
+        ],
+        nextCursor: null,
+      };
     else if (path === '/admin/risk/rules' && route.request().method() === 'GET')
       body = { items: state.rules };
     else if (path === '/admin/risk/rules') {
@@ -310,4 +327,17 @@ test('lists held accounts and saves a rule change with a reason', async ({
     path: 'docs/design/fraud-risk/rules-768.png',
     fullPage: true,
   });
+});
+
+test('revokes a strike with a reason', async ({ page }) => {
+  const state = await open(page);
+  await page.getByRole('button', { name: 'Strikes', exact: true }).click();
+  await expect(
+    page.getByText('Abusive messages to pickup staff'),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Revoke strike' }).click();
+  await page.getByLabel(/Why\?/).fill('Issued to the wrong buyer');
+  await page.getByRole('button', { name: 'Revoke strike' }).click();
+  await expect(page.getByText('Strike revoked.')).toBeVisible();
+  expect(state.revoked).toBe(1);
 });

@@ -599,7 +599,7 @@ it('invalidates a challenge after delivery failure without leaking provider erro
     await failing.close();
   }
 });
-it('requires the correct password before delivering a login code and rechecks account activity', async () => {
+it('requires the correct password before delivering a login code and lets a suspended buyer finish signing in view-only', async () => {
   const session = await login();
   const previous = code(session.user.email);
   await expect(
@@ -622,19 +622,20 @@ it('requires the correct password before delivering a login code and rechecks ac
     where: { id: session.user.id },
     data: { status: 'suspended' },
   });
-  await expect(
-    auth.verifyCode(
-      {
-        ...device,
-        challengeId: request.challengeId,
-        code: code(session.user.email),
-      },
-      randomUUID(),
-    ),
-  ).rejects.toThrow();
-  await expect(
-    auth.authenticate(session.accessToken, deviceId),
-  ).rejects.toThrow();
+  // Owner decision 2026-11-30: a suspended buyer signs in to see orders and
+  // pickup passes; bidding, Buy Now, top-ups and withdrawals refuse them.
+  const restricted = await auth.verifyCode(
+    {
+      ...device,
+      challengeId: request.challengeId,
+      code: code(session.user.email),
+    },
+    randomUUID(),
+  );
+  expect(restricted.user.status).toBe('suspended');
+  expect(
+    (await auth.authenticate(restricted.accessToken, deviceId)).user.status,
+  ).toBe('suspended');
 });
 it('separates recovery from login and resets once while revoking all sessions and pending login challenges', async () => {
   const session = await login();

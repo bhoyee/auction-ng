@@ -8,10 +8,12 @@ import {
   riskRuleUpdateSchema,
   riskRulesSchema,
   riskStrikePageSchema,
+  riskStrikeRevokeSchema,
   riskActionResultSchema,
   type RiskAccountAction,
   type RiskRuleUpdate,
   type RiskFlagResolve,
+  type RiskStrikeRevoke,
 } from '@auction-ng/shared/risk-schemas';
 import { apiErrorFromResponse } from './auth';
 
@@ -76,6 +78,15 @@ export function createRiskClient(
     async strikes(input: { cursor?: string; limit?: number } = {}) {
       return riskStrikePageSchema.parse(
         await request('/admin/risk/strikes?' + query(input)),
+      );
+    },
+    async revokeStrike(input: RiskStrikeRevoke) {
+      return riskActionResultSchema.parse(
+        await request(
+          '/admin/risk/strikes/revoke',
+          'POST',
+          riskStrikeRevokeSchema.parse(input),
+        ),
       );
     },
     async rules() {

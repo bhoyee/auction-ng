@@ -733,7 +733,8 @@ export class PickupStorageService {
     if (
       !user ||
       user.role !== 'buyer' ||
-      user.status !== 'active' ||
+      // Suspended buyers may still pay storage to collect paid items.
+      !['active', 'suspended'].includes(user.status) ||
       user.archivedAt ||
       !user.emailVerifiedAt ||
       !session

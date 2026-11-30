@@ -88,6 +88,8 @@ import { ClosingService } from './closing/closing-service';
 import { RelistController } from './closing/relist-controller';
 import { RiskController } from './risk/risk-controller';
 import { RiskService } from './risk/risk-service';
+import { RiskScanController } from './risk/risk-scan-controller';
+import { RiskScanService } from './risk/risk-scan';
 import {
   BuyerInvoiceController,
   InvoiceController,
@@ -246,6 +248,7 @@ export async function createApi(
       CatalogueAdminController,
       RelistController,
       RiskController,
+      RiskScanController,
       LotsAdminController,
       BatchController,
       BatchMaintenanceController,
@@ -370,7 +373,18 @@ export async function createApi(
         provide: RelistSettingsService,
         useValue: new RelistSettingsService(ledger),
       },
-      { provide: RiskService, useValue: new RiskService(ledger, staffAdmin) },
+      {
+        provide: RiskService,
+        useValue: new RiskService(ledger, staffAdmin, (tx, userId) =>
+          bids.fenceEligibility(tx, userId),
+        ),
+      },
+      {
+        provide: RiskScanService,
+        useValue: new RiskScanService(ledger, (tx, userId) =>
+          bids.fenceEligibility(tx, userId),
+        ),
+      },
       { provide: SearchService, useValue: search },
       { provide: PaymentService, useValue: payments },
       {
