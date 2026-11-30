@@ -173,6 +173,11 @@ model User {
   imageUploads      ImageUpload[]
   idempotencyKeys   IdempotencyKey[]
   authSessions      AuthSession[]
+  riskRulesEdited   RiskRule[]       @relation("RiskRuleEditor")
+  riskFlags         RiskFlag[]       @relation("RiskFlagSubject")
+  riskFlagsResolved RiskFlag[]       @relation("RiskFlagResolver")
+  riskState         RiskAccountState? @relation("RiskAccountSubject")
+  riskWatching      RiskAccountState[] @relation("RiskAccountWatcher")
   bidFundingIntents BidFundingIntent[]
   settlements LotSettlement[]
 
@@ -1532,6 +1537,7 @@ model Withdrawal {
  @@index([userId,createdAt,id])
  @@index([userId,confirmedAt,status,id])
  @@index([status,checkedAt,id])
+ riskFlags RiskFlag[]
  @@map("withdrawals")
 }
 
@@ -2028,4 +2034,66 @@ model CompanyDetails {
   revision Int @default(1)
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
   @@map("company_details")
+}
+
+// Fraud and risk (owner decisions 2026-11-30).
+model RiskRule {
+  key         String             @id @db.VarChar(40)
+  enabled     Boolean            @default(true)
+  severity    String             @db.VarChar(8)
+  action      String             @db.VarChar(20)
+  params      Json               @default("{}") @db.JsonB
+  revision    Int                @default(0)
+  updatedAt   DateTime           @default(now()) @map("updated_at") @db.Timestamptz(3)
+  updatedById String?            @map("updated_by_id") @db.Uuid
+  updatedBy   User?              @relation("RiskRuleEditor", fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  flags       RiskFlag[]
+  suspensions RiskAccountState[]
+
+  @@map("risk_rules")
+}
+
+model RiskFlag {
+  id                 String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId             String             @map("user_id") @db.Uuid
+  ruleKey            String             @map("rule_key") @db.VarChar(40)
+  severity           String             @db.VarChar(8)
+  status             String             @default("open") @db.VarChar(12)
+  autoAction         String             @default("none") @map("auto_action") @db.VarChar(20)
+  dedupeKey          String             @unique @map("dedupe_key") @db.VarChar(240)
+  relatedUserIds     String[]           @default([]) @map("related_user_ids") @db.Uuid
+  withdrawalId       String?            @map("withdrawal_id") @db.Uuid
+  evidenceCiphertext Bytes              @map("evidence_ciphertext")
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  resolvedAt         DateTime?          @map("resolved_at") @db.Timestamptz(3)
+  resolvedById       String?            @map("resolved_by_id") @db.Uuid
+  resolutionNote     String?            @map("resolution_note") @db.Text
+  user               User               @relation("RiskFlagSubject", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  resolvedBy         User?              @relation("RiskFlagResolver", fields: [resolvedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  rule               RiskRule           @relation(fields: [ruleKey], references: [key], onDelete: Restrict, onUpdate: Restrict)
+  withdrawal         Withdrawal?        @relation(fields: [withdrawalId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  holdingAccounts    RiskAccountState[]
+
+  @@index([status, severity, createdAt(sort: Desc), id], map: "risk_flags_queue_idx")
+  @@index([userId, createdAt(sort: Desc), id], map: "risk_flags_user_idx")
+  @@index([userId, ruleKey, createdAt], map: "risk_flags_rule_idx")
+  @@map("risk_flags")
+}
+
+model RiskAccountState {
+  userId                String    @id @map("user_id") @db.Uuid
+  watchedAt             DateTime? @map("watched_at") @db.Timestamptz(3)
+  watchedById           String?   @map("watched_by_id") @db.Uuid
+  watchNote             String?   @map("watch_note") @db.Text
+  withdrawalsHeldAt     DateTime? @map("withdrawals_held_at") @db.Timestamptz(3)
+  withdrawalsHeldReason String?   @map("withdrawals_held_reason") @db.Text
+  withdrawalsHeldFlagId String?   @map("withdrawals_held_flag_id") @db.Uuid
+  suspendedByRule       String?   @map("suspended_by_rule") @db.VarChar(40)
+  updatedAt             DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+  user                  User      @relation("RiskAccountSubject", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  watchedBy             User?     @relation("RiskAccountWatcher", fields: [watchedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  heldFlag              RiskFlag? @relation(fields: [withdrawalsHeldFlagId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  suspendedRule         RiskRule? @relation(fields: [suspendedByRule], references: [key], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("risk_account_states")
 }

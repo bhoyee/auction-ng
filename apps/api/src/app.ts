@@ -86,6 +86,8 @@ import { BidService } from './bids/bid-service';
 import { BidController } from './bids/bid-controller';
 import { ClosingService } from './closing/closing-service';
 import { RelistController } from './closing/relist-controller';
+import { RiskController } from './risk/risk-controller';
+import { RiskService } from './risk/risk-service';
 import {
   BuyerInvoiceController,
   InvoiceController,
@@ -192,6 +194,8 @@ export async function createApi(
   payments.handleStoragePayment = (transfer, reference) =>
     storage.handlePayment(transfer, reference);
   const withdrawals = new WithdrawalService(ledger, auth, provider);
+  withdrawals.fenceEligibility = (tx, userId) =>
+    bids.fenceEligibility(tx, userId);
   payments.handleProviderEvent = (event, data) =>
     withdrawals.providerEvent(event, data);
   const purchases = new PurchaseService(ledger, bids, provider);
@@ -241,6 +245,7 @@ export async function createApi(
       CatalogueController,
       CatalogueAdminController,
       RelistController,
+      RiskController,
       LotsAdminController,
       BatchController,
       BatchMaintenanceController,
@@ -365,6 +370,7 @@ export async function createApi(
         provide: RelistSettingsService,
         useValue: new RelistSettingsService(ledger),
       },
+      { provide: RiskService, useValue: new RiskService(ledger, staffAdmin) },
       { provide: SearchService, useValue: search },
       { provide: PaymentService, useValue: payments },
       {

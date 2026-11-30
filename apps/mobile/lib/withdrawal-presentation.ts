@@ -1,4 +1,5 @@
-﻿import type { withdrawalStatusSchema } from '@auction-ng/shared';
+import { WITHDRAWAL_REVIEW_MESSAGE } from '@auction-ng/shared/withdrawal-review';
+import type { withdrawalStatusSchema } from '@auction-ng/shared';
 type Status = ReturnType<typeof withdrawalStatusSchema.parse>;
 type BadgeTone = 'neutral' | 'warning' | 'brand' | 'success' | 'danger';
 const statuses: Record<Status, { label: string; tone: BadgeTone }> = {
@@ -36,7 +37,7 @@ export function withdrawalConfirmationFeedback(status: Status) {
     status === 'success'
       ? 'Withdrawal successful. Your bank transfer is confirmed.'
       : status === 'review'
-        ? 'Withdrawal submitted for review. We will update its status automatically.'
+        ? WITHDRAWAL_REVIEW_MESSAGE
         : clearAmount
           ? 'Withdrawal submitted. Bank transfer confirmation will update automatically.'
           : `Withdrawal ${statuses[status].label.toLowerCase()}. Check withdrawal history before trying again.`;

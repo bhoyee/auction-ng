@@ -45,6 +45,9 @@ export const STAFF_PERMISSIONS = [
   'invoices.manage',
   'refunds.request',
   'company.manage',
+  // Fraud and risk (2026-11-30): see flags and accounts; act on them.
+  'risk.read',
+  'risk.manage',
 ] as const;
 export type StaffPermission = (typeof STAFF_PERMISSIONS)[number];
 const staff = ['admin', 'manager', 'intake', 'warehouse', 'finance', 'support'];

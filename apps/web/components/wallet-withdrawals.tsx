@@ -1,4 +1,5 @@
 'use client';
+import { WITHDRAWAL_REVIEW_MESSAGE } from '@auction-ng/shared/withdrawal-review';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { createWithdrawalClient } from '@auction-ng/api-client/withdrawals';
@@ -570,7 +571,7 @@ export function WalletWithdrawals({
               {receipt.processingIssue === 'provider_account'
                 ? 'The payment service cannot send this withdrawal because GiddyDeal transfer access needs setup. Your funds remain reserved. You do not need to submit another request. Contact support for an update.'
                 : receipt.status === 'review'
-                  ? 'Your request is under review because it includes card-funded or unclassified money.'
+                  ? WITHDRAWAL_REVIEW_MESSAGE
                   : receipt.status === 'cancelled'
                     ? 'You cancelled this withdrawal before approval. Any reserved funds are available in your wallet again. No withdrawal fees were charged.'
                     : receipt.status === 'success'

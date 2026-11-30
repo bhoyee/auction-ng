@@ -10,6 +10,7 @@ import {
   Headphones,
   Wallet,
   ShieldCheck,
+  ShieldAlert,
   ScrollText,
   Archive,
   Menu,
@@ -40,6 +41,7 @@ const icons = {
   'bid-review': ScrollText,
   pickup: MapPin,
   buyers: Users,
+  fraud: ShieldAlert,
   support: Headphones,
   finance: Wallet,
   staff: ShieldCheck,
@@ -123,6 +125,7 @@ export const staffNavigation: {
   { id: 'centres', label: 'Pickup centres', permission: 'setup.manage' },
   { id: 'lot-setup', label: 'Lot setup', permission: 'setup.read' },
   { id: 'buyers', label: 'Buyers', permission: 'buyers.read' },
+  { id: 'fraud', label: 'Fraud and risk', permission: 'risk.read' },
   { id: 'support', label: 'Customer support', permission: 'support.manage' },
   {
     id: 'finance',

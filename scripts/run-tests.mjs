@@ -30,6 +30,7 @@ const feesDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const prebidDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const cancellationDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const withdrawalsDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
+const riskDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const staffAdminDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const staffIdleDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const buyerIdleDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
@@ -69,6 +70,7 @@ try {
   await pool.query(`CREATE DATABASE "${prebidDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${cancellationDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${withdrawalsDatabaseName}"`);
+  await pool.query(`CREATE DATABASE "${riskDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${staffAdminDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${staffIdleDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${buyerIdleDatabaseName}"`);
@@ -113,6 +115,7 @@ prebidUrl.pathname = `/${prebidDatabaseName}`;
 feesUrl.pathname = `/${feesDatabaseName}`;
 controlsUrl.pathname = `/${controlsDatabaseName}`;
 const withdrawalsUrl = new URL(adminUrl);
+const riskUrl = new URL(adminUrl);
 const staffAdminUrl = new URL(adminUrl);
 const staffIdleUrl = new URL(adminUrl);
 const buyerIdleUrl = new URL(adminUrl);
@@ -155,6 +158,7 @@ staffAdminUrl.pathname = `/${staffAdminDatabaseName}`;
 staffIdleUrl.pathname = `/${staffIdleDatabaseName}`;
 buyerIdleUrl.pathname = `/${buyerIdleDatabaseName}`;
 withdrawalsUrl.pathname = `/${withdrawalsDatabaseName}`;
+riskUrl.pathname = `/${riskDatabaseName}`;
 purchaseUrl.pathname = `/${purchaseDatabaseName}`;
 topDealsUrl.pathname = `/${topDealsDatabaseName}`;
 const env = {
@@ -173,6 +177,7 @@ const env = {
   PREBID_TEST_DATABASE_URL: prebidUrl.href,
   CANCELLATION_TEST_DATABASE_URL: cancellationUrl.href,
   WITHDRAWALS_TEST_DATABASE_URL: withdrawalsUrl.href,
+  RISK_TEST_DATABASE_URL: riskUrl.href,
   STAFF_ADMIN_TEST_DATABASE_URL: staffAdminUrl.href,
   STAFF_IDLE_TEST_DATABASE_URL: staffIdleUrl.href,
   BUYER_IDLE_TEST_DATABASE_URL: buyerIdleUrl.href,
@@ -286,6 +291,7 @@ for (const url of [
   staffActivityUrl,
   controlsUrl,
   withdrawalsUrl,
+  riskUrl,
   feesUrl,
   prebidUrl,
   cancellationUrl,

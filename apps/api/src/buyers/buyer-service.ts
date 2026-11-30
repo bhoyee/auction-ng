@@ -432,13 +432,15 @@ export class BuyerService {
                               : row.reference?.startsWith('support:')
                                 ? 'An update from GiddyDeal support'
                                 : row.reference?.startsWith('withdrawal:')
-                                  ? row.reference.endsWith(':cancelled')
-                                    ? 'Your withdrawal was cancelled'
-                                    : row.reference.endsWith(':success')
-                                      ? 'Your withdrawal was sent'
-                                      : row.reference.endsWith(':reversed')
-                                        ? 'Your withdrawal was reversed'
-                                        : 'Your withdrawal did not complete'
+                                  ? row.reference.endsWith(':review')
+                                    ? 'Your withdrawal is being reviewed'
+                                    : row.reference.endsWith(':cancelled')
+                                      ? 'Your withdrawal was cancelled'
+                                      : row.reference.endsWith(':success')
+                                        ? 'Your withdrawal was sent'
+                                        : row.reference.endsWith(':reversed')
+                                          ? 'Your withdrawal was reversed'
+                                          : 'Your withdrawal did not complete'
                                   : row.reference?.startsWith('bid-placed:')
                                     ? 'Your bid is live. You are the highest bidder'
                                     : row.reference?.startsWith(
