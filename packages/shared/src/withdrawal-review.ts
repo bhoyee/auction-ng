@@ -6,4 +6,4 @@ export const WITHDRAWAL_REVIEW_MESSAGE =
 // What a suspended buyer sees after signing in view-only (owner decision
 // 2026-11-30).
 export const ACCOUNT_REVIEW_MESSAGE =
-  'Your account is under review. You can view your orders and collect items you have paid for, but bidding, Buy Now, top-ups and withdrawals are paused. Contact customer service for help.';
+  'Your account is under review. You can sign in and view your account, but bidding, Buy Now, top-ups, withdrawals and payments are paused until our team finishes the review. Contact customer service for help.';
