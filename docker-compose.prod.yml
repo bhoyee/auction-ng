@@ -18,6 +18,8 @@ x-app: &app
       NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${NEXT_PUBLIC_TURNSTILE_SITE_KEY:-}
   init: false
   restart: unless-stopped
+  # Time for requests in progress to finish when a deploy stops the old copy.
+  stop_grace_period: 30s
   networks: [internal]
   logging: &logging
     driver: json-file
