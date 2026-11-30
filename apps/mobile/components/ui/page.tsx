@@ -8,6 +8,7 @@ import { Body, Button } from './controls';
 import { colors } from './styles';
 import { n } from './native-styles';
 import { useSession } from '../../lib/session';
+import { ACCOUNT_REVIEW_MESSAGE } from '@auction-ng/shared/withdrawal-review';
 export function Page({
   title,
   children,
@@ -22,7 +23,7 @@ export function Page({
   scrollToTopKey?: number;
 }) {
   const router = useRouter();
-  const { online } = useSession();
+  const { online, session } = useSession();
   return (
     <SafeAreaView style={n.page} edges={['top', 'left', 'right']}>
       <View style={[n.between, n.bar]}>
@@ -47,6 +48,11 @@ export function Page({
           <Body tone="secondary">
             You are offline. Prices and payments need a fresh connection.
           </Body>
+        </View>
+      )}
+      {session?.user.status === 'suspended' && (
+        <View style={n.warning} accessibilityLiveRegion="polite">
+          <Body tone="secondary">{ACCOUNT_REVIEW_MESSAGE}</Body>
         </View>
       )}
       {scroll ? (

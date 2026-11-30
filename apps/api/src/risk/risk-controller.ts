@@ -33,6 +33,7 @@ import {
   riskRuleUpdateSchema,
   riskRulesSchema,
   riskStrikePageSchema,
+  riskStrikeRevokeSchema,
   staffMutationResultSchema,
 } from '@auction-ng/shared';
 import { Capabilities, type AuthRequest } from '../auth/auth-guard';
@@ -140,6 +141,20 @@ export class RiskController {
       (await this.identity(request, response)).user.id,
       query,
     );
+  }
+
+  @Post('strikes/revoke')
+  @HttpCode(200)
+  @Capabilities('buyers.manage')
+  @ApiOperation({ summary: 'Revoke one active strike, with a reason.' })
+  @ApiBody({ schema: schema(riskStrikeRevokeSchema) })
+  @ApiOkResponse({ schema: schema(staffMutationResultSchema) })
+  async revokeStrike(
+    @Body() body: unknown,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    return this.risk.revokeStrike(await this.identity(request, response), body);
   }
 
   @Get('rules')

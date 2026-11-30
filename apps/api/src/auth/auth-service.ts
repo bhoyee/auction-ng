@@ -77,6 +77,13 @@ export type SessionTokens = {
   user: Profile;
   sessionState?: import('@auction-ng/shared').BuyerSessionState;
 };
+/**
+ * Buyers who may hold a session. Suspended buyers sign in view-only (owner
+ * decision 2026-11-30): bidding, Buy Now, top-ups and withdrawals check
+ * for an active account on their own paths.
+ */
+export const buyerCanSignIn = (user: { status: string }) =>
+  user.status === 'active' || user.status === 'suspended';
 export class AuthService {
   beforeSessionRevocation: ((ids: string[]) => Promise<void>) | undefined;
   readonly db: Db;
@@ -314,7 +321,7 @@ export class AuthService {
         user?.buyerPasswordHash ??
         'scrypt32768r8p3$' + '0'.repeat(32) + '$' + '0'.repeat(64);
       const valid = await verifyStaffPassword(input.password, encoded);
-      if (!valid || !user || user.role !== 'buyer' || user.status !== 'active')
+      if (!valid || !user || user.role !== 'buyer' || !buyerCanSignIn(user))
         throw new UnauthorizedException('Invalid email or password.');
       passwordHash = encoded;
     } else if (input.purpose === 'signup') {
@@ -332,7 +339,9 @@ export class AuthService {
           ? Boolean(current)
           : !current ||
             current.role !== 'buyer' ||
-            current.status !== 'active' ||
+            !(input.purpose === 'login'
+              ? buyerCanSignIn(current)
+              : current.status === 'active') ||
             (input.purpose === 'login' &&
               current.buyerPasswordHash !== passwordHash)
       )
@@ -538,11 +547,16 @@ export class AuthService {
         // Committed with the account; sent later by the notification loop.
         await queueWelcomeEmail(tx, user);
       }
-      if (!user || user.role !== 'buyer' || user.status !== 'active')
-        return null;
+      // Suspended buyers sign in to view orders and pickup passes only
+      // (owner decision 2026-11-30); every other purpose needs an active account.
+      const allowed = (u: { status: string }) =>
+        challenge.purpose === 'login'
+          ? buyerCanSignIn(u)
+          : u.status === 'active';
+      if (!user || user.role !== 'buyer' || !allowed(user)) return null;
       await tx.$queryRaw`SELECT id FROM users WHERE id=${user.id}::uuid FOR UPDATE`;
       user = await tx.user.findUniqueOrThrow({ where: { id: user.id } });
-      if (user.role !== 'buyer' || user.status !== 'active') return null;
+      if (user.role !== 'buyer' || !allowed(user)) return null;
       if (
         challenge.purpose === 'login' &&
         (!user.buyerPasswordHash ||
@@ -554,6 +568,7 @@ export class AuthService {
         user.id,
         input.factor,
         this.now(),
+        { allowSuspended: challenge.purpose === 'login' },
       );
       if (factor === 'required' || factor === 'invalid') return { factor };
       await tx.authChallenge.update({
@@ -820,7 +835,7 @@ export class AuthService {
           this.now()) ||
       session.authenticatorVersion !== session.user.authenticatorVersion ||
       (session.user.role === 'buyer' &&
-        (!session.buyerMfa || session.user.status !== 'active')) ||
+        (!session.buyerMfa || !buyerCanSignIn(session.user))) ||
       session.accessExpiresAt.getTime() <= this.now() ||
       session.expiresAt.getTime() <= this.now() ||
       session.deviceHash !== this.device(deviceId, session.client) ||
@@ -961,7 +976,7 @@ export class AuthService {
         session.expiresAt.getTime() <= now ||
         session.buyerLastActiveAt.getTime() + buyerSessionRules.idleMs <= now ||
         session.user.role !== 'buyer' ||
-        session.user.status !== 'active' ||
+        !buyerCanSignIn(session.user) ||
         session.user.archivedAt ||
         session.authenticatorVersion !== session.user.authenticatorVersion
       )
@@ -1040,7 +1055,7 @@ export class AuthService {
           : session.staffAuthenticated ||
             session.staffMfa ||
             !session.buyerMfa ||
-            session.user.status !== 'active' ||
+            !buyerCanSignIn(session.user) ||
             session.user.role !== 'buyer')
       )
         return null;
@@ -1176,7 +1191,7 @@ export class AuthService {
       });
       if (
         current.buyerPasswordHash !== candidate.buyerPasswordHash ||
-        current.status !== 'active' ||
+        !buyerCanSignIn(current) ||
         current.role !== 'buyer' ||
         !session ||
         session.revokedAt ||

@@ -387,6 +387,7 @@ Relations and constraints:
 Indexes (including those backing primary/unique keys):
 
 - `auth_sessions_access_hash_key`: `CREATE UNIQUE INDEX auth_sessions_access_hash_key ON public.auth_sessions USING btree (access_hash)`
+- `auth_sessions_created_scan_idx`: `CREATE INDEX auth_sessions_created_scan_idx ON public.auth_sessions USING btree (created_at, id)`
 - `auth_sessions_device_idx`: `CREATE INDEX auth_sessions_device_idx ON public.auth_sessions USING btree (device_hash, user_id)`
 - `auth_sessions_expires_at_id_idx`: `CREATE INDEX auth_sessions_expires_at_id_idx ON public.auth_sessions USING btree (expires_at, id)`
 - `auth_sessions_family_id_id_idx`: `CREATE INDEX auth_sessions_family_id_id_idx ON public.auth_sessions USING btree (family_id, id)`
@@ -625,6 +626,7 @@ Indexes (including those backing primary/unique keys):
 - `bid_cancellation_approvals_staff_id_request_key_key`: `CREATE UNIQUE INDEX bid_cancellation_approvals_staff_id_request_key_key ON public.bid_cancellation_approvals USING btree (staff_id, request_key)`
 - `bid_cancellation_buyer_idx`: `CREATE INDEX bid_cancellation_buyer_idx ON public.bid_cancellation_approvals USING btree (lot_id, buyer_id, status)`
 - `bid_cancellation_buyer_time_idx`: `CREATE INDEX bid_cancellation_buyer_time_idx ON public.bid_cancellation_approvals USING btree (buyer_id, created_at)`
+- `bid_cancellation_completed_scan_idx`: `CREATE INDEX bid_cancellation_completed_scan_idx ON public.bid_cancellation_approvals USING btree (updated_at, id) WHERE ((status)::text = 'completed'::text)`
 - `bid_cancellation_conversation_idx`: `CREATE INDEX bid_cancellation_conversation_idx ON public.bid_cancellation_approvals USING btree (conversation_id, status)`
 - `bid_cancellation_maintenance_idx`: `CREATE INDEX bid_cancellation_maintenance_idx ON public.bid_cancellation_approvals USING btree (status, updated_at, id)`
 - `bid_cancellation_one_active_conversation`: `CREATE UNIQUE INDEX bid_cancellation_one_active_conversation ON public.bid_cancellation_approvals USING btree (conversation_id) WHERE ((status)::text <> 'failed'::text)`
@@ -731,17 +733,18 @@ Relations and constraints:
 
 - `bids_acceptance_id_fkey`: `FOREIGN KEY (acceptance_id) REFERENCES bid_acceptances(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `bids_acceptance_id_role_key`: `UNIQUE (acceptance_id, role)`
-- `bids_acceptance_role`: `CHECK (acceptance_id IS NULL AND role IS NULL OR acceptance_id IS NOT NULL AND role IS NOT NULL AND (role::text = ANY (ARRAY['request'::character varying, 'counter'::character varying]::text[])))`
-- `bids_amount_kobo_safe`: `CHECK (amount_kobo >= 0 AND amount_kobo <= '9007199254740991'::bigint)`
+- `bids_acceptance_role`: `CHECK ((((acceptance_id IS NULL) AND (role IS NULL)) OR ((acceptance_id IS NOT NULL) AND (role IS NOT NULL) AND ((role)::text = ANY ((ARRAY['request'::character varying, 'counter'::character varying])::text[])))))`
+- `bids_amount_kobo_safe`: `CHECK (((amount_kobo >= 0) AND (amount_kobo <= '9007199254740991'::bigint)))`
 - `bids_lot_id_fkey`: `FOREIGN KEY (lot_id) REFERENCES lots(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
-- `bids_max_kobo_safe`: `CHECK (max_kobo >= 0 AND max_kobo <= '9007199254740991'::bigint)`
+- `bids_max_kobo_safe`: `CHECK (((max_kobo >= 0) AND (max_kobo <= '9007199254740991'::bigint)))`
 - `bids_pkey`: `PRIMARY KEY (id)`
 - `bids_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
-- `bids_valid_max`: `CHECK (amount_kobo > 0 AND max_kobo >= amount_kobo)`
+- `bids_valid_max`: `CHECK (((amount_kobo > 0) AND (max_kobo >= amount_kobo)))`
 
 Indexes (including those backing primary/unique keys):
 
 - `bids_acceptance_id_role_key`: `CREATE UNIQUE INDEX bids_acceptance_id_role_key ON public.bids USING btree (acceptance_id, role)`
+- `bids_created_scan_idx`: `CREATE INDEX bids_created_scan_idx ON public.bids USING btree (created_at, id)`
 - `bids_idempotency_key_key`: `CREATE UNIQUE INDEX bids_idempotency_key_key ON public.bids USING btree (idempotency_key)`
 - `bids_lot_id_amount_kobo_idx`: `CREATE INDEX bids_lot_id_amount_kobo_idx ON public.bids USING btree (lot_id, amount_kobo DESC)`
 - `bids_lot_id_created_at_id_idx`: `CREATE INDEX bids_lot_id_created_at_id_idx ON public.bids USING btree (lot_id, created_at, id)`
@@ -1184,6 +1187,7 @@ Relations and constraints:
 
 Indexes (including those backing primary/unique keys):
 
+- `invoice_disputes_created_scan_idx`: `CREATE INDEX invoice_disputes_created_scan_idx ON public.invoice_disputes USING btree (created_at, conversation_id)`
 - `invoice_disputes_invoice_idx`: `CREATE INDEX invoice_disputes_invoice_idx ON public.invoice_disputes USING btree (invoice_id, created_at)`
 - `invoice_disputes_opened_by_idx`: `CREATE INDEX invoice_disputes_opened_by_idx ON public.invoice_disputes USING btree (opened_by_id)`
 - `invoice_disputes_pkey`: `CREATE UNIQUE INDEX invoice_disputes_pkey ON public.invoice_disputes USING btree (conversation_id)`
@@ -2392,21 +2396,22 @@ Indexes (including those backing primary/unique keys):
 
 Relations and constraints:
 
-- `refund_requests_amount_kobo_check`: `CHECK (amount_kobo >= 1 AND amount_kobo <= '9007199254740991'::bigint)`
-- `refund_requests_both_approved`: `CHECK (status::text <> 'approved'::text OR first_approved_by_id IS NOT NULL) NOT VALID`
-- `refund_requests_decided`: `CHECK ((status::text = 'requested'::text) = (decided_at IS NULL) AND (decided_at IS NULL) = (decided_by_id IS NULL))`
+- `refund_requests_amount_kobo_check`: `CHECK (((amount_kobo >= 1) AND (amount_kobo <= '9007199254740991'::bigint)))`
+- `refund_requests_both_approved`: `CHECK ((((status)::text <> 'approved'::text) OR (first_approved_by_id IS NOT NULL))) NOT VALID`
+- `refund_requests_decided`: `CHECK (((((status)::text = 'requested'::text) = (decided_at IS NULL)) AND ((decided_at IS NULL) = (decided_by_id IS NULL))))`
 - `refund_requests_decided_by_id_fkey`: `FOREIGN KEY (decided_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `refund_requests_first_approved_by_id_fkey`: `FOREIGN KEY (first_approved_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
-- `refund_requests_first_pair`: `CHECK ((first_approved_by_id IS NULL) = (first_approved_at IS NULL))`
+- `refund_requests_first_pair`: `CHECK (((first_approved_by_id IS NULL) = (first_approved_at IS NULL)))`
 - `refund_requests_invoice_id_fkey`: `FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `refund_requests_pkey`: `PRIMARY KEY (id)`
-- `refund_requests_reason_check`: `CHECK (reason::text = ANY (ARRAY['not_as_described'::character varying, 'damaged'::character varying, 'missing_item'::character varying, 'duplicate_charge'::character varying, 'goodwill'::character varying, 'other'::character varying]::text[]))`
+- `refund_requests_reason_check`: `CHECK (((reason)::text = ANY ((ARRAY['not_as_described'::character varying, 'damaged'::character varying, 'missing_item'::character varying, 'duplicate_charge'::character varying, 'goodwill'::character varying, 'other'::character varying])::text[])))`
 - `refund_requests_requested_by_id_fkey`: `FOREIGN KEY (requested_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
-- `refund_requests_status_check`: `CHECK (status::text = ANY (ARRAY['requested'::character varying, 'approved'::character varying, 'rejected'::character varying]::text[]))`
-- `refund_requests_two_people`: `CHECK (first_approved_by_id IS NULL OR decided_by_id IS NULL OR decided_by_id <> first_approved_by_id)`
+- `refund_requests_status_check`: `CHECK (((status)::text = ANY ((ARRAY['requested'::character varying, 'approved'::character varying, 'rejected'::character varying])::text[])))`
+- `refund_requests_two_people`: `CHECK (((first_approved_by_id IS NULL) OR (decided_by_id IS NULL) OR (decided_by_id <> first_approved_by_id)))`
 
 Indexes (including those backing primary/unique keys):
 
+- `refund_requests_created_scan_idx`: `CREATE INDEX refund_requests_created_scan_idx ON public.refund_requests USING btree (created_at, id)`
 - `refund_requests_decided_by_idx`: `CREATE INDEX refund_requests_decided_by_idx ON public.refund_requests USING btree (decided_by_id)`
 - `refund_requests_first_approved_by_idx`: `CREATE INDEX refund_requests_first_approved_by_idx ON public.refund_requests USING btree (first_approved_by_id)`
 - `refund_requests_invoice_idx`: `CREATE INDEX refund_requests_invoice_idx ON public.refund_requests USING btree (invoice_id, created_at)`
@@ -2536,6 +2541,26 @@ Relations and constraints:
 Indexes (including those backing primary/unique keys):
 
 - `risk_rules_pkey`: `CREATE UNIQUE INDEX risk_rules_pkey ON public.risk_rules USING btree (key)`
+
+## risk_scan_cursors
+
+Fraud and risk scan positions (2026-11-30): one row per source (sign-ins, bids, approved bid cancellations, refund requests, disputes) so the minute-by-minute scan never misses or repeats work.
+
+| Column     | PostgreSQL type             | Nullable | Default           |
+| ---------- | --------------------------- | -------- | ----------------- |
+| source     | character varying(20)       | No       | —                 |
+| last_at    | timestamp(3) with time zone | No       | —                 |
+| last_id    | uuid                        | No       | —                 |
+| updated_at | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
+
+Relations and constraints:
+
+- `risk_scan_cursors_pkey`: `PRIMARY KEY (source)`
+- `risk_scan_cursors_source_check`: `CHECK (((source)::text = ANY ((ARRAY['sessions'::character varying, 'bids'::character varying, 'cancellations'::character varying, 'refunds'::character varying, 'disputes'::character varying])::text[])))`
+
+Indexes (including those backing primary/unique keys):
+
+- `risk_scan_cursors_pkey`: `CREATE UNIQUE INDEX risk_scan_cursors_pkey ON public.risk_scan_cursors USING btree (source)`
 
 ## saved_search_matches
 

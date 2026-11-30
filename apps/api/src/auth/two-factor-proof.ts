@@ -24,10 +24,16 @@ export async function consumeTwoFactor(
   userId: string,
   proof?: TwoFactorProof,
   now = Date.now(),
+  /** Sign-in only: suspended buyers sign in view-only (2026-11-30). */
+  options: { allowSuspended?: boolean } = {},
 ): Promise<FactorResult> {
   await tx.$queryRaw`SELECT id FROM users WHERE id=${userId}::uuid FOR UPDATE`;
   const user = await tx.user.findUniqueOrThrow({ where: { id: userId } });
-  if (user.status !== 'active') return 'invalid';
+  if (
+    user.status !== 'active' &&
+    !(options.allowSuspended && user.status === 'suspended')
+  )
+    return 'invalid';
   if (!user.authenticatorEnabled) return 'not-enabled';
   if (!proof) return 'required';
   const parsed = twoFactorProofSchema.safeParse(proof);

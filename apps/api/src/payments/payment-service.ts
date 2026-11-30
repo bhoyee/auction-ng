@@ -121,6 +121,11 @@ export class PaymentService {
     });
     if (!user.emailVerifiedAt || !user.emailCiphertext)
       throw new ForbiddenException();
+    // Suspended buyers can sign in view-only (2026-11-30); no new top-ups.
+    if (user.status !== 'active')
+      throw new ForbiddenException(
+        'Your account is under review, so wallet top-ups are paused. Contact support.',
+      );
     const email = decryptPii(Buffer.from(user.emailCiphertext), 'email');
     const wallet = await this.ledger.openWallet(userId);
     const key = transfer
@@ -556,6 +561,11 @@ export class PaymentService {
     });
     if (!user.emailVerifiedAt || !user.emailCiphertext)
       throw new ForbiddenException();
+    // Suspended buyers can sign in view-only (2026-11-30); no new top-ups.
+    if (user.status !== 'active')
+      throw new ForbiddenException(
+        'Your account is under review, so wallet top-ups are paused. Contact support.',
+      );
     const existing = await this.ledger.db.virtualAccount.findFirst({
       where: { userId, provider: 'paystack', customerCode: { not: null } },
     });
