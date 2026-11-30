@@ -39,9 +39,12 @@ const autoText = {
   held: 'Withdrawal held',
   suspended: 'Suspended',
 } as const;
-// Rules the system checks today; the device and pattern rules follow in the
-// next update (2026-11-30 delivery plan).
-const LIVE_RULES: readonly RiskRuleKey[] = ['account_takeover', 'money_in_out'];
+// Withdrawal rules run the moment a withdrawal is confirmed; the others are
+// checked by the background scan every minute (2026-11-30).
+const WITHDRAWAL_RULES: readonly RiskRuleKey[] = [
+  'account_takeover',
+  'money_in_out',
+];
 const unitLabel = { hours: 'hours', days: 'days', percent: '%', count: '' };
 const when = (iso: string) =>
   new Date(iso).toLocaleString('en-NG', {
@@ -235,7 +238,18 @@ export function FraudRisk({
           onOpen={setAccount}
         />
       )}
-      {tab === 'strikes' && <StrikesPanel client={client} version={version} />}
+      {tab === 'strikes' && (
+        <StrikesPanel
+          client={client}
+          version={version}
+          online={online}
+          canRevoke={canBuyers}
+          onDone={(message) => {
+            setNotice(message);
+            refresh();
+          }}
+        />
+      )}
       {tab === 'rules' && (
         <RulesPanel
           client={client}
@@ -565,9 +579,15 @@ function accountLine(a: RiskAccountRow, view: string) {
 function StrikesPanel({
   client,
   version,
+  online,
+  canRevoke,
+  onDone,
 }: {
   client: Client;
   version: number;
+  online: boolean;
+  canRevoke: boolean;
+  onDone: (message: string) => void;
 }) {
   const page = usePage(
     (cursor) => client.strikes({ cursor }),
@@ -594,6 +614,24 @@ function StrikesPanel({
                   {when(s.createdAt)}
                   {s.revokedAt ? ' · revoked' : ''}
                 </small>
+                {canRevoke && !s.revokedAt && (
+                  <Actions
+                    online={online}
+                    onDone={onDone}
+                    actions={[
+                      {
+                        label: 'Revoke strike',
+                        confirm: 'Revoke strike',
+                        run: (note) =>
+                          client.revokeStrike({
+                            id: s.id,
+                            note,
+                            idempotencyKey: crypto.randomUUID(),
+                          }),
+                      },
+                    ]}
+                  />
+                )}
               </span>
             </li>
           ))}
@@ -1129,8 +1167,8 @@ function RuleCard({
         <div>
           <h3>{info.label}</h3>
           <p>{info.description}</p>
-          {!LIVE_RULES.includes(rule.key) && (
-            <p className="lv-risk-soon">Starts working in the next update.</p>
+          {!WITHDRAWAL_RULES.includes(rule.key) && (
+            <p className="lv-risk-soon">Checked every minute</p>
           )}
         </div>
         <label className="lv-risk-switch">

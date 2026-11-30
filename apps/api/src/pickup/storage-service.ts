@@ -733,6 +733,7 @@ export class PickupStorageService {
     if (
       !user ||
       user.role !== 'buyer' ||
+      // Suspended accounts make no payments (owner decision 2026-11-30).
       user.status !== 'active' ||
       user.archivedAt ||
       !user.emailVerifiedAt ||

@@ -18,6 +18,7 @@ import {
   riskRulesSchema,
   riskStrikeListInputSchema,
   riskStrikePageSchema,
+  riskStrikeRevokeSchema,
   type RiskRuleKey,
 } from '@auction-ng/shared';
 import type { Prisma } from '../generated/prisma/client';
@@ -117,7 +118,44 @@ export class RiskService {
   constructor(
     private readonly ledger: LedgerService,
     private readonly staff: Pick<StaffAdminService, 'mutation'>,
+    /** Bid eligibility fence: required before strike changes. */
+    private readonly fence: (
+      tx: Tx,
+      userId: string,
+    ) => Promise<void> = async () => {},
   ) {}
+
+  /** Revokes one active strike (2026-11-30). Reactivation stays a separate step. */
+  async revokeStrike(who: AuthIdentity, input: unknown) {
+    const v = riskStrikeRevokeSchema.parse(input);
+    return this.staff.mutation(
+      who,
+      { idempotencyKey: v.idempotencyKey, reason: v.note, id: v.id },
+      'buyers.manage',
+      'risk_strike_revoked',
+      async (tx) => {
+        const strike = await tx.strike.findUnique({ where: { id: v.id } });
+        if (!strike) throw new NotFoundException();
+        await this.fence(tx, strike.userId);
+        const done = await tx.strike.updateMany({
+          where: { id: v.id, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        if (!done.count)
+          throw new ConflictException('This strike was already revoked.');
+        return {
+          id: v.id,
+          message:
+            'Strike revoked. A suspended buyer stays suspended until you reactivate them.',
+        };
+      },
+      async (tx, id) =>
+        tx.strike.findUnique({
+          where: { id },
+          select: { id: true, userId: true, revokedAt: true },
+        }),
+    );
+  }
 
   private read<T>(actorId: string, work: (tx: Tx) => Promise<T>) {
     return this.ledger.db.$transaction(async (tx) => {

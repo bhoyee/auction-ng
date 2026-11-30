@@ -598,3 +598,30 @@ it('refuses to approve a withdrawal for a held or suspended account, but lets fi
     5_000_000n,
   );
 });
+
+it('lets a refund be withdrawn: a fully refunded purchase still counts as bought', async () => {
+  const f = await buyer({ topupKobo: 1_000_000n, paidKobo: 1_000_000n });
+  await ledger.db.invoice.updateMany({
+    where: { userId: f.user.id },
+    data: { status: 'refunded', refundedKobo: 1_000_000n },
+  });
+  expect((await withdraw(f, 500_000)).status).toBe('queued');
+  expect(await flagsFor(f.user.id)).toHaveLength(0);
+});
+
+it('keeps withdrawals closed to a suspended buyer who signs in view-only', async () => {
+  const f = await buyer();
+  await ledger.db.user.update({
+    where: { id: f.user.id },
+    data: { status: 'suspended' },
+  });
+  await expect(
+    service.start(f.user.id, f.session.id, {
+      bankId: f.bank.id,
+      amountKobo: 100000,
+      acceptedTotalKobo: service.quote(100000).totalKobo,
+      password: 'Example-password-384!',
+      idempotencyKey: randomUUID(),
+    }),
+  ).rejects.toThrow('active buyer');
+});

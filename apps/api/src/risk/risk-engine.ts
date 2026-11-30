@@ -243,15 +243,16 @@ export async function checkWithdrawal(
         _sum: { creditKobo: true },
       }),
       // Only items paid from the wallet use topped-up money; a card-paid Buy
-      // Now must not make a top-up look spent.
+      // Now must not make a top-up look spent. A refunded item still counts
+      // as bought, so withdrawing the refund goes through (owner 2026-11-30).
       tx.invoice.aggregate({
         where: {
           userId,
-          status: 'paid',
+          status: { in: ['paid', 'refunded'] },
           paidAt: { gte: since },
           OR: [{ purchase: null }, { purchase: { method: 'wallet' } }],
         },
-        _sum: { totalKobo: true, refundedKobo: true },
+        _sum: { totalKobo: true },
       }),
       tx.withdrawal.aggregate({
         where: {
@@ -265,9 +266,9 @@ export async function checkWithdrawal(
       tx.bid.count({ where: { userId, createdAt: { gte: since } } }),
     ]);
     const toppedUp = topups._sum.creditKobo ?? 0n;
-    const bought = (paid._sum.totalKobo ?? 0n) - (paid._sum.refundedKobo ?? 0n);
+    const bought = paid._sum.totalKobo ?? 0n;
     const withdrawn = earlier._sum.amountKobo ?? 0n;
-    const unspent = toppedUp - (bought > 0n ? bought : 0n) - withdrawn;
+    const unspent = toppedUp - bought - withdrawn;
     const lowSpend =
       toppedUp > 0n &&
       bought * 100n < BigInt(money.params.spendPercent ?? 10) * toppedUp;
@@ -277,7 +278,7 @@ export async function checkWithdrawal(
           label: `Topped up (last ${money.params.windowDays} days)`,
           value: naira(toppedUp),
         },
-        { label: 'Items bought', value: naira(bought > 0n ? bought : 0n) },
+        { label: 'Items bought', value: naira(bought) },
         { label: 'Earlier withdrawals', value: naira(withdrawn) },
         { label: 'Bids placed', value: String(bids) },
         { label: 'This withdrawal', value: naira(row.amountKobo) },

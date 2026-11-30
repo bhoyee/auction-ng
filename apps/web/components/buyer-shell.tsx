@@ -8,6 +8,7 @@ import {
   type MarketplaceCategory,
 } from '@auction-ng/ui/web/marketplace';
 import { OfflineBanner } from '@auction-ng/ui/web/offline-banner';
+import { ACCOUNT_REVIEW_MESSAGE } from '@auction-ng/shared/withdrawal-review';
 import { Toast } from '@auction-ng/ui/web/toast';
 import { apiUrl, useBuyer } from '../lib/session';
 import { usePathname, useRouter } from 'next/navigation';
@@ -23,6 +24,7 @@ import {
   ReceiptText,
   QrCode,
   Settings,
+  ShieldAlert,
 } from '@auction-ng/ui/web/icons';
 import { MarketplaceSearch } from './marketplace-search';
 import { AppDownloadBar } from '@auction-ng/ui/web/app-download-bar';
@@ -347,6 +349,15 @@ export function BuyerShell({
         <OfflineBanner>
           You’re offline. Reconnect to see prices and place a bid.
         </OfflineBanner>
+      )}
+      {tokens?.user.status === 'suspended' && (
+        <div className="agn-account-review" role="status">
+          <ShieldAlert size={20} strokeWidth={1.75} aria-hidden="true" />
+          <p>
+            {ACCOUNT_REVIEW_MESSAGE}{' '}
+            <a href="/customer-service">Contact customer service</a>
+          </p>
+        </div>
       )}
       {portalPage && tokens ? (
         <BuyerPortal

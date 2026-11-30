@@ -1,3 +1,4 @@
+import { ACCOUNT_REVIEW_MESSAGE } from '@auction-ng/shared/withdrawal-review';
 import { ConditionBadge } from '../components/ui/condition-badge';
 import { DiscountBadge } from '../components/ui/discount-badge';
 import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
@@ -438,6 +439,9 @@ export default function HomeScreen() {
               tone="warning"
               message="You are offline. Reconnect to see current prices and place bids."
             />
+          )}
+          {session?.user.status === 'suspended' && (
+            <Notice tone="warning" message={ACCOUNT_REVIEW_MESSAGE} />
           )}
           {!!read.error && (
             <View style={h.state}>

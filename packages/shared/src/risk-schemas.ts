@@ -372,6 +372,10 @@ export const riskFlagResolveSchema = z
     idempotencyKey: z.uuid(),
   })
   .strict();
+export const riskStrikeRevokeSchema = z
+  .object({ id: z.uuid(), note, idempotencyKey: z.uuid() })
+  .strict();
+export type RiskStrikeRevoke = z.infer<typeof riskStrikeRevokeSchema>;
 export type RiskFlagResolve = z.infer<typeof riskFlagResolveSchema>;
 export const riskActionResultSchema = z
   .object({ id: z.string(), message: z.string() })
@@ -386,4 +390,7 @@ export const riskAccountActionSchema = z
   .strict();
 export type RiskAccountAction = z.infer<typeof riskAccountActionSchema>;
 
-export { WITHDRAWAL_REVIEW_MESSAGE } from './withdrawal-review';
+export {
+  ACCOUNT_REVIEW_MESSAGE,
+  WITHDRAWAL_REVIEW_MESSAGE,
+} from './withdrawal-review';
