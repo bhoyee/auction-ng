@@ -210,9 +210,15 @@ const sortKey = {
     WHEN l.status = 'scheduled' THEN 100000000000 + EXTRACT(EPOCH FROM l.start_at)
     ELSE 300000000000 - EXTRACT(EPOCH FROM l.created_at) END`,
   newest: sql`-EXTRACT(EPOCH FROM l.created_at)`,
-  price: sql`-COALESCE((SELECT max(bd.amount_kobo) FROM bids bd WHERE bd.lot_id = l.id), l.start_price_kobo)::float8`,
-  bids: sql`-(SELECT count(*) FROM bids bd WHERE bd.lot_id = l.id)::float8`,
+  price: sql`-COALESCE(bs.top, l.start_price_kobo)::float8`,
+  bids: sql`-COALESCE(bs.n, 0)::float8`,
 };
+// Price and bid-count sorts read every lot's bids at once (one grouped pass)
+// instead of one lookup per lot, which kept the 50,000-lot list near its
+// 300 ms budget (2026-11-30).
+const BID_TOTALS = sql`LEFT JOIN (
+    SELECT lot_id, count(*) AS n, max(amount_kobo) AS top FROM bids GROUP BY lot_id
+  ) bs ON bs.lot_id = l.id`;
 
 const cursorShape = z.object({ k: z.number(), id: z.uuid() }).strict();
 export const lotCursor = {
@@ -237,6 +243,7 @@ export async function pageIds(tx: Tx, f: LotListFilters) {
   const rows = await tx.$queryRaw<{ id: string; k: number }[]>`
     SELECT id, k FROM (
       SELECT l.id, (${key})::float8 AS k ${FROM}
+      ${f.sort === 'price' || f.sort === 'bids' ? BID_TOTALS : sql``}
       WHERE ${tabSql[f.tab]} ${filterSql(f)}
     ) page
     WHERE ${after ? sql`(k, id) > (${after.k}::float8, ${after.id}::uuid)` : sql`true`}
