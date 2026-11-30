@@ -1,3 +1,4 @@
+import { holdQueuedWithdrawals } from '../risk/risk-engine';
 import type { CatalogueService } from '../catalogue/catalogue-service';
 import { buildOverviewDemo, overviewDemoAllowed } from './overview-demo';
 import { readAggregateOverview } from './overview-aggregates';
@@ -873,6 +874,19 @@ export class StaffAdminService {
             },
           });
         }
+        const now = await tx.user.findUniqueOrThrow({
+          where: { id: user.id },
+          select: { status: true },
+        });
+        // A suspended buyer's unsent withdrawals wait for finance review
+        // instead of sitting stuck in the transfer queue (2026-11-30).
+        if (now.status === 'suspended')
+          await holdQueuedWithdrawals(tx, user.id);
+        else
+          await tx.riskAccountState.updateMany({
+            where: { userId: user.id, suspendedByRule: { not: null } },
+            data: { suspendedByRule: null, updatedAt: new Date() },
+          });
         await tx.authSession.updateMany({
           where: { userId: user.id, revokedAt: null },
           data: { revokedAt: new Date() },

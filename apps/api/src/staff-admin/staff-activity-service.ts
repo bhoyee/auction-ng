@@ -3,6 +3,8 @@ import { createClient } from 'redis';
 import { z } from 'zod';
 import {
   BID_STREAM_NAMESPACE,
+  RISK_RULE_INFO,
+  RISK_RULE_KEYS,
   staffPermissionsFor,
   staffNotificationPermissions,
   staffNotificationHref,
@@ -215,6 +217,38 @@ export class StaffActivityService {
           href: '/?section=auctions',
         },
       };
+    // Fraud and risk (2026-11-30): every admin hears about a high-risk flag
+    // straight away, with what the system already did about it.
+    if (kind === 'risk.flag') {
+      const f = await tx.riskFlag.findUnique({
+        where: { id },
+        select: {
+          ruleKey: true,
+          autoAction: true,
+          status: true,
+          user: { select: { name: true } },
+        },
+      });
+      if (!f || f.status !== 'open') return;
+      const rule = RISK_RULE_KEYS.find((k) => k === f.ruleKey);
+      return {
+        permission: 'staff.manage',
+        message: {
+          title:
+            'High-risk flag: ' +
+            (rule ? RISK_RULE_INFO[rule].label : f.ruleKey),
+          description:
+            f.user.name +
+            (f.autoAction === 'held'
+              ? '. Their withdrawal is on hold until someone reviews it.'
+              : f.autoAction === 'suspended'
+                ? '. The account was suspended automatically.'
+                : '. No automatic action was taken.') +
+            ' Review it in Fraud and risk.',
+          href: '/?section=fraud&flag=' + id,
+        },
+      };
+    }
     if (kind === 'sale.completed') {
       const r = await tx.invoice.findUnique({
         where: { id },

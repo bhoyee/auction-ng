@@ -55,12 +55,14 @@ import {
 import { BankChangeService } from './bank-change-service';
 import { consumeTwoFactor, factorError } from '../auth/two-factor-proof';
 import { WalletControlsService } from '../payments/wallet-controls-service';
+import { checkWithdrawal } from '../risk/risk-engine';
 export class WithdrawalService {
   readonly bankChanges: BankChangeService;
   private async notify(
     tx: Prisma.TransactionClient,
     row: Withdrawal,
-    status: 'success' | 'failed' | 'reversed' | 'rejected' | 'cancelled',
+    status:
+      'review' | 'success' | 'failed' | 'reversed' | 'rejected' | 'cancelled',
     feeKobo: bigint,
   ) {
     const user = await tx.user.findUniqueOrThrow({
@@ -91,6 +93,7 @@ export class WithdrawalService {
                 feeKobo: fromLedgerKobo(feeKobo),
                 returnedKobo:
                   status === 'success' ||
+                  status === 'review' ||
                   (status === 'cancelled' && !row.holdId)
                     ? 0
                     : fromLedgerKobo(row.totalKobo - feeKobo),
@@ -108,6 +111,11 @@ export class WithdrawalService {
   }
   readonly enabled: boolean;
   readonly rules: typeof DEFAULT_WITHDRAWAL_RULES;
+  /** Set by the app: revokes bid sessions when an account is signed out. */
+  fenceEligibility?: (
+    tx: Prisma.TransactionClient,
+    userId: string,
+  ) => Promise<void>;
   constructor(
     private readonly ledger: LedgerService,
     private readonly auth: AuthService,
@@ -631,7 +639,23 @@ export class WithdrawalService {
           'Your daily withdrawal limit would be exceeded. Try a smaller amount or tomorrow.',
         );
       const bankFunds = await this.ledger.bankFunds(row.walletId, tx);
-      const reviewRequired = bankFunds.availableKobo < row.totalKobo;
+      // Fraud and risk (2026-11-30): checked the moment the buyer confirms.
+      // A failed check never lets money out unreviewed: it holds instead.
+      let risk = { hold: false, signOut: false };
+      await tx.$executeRaw`SAVEPOINT withdrawal_risk`;
+      try {
+        risk = await checkWithdrawal(tx, { row, session });
+        await tx.$executeRaw`RELEASE SAVEPOINT withdrawal_risk`;
+      } catch (error) {
+        await tx.$executeRaw`ROLLBACK TO SAVEPOINT withdrawal_risk`;
+        console.error('Withdrawal risk check failed; holding for review', {
+          withdrawalId: row.id,
+          error: error instanceof Error ? error.message : 'unknown',
+        });
+        risk = { hold: true, signOut: false };
+      }
+      const reviewRequired =
+        bankFunds.availableKobo < row.totalKobo || risk.hold;
       const holdId = randomUUID();
       await this.ledger.holdInTransaction(tx, {
         walletId: row.walletId,
@@ -640,17 +664,28 @@ export class WithdrawalService {
         idempotencyKey: `withdraw:hold:${row.id}`,
         reference: `withdraw:hold:${row.id}`,
       });
-      return {
-        row: await tx.withdrawal.update({
-          where: { id: row.id },
-          data: {
-            holdId,
-            reviewRequired,
-            confirmedAt: new Date(),
-            status: reviewRequired ? 'review' : 'queued',
-          },
-        }),
-      };
+      const updated = await tx.withdrawal.update({
+        where: { id: row.id },
+        data: {
+          holdId,
+          reviewRequired,
+          confirmedAt: new Date(),
+          status: reviewRequired ? 'review' : 'queued',
+        },
+      });
+      if (reviewRequired) await this.notify(tx, updated, 'review', 0n);
+      // Account takeover: sign the account out everywhere, so whoever holds
+      // this session has to prove the password and email code again.
+      if (risk.signOut) {
+        // Also closes cached bid eligibility, so a hijacked session cannot
+        // spend the wallet on bids or Buy Now either.
+        await this.fenceEligibility?.(tx, userId);
+        await tx.authSession.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
+      return { row: updated };
     });
     if ('error' in outcome) throw new BadRequestException(outcome.error);
     if ('factor' in outcome && outcome.factor)
@@ -1011,6 +1046,28 @@ export class WithdrawalService {
       if (!approve && row.status === 'rejected') return safe(row);
       if (row.status !== 'review')
         throw new ConflictException('This withdrawal is not awaiting review.');
+      if (approve) {
+        // Fraud and risk (2026-11-30): never send money for a suspended or
+        // held account; rejecting (money back to the wallet) stays allowed.
+        const [owner, risk] = await Promise.all([
+          tx.user.findUniqueOrThrow({
+            where: { id: row.userId },
+            select: { status: true },
+          }),
+          tx.riskAccountState.findUnique({
+            where: { userId: row.userId },
+            select: { withdrawalsHeldAt: true },
+          }),
+        ]);
+        if (owner.status !== 'active')
+          throw new ConflictException(
+            'This buyer is suspended. Reject the withdrawal to return the money to their wallet, or reactivate the account first.',
+          );
+        if (risk?.withdrawalsHeldAt)
+          throw new ConflictException(
+            'Withdrawals are on hold for this account. Release the hold in Fraud and risk before approving.',
+          );
+      }
       if (!approve) {
         if (!row.holdId) throw new ConflictException();
         await this.ledger.releaseInTransaction(tx, {

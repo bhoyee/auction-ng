@@ -30,6 +30,7 @@
     "./bids": "./src/bids.ts",
     "./closing": "./src/closing.ts",
     "./relist": "./src/relist.ts",
+    "./risk": "./src/risk.ts",
     "./lots": "./src/lots.ts",
     "./invoices": "./src/invoices.ts",
     "./batches": "./src/batches.ts",

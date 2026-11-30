@@ -34,6 +34,7 @@ export const staffActivityKinds = [
   'workspace.changed',
   'bidding.paused',
   'bidding.resumed',
+  'risk.flag',
 ] as const;
 export const staffActivityKindSchema = z.enum(staffActivityKinds);
 export const staffInboxItemSchema = z

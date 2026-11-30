@@ -438,6 +438,7 @@ export class StaffSetupService {
       categories: 'setup.manage',
       centres: 'setup.manage',
       buyers: 'buyers.read',
+      fraud: 'risk.read',
       support: 'support.manage',
       finance: 'finance.read',
       staff: 'staff.manage',

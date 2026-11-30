@@ -45,6 +45,8 @@
     "./bid-schemas": "./src/bid-schemas.ts",
     "./closing": "./src/closing.ts",
     "./relist-schemas": "./src/relist-schemas.ts",
+    "./risk-schemas": "./src/risk-schemas.ts",
+    "./withdrawal-review": "./src/withdrawal-review.ts",
     "./invoices": "./src/invoices.ts",
     "./batches": "./src/batches.ts",
     "./lots-admin": "./src/lots-admin.ts",

@@ -26,6 +26,7 @@ import {
 } from '@auction-ng/ui/web/staff-dashboard-view';
 import { OverviewDashboard } from './overview-dashboard';
 import { UnsoldNavBadge, UnsoldReview, useUnsoldCount } from './unsold-review';
+import { FraudRisk, RiskNavBadge, useRiskCount } from './fraud-risk';
 import { NavCounts } from './nav-counts';
 import { RelistSettingsCard } from './relist-settings';
 import { LotsArea } from './lots/lots-area';
@@ -183,6 +184,8 @@ const descriptions: Record<StaffSection, string> = {
     'Verify auction participation, bidder history and final results.',
   pickup: 'Scan buyer passes and confirm exactly which items leave the centre.',
   buyers: 'Find buyer accounts and review access and account strikes.',
+  fraud:
+    'Review risky patterns, held withdrawals and suspended accounts, and set the rules.',
   support: 'Keep conversations moving and help buyers resolve their questions.',
   finance: 'Review paid orders, wallet refunds and withdrawal requests.',
   staff: 'Manage your team and decide exactly what each role can do.',
@@ -805,6 +808,7 @@ export function AdminDashboard({
     online,
   };
   const unsoldCount = useUnsoldCount(credentials, can('lots.relist'));
+  const riskCounts = useRiskCount(credentials, can('risk.read'));
   const title =
     staffNavigation.find((n) => n.id === section)?.label ?? 'Workspace';
   return (
@@ -1081,6 +1085,7 @@ export function AdminDashboard({
         <StaffMessage tone="success">{message}</StaffMessage>
       )}
       <UnsoldNavBadge count={unsoldCount} />
+      <RiskNavBadge count={riskCounts?.openHigh} />
       <NavCounts
         apiUrl={apiUrl}
         accessToken={session.accessToken}
@@ -1158,6 +1163,15 @@ export function AdminDashboard({
           session={session}
           deviceId={deviceId}
           onSession={onSession}
+        />
+      )}
+      {section === 'fraud' && can('risk.read') && (
+        <FraudRisk
+          credentials={credentials}
+          online={online}
+          canManage={can('risk.manage')}
+          canBuyers={can('buyers.manage')}
+          isAdmin={session.user.role === 'admin'}
         />
       )}
       {section === 'auctions' && can('lots.relist') && (
