@@ -79,21 +79,28 @@ function errorText(cause: unknown) {
         'The server could not confirm the result. Retry this same action.')
     : 'The request could not be confirmed. Check your connection and retry this same action.';
 }
+// A dropped connection, a server restart (deploys) or a slow answer.
+const transient = (cause: unknown) =>
+  !(cause instanceof ApiError) || cause.status >= 500 || cause.status === 429;
 function useStaffRead<T>(
   load: () => Promise<T>,
   enabled: boolean,
   key: string,
+  every = 5000,
 ) {
   const latest = useRef(load);
   latest.current = load;
   const [snapshot, setSnapshot] = useState<{ key: string; value: T }>(),
     [error, setError] = useState(''),
+    [reconnecting, setReconnecting] = useState(false),
     [revision, setRevision] = useState(0);
+  const shown = useRef<string | undefined>(undefined);
   const refresh = useCallback(() => setRevision((v) => v + 1), []);
   useEffect(() => {
     if (!enabled) return;
     let active = true,
-      running = false;
+      running = false,
+      failures = 0;
     const read = async () => {
       if (!active || running || document.hidden || !navigator.onLine) return;
       running = true;
@@ -101,27 +108,43 @@ function useStaffRead<T>(
         const value = await latest.current();
         if (active) {
           setSnapshot({ key, value });
+          shown.current = key;
+          failures = 0;
           setError('');
+          setReconnecting(false);
         }
       } catch (cause) {
         // A "not signed in" answer from any page asks the session watchdog
         // to confirm and, if the session ended, show sign-in straight away.
         if (cause instanceof ApiError && cause.status === 401)
           window.dispatchEvent(new Event('giddydeal:staff-unauthorized'));
-        if (active) {
+        if (active && transient(cause)) {
+          // A background refresh that misses keeps the last good data on
+          // screen with no red message (owner request 2026-11-30): after a
+          // few misses a calm "reconnecting" line shows; with nothing on
+          // screen yet, it retries quickly before showing an error.
+          failures += 1;
+          if (shown.current === key) {
+            if (failures >= 3) setReconnecting(true);
+          } else if (failures >= 3) setError(errorText(cause));
+          else setTimeout(() => void read(), 1500 * failures);
+        } else if (active) {
           setError(errorText(cause));
+          setReconnecting(false);
           if (
             cause instanceof ApiError &&
             [401, 403, 404].includes(cause.status)
-          )
+          ) {
             setSnapshot(undefined);
+            shown.current = undefined;
+          }
         }
       } finally {
         running = false;
       }
     };
     void read();
-    const timer = setInterval(() => void read(), 5000);
+    const timer = setInterval(() => void read(), every);
     window.addEventListener('focus', read);
     window.addEventListener('online', read);
     window.addEventListener('giddydeal:staff-refresh', read);
@@ -134,10 +157,11 @@ function useStaffRead<T>(
       window.removeEventListener('giddydeal:staff-refresh', read);
       document.removeEventListener('visibilitychange', read);
     };
-  }, [enabled, key, revision]);
+  }, [enabled, key, revision, every]);
   return {
     data: enabled && snapshot?.key === key ? snapshot.value : undefined,
     error,
+    reconnecting: enabled && reconnecting,
     refresh,
   };
 }
@@ -220,6 +244,7 @@ export function AdminDashboard({
     () => client.preferences(),
     true,
     owner + ':preferences',
+    60000,
   );
   const auditDetail = useStaffRead(
     () => client.auditDetail(auditId ?? ''),
@@ -311,6 +336,7 @@ export function AdminDashboard({
     },
     true,
     owner + ':access',
+    30000,
   );
   const noticePermissionKey =
     access.data?.permissions.slice().sort().join(',') ?? '';
@@ -1078,6 +1104,14 @@ export function AdminDashboard({
           saving.
         </StaffMessage>
       )}
+      {(access.reconnecting || records.reconnecting) &&
+        !access.error &&
+        !records.error && (
+          <StaffMessage tone="warning">
+            Reconnecting… showing your last update. It refreshes by itself when
+            the connection is back.
+          </StaffMessage>
+        )}
       {(error || access.error) && !action && (
         <StaffMessage>{error || access.error}</StaffMessage>
       )}

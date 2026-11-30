@@ -204,6 +204,7 @@ export function LotsList({
   }, [client]);
 
   // Load the page; background refreshes keep the current rows on screen.
+  const loaded = useRef(false);
   useEffect(() => {
     let active = true;
     const read = () => {
@@ -213,12 +214,17 @@ export function LotsList({
         .then((page) => {
           if (!active) return;
           setData(page);
+          loaded.current = true;
           setError('');
         })
         .catch((failure: unknown) => {
           if (!active) return;
           if (failure instanceof ApiError && failure.status === 401)
             window.dispatchEvent(new Event('giddydeal:staff-unauthorized'));
+          // A dropped connection or server restart during a background
+          // refresh keeps the rows on screen without a red message.
+          const blip = !(failure instanceof ApiError) || failure.status >= 500;
+          if (blip && loaded.current) return;
           setError(
             failure instanceof ApiError && failure.status === 403
               ? 'Your role can’t see this list.'
