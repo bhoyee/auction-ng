@@ -64,14 +64,14 @@ test('keeps the page calm through a dropped connection and recovers by itself', 
 
   offline = true;
   // One missed refresh: nothing changes on screen.
-  await page.clock.fastForward(31_000);
+  await page.clock.fastForward(6_000);
   await expect(page.getByText(/could not be confirmed/)).toHaveCount(0);
   await expect(
     page.getByText(/Reconnecting… showing your last update/),
   ).toHaveCount(0);
   // A few misses in a row: a calm line, never the red error.
-  await page.clock.fastForward(31_000);
-  await page.clock.fastForward(31_000);
+  await page.clock.fastForward(6_000);
+  await page.clock.fastForward(6_000);
   await expect(
     page.getByText(/Reconnecting… showing your last update/),
   ).toBeVisible();
@@ -81,7 +81,7 @@ test('keeps the page calm through a dropped connection and recovers by itself', 
   ).toBeVisible();
 
   offline = false;
-  await page.clock.fastForward(31_000);
+  await page.clock.fastForward(6_000);
   await expect(
     page.getByText(/Reconnecting… showing your last update/),
   ).toHaveCount(0);

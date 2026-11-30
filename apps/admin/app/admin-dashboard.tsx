@@ -336,7 +336,6 @@ export function AdminDashboard({
     },
     true,
     owner + ':access',
-    30000,
   );
   const noticePermissionKey =
     access.data?.permissions.slice().sort().join(',') ?? '';
