@@ -103,12 +103,55 @@ log "Applying database migrations"
 "${C[@]}" run --rm --no-deps -T api pnpm --filter api db:migrate
 
 log "Starting application"
-# One service at a time (2026-11-21): the buyer site is replaced on its own
-# and is back within seconds, instead of staying down until every other app
-# is healthy. Caddy holds requests meanwhile (wait_for_restart).
-for service in api realtime web admin worker; do
-  "${C[@]}" up -d --no-build --no-deps --wait "$service"
+# Zero-downtime deploys (2026-11-30): for each app that serves people, start
+# the new copy next to the old one, wait until its health check passes, then
+# stop the old copy (it finishes requests in progress first). Caddy sends
+# traffic to every running copy, so nobody hits a gap. If the new copy never
+# becomes healthy it is removed and the old copy keeps serving.
+container_image() { docker inspect -f '{{.Config.Image}}' "$1" 2>/dev/null; }
+wait_healthy() {
+  local id=$1 status
+  for _ in $(seq 1 60); do
+    status=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id" 2>/dev/null || echo gone)
+    case "$status" in
+      healthy) return 0 ;;
+      unhealthy|exited|dead|gone) return 1 ;;
+    esac
+    sleep 5
+  done
+  return 1
+}
+rollout() {
+  local service=$1 old new
+  mapfile -t old < <("${C[@]}" ps -q "$service")
+  if [[ ${#old[@]} -eq 0 ]]; then
+    "${C[@]}" up -d --no-build --no-deps --wait "$service"
+    return
+  fi
+  if [[ ${#old[@]} -eq 1 && "$(container_image "${old[0]}")" == "lotvanta-app:$APP_VERSION" ]]; then
+    log "$service already runs $APP_VERSION"
+    return
+  fi
+  log "Starting a new $service next to the running one"
+  "${C[@]}" up -d --no-build --no-deps --no-recreate --scale "$service=$((${#old[@]} + 1))" "$service"
+  new=$("${C[@]}" ps -q "$service" | grep -vxF -f <(printf '%s\n' "${old[@]}") | head -n 1 || true)
+  if [[ -z "$new" ]] || ! wait_healthy "$new"; then
+    echo "The new $service did not become healthy; keeping the running copy." >&2
+    [[ -n "$new" ]] && docker logs --tail 40 "$new" >&2 || true
+    [[ -n "$new" ]] && docker rm -f "$new" >/dev/null 2>&1 || true
+    exit 1
+  fi
+  # Give Caddy a moment to see the new copy before the old one goes.
+  sleep 3
+  log "Stopping the old $service"
+  docker stop -t 30 "${old[@]}" >/dev/null
+  docker rm "${old[@]}" >/dev/null
+}
+for service in api realtime web admin; do
+  rollout "$service"
 done
+# The worker serves no one directly; a plain restart is enough.
+"${C[@]}" up -d --no-build --no-deps --wait worker
 "${C[@]}" up -d --no-build --wait --remove-orphans
 
 # Caddy mounts infra/Caddyfile as a single file. The checkout above replaces

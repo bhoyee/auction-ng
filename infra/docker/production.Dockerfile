@@ -64,4 +64,7 @@ COPY --from=deps --chown=node:node /workspace /workspace
 COPY --from=build --chown=node:node --exclude=**/node_modules /workspace /workspace
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
 USER node
-ENTRYPOINT ["/usr/bin/tini", "--"]
+# -g sends the stop signal to the whole process group, so it reaches the Node
+# app behind pnpm and the app can finish requests in progress (zero-downtime
+# deploys, 2026-11-30).
+ENTRYPOINT ["/usr/bin/tini", "-g", "--"]

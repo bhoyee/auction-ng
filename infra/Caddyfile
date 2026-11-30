@@ -43,12 +43,24 @@ www.{$APEX_DOMAIN} {
 (wait_for_restart) {
 	lb_try_duration 30s
 	lb_try_interval 250ms
+	fail_duration 10s
+}
+
+# Zero-downtime deploys (2026-11-30): each app is found by its Docker service
+# name and every running copy is used, so a deploy starts the new copy, waits
+# until it is healthy, and only then stops the old one.
+(copies) {
+	refresh 1s
+	versions ipv4
 }
 
 # Buyer website.
 {$WEB_DOMAIN} {
 	import common
-	reverse_proxy web:3000 {
+	reverse_proxy {
+		dynamic a web 3000 {
+			import copies
+		}
 		import wait_for_restart
 	}
 }
@@ -57,7 +69,10 @@ www.{$APEX_DOMAIN} {
 {$STAFF_DOMAIN} {
 	import common
 	header X-Frame-Options "DENY"
-	reverse_proxy admin:3001 {
+	reverse_proxy {
+		dynamic a admin 3001 {
+			import copies
+		}
 		import wait_for_restart
 	}
 }
@@ -67,11 +82,20 @@ www.{$APEX_DOMAIN} {
 	@socket path /socket.io/*
 	# Per-IP rate limits read X-Client-IP. Always overwrite it, so a visitor's
 	# own value never reaches the API or the realtime gateway.
-	reverse_proxy @socket realtime:4001 {
+	# Live connections stay on one copy per visitor while two run side by
+	# side (the polling fallback needs the same copy for every request).
+	reverse_proxy @socket {
+		dynamic a realtime 4001 {
+			import copies
+		}
+		lb_policy client_ip_hash
 		header_up X-Client-IP {client_ip}
 		import wait_for_restart
 	}
-	reverse_proxy api:4000 {
+	reverse_proxy {
+		dynamic a api 4000 {
+			import copies
+		}
 		header_up X-Client-IP {client_ip}
 		import wait_for_restart
 	}
