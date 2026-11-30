@@ -396,7 +396,16 @@ export class StaffSetupService {
         where: { id: who.user.id },
         select: { staffPreferences: true },
       });
-      return staffPreferencesSchema.parse(r.staffPreferences);
+      // The same column also keeps other screens' settings (the Lots list
+      // stores its columns under "lots"); read only the general ones.
+      const stored =
+        r.staffPreferences && typeof r.staffPreferences === 'object'
+          ? (r.staffPreferences as Record<string, unknown>)
+          : {};
+      return staffPreferencesSchema.parse({
+        compactTables: stored.compactTables === true,
+        reduceMotion: stored.reduceMotion === true,
+      });
     });
   }
   async savePreferences(who: AuthIdentity, input: unknown) {
@@ -410,9 +419,20 @@ export class StaffSetupService {
       permission,
       'preferences_saved',
       async (tx) => {
+        const current = await tx.user.findUniqueOrThrow({
+          where: { id: who.user.id },
+          select: { staffPreferences: true },
+        });
+        const kept =
+          current.staffPreferences &&
+          typeof current.staffPreferences === 'object' &&
+          !Array.isArray(current.staffPreferences)
+            ? (current.staffPreferences as Record<string, unknown>)
+            : {};
+        // Keep other screens' settings (such as the Lots list columns).
         await tx.user.update({
           where: { id: who.user.id },
-          data: { staffPreferences: v.preferences },
+          data: { staffPreferences: { ...kept, ...v.preferences } },
         });
         return { id: who.user.id, message: 'Preferences saved.' };
       },
