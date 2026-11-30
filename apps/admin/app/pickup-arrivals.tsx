@@ -126,7 +126,6 @@ export function ActivePickupDesk({
     [details, setDetails] = useState<PickupVisitItems>(),
     [itemsError, setItemsError] = useState(''),
     [selected, setSelected] = useState<Record<string, Item>>({}),
-    [itemNumber, setItemNumber] = useState(''),
     [keepOpen, setKeepOpen] = useState(false),
     [confirmation, setConfirmation] = useState<CollectionInput>(),
     [confirmOpen, setConfirmOpen] = useState(false),
@@ -259,33 +258,6 @@ export function ActivePickupDesk({
       } else delete next[item.id];
       return next;
     });
-  };
-  const findItem = async () => {
-    if (!visitId || busy || confirmation) return;
-    setBusy(true);
-    setError('');
-    try {
-      const value = await client().items(visitId, {
-        limit: 1,
-        itemNumber: itemNumber.trim().toUpperCase(),
-      });
-      if (active.current !== visitId) return;
-      const item = value.items[0];
-      if (!item) {
-        setError(
-          'Item not found among this buyer’s eligible pickup items. Check the item ID.',
-        );
-        return;
-      }
-      select(item, true);
-      setItemNumber('');
-    } catch {
-      setError(
-        'The item could not be checked. Check your connection and item ID, then retry.',
-      );
-    } finally {
-      setBusy(false);
-    }
   };
   const collect = async () => {
     if (!visitId || !confirmation || busy || !online) return;
@@ -460,34 +432,12 @@ export function ActivePickupDesk({
             <>
               {details.visit.status === 'waiting' ? (
                 <>
+                  {/* Typing item IDs on a phone was slower than ticking; label
+                      scanning returns with GiddyDeal labels (2026-11-30). */}
                   <p className="agn-visit-sheet-hint">
-                    Check the buyer, then tick or scan only the items you hand
-                    over. Anything not ticked stays awaiting pickup.
+                    Tick only the items you hand over. Anything not ticked stays
+                    awaiting pickup.
                   </p>
-                  <form
-                    className="agn-visit-scan-form"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void findItem();
-                    }}
-                  >
-                    <Input
-                      label="Scan or enter item ID"
-                      value={itemNumber}
-                      onChange={(e) => setItemNumber(e.target.value)}
-                      disabled={busy || !!confirmation || !online}
-                      autoComplete="off"
-                    />
-                    <Button
-                      type="submit"
-                      variant="secondary"
-                      disabled={
-                        !itemNumber.trim() || busy || !!confirmation || !online
-                      }
-                    >
-                      Add item to collection
-                    </Button>
-                  </form>
                   <ul className="agn-visit-items">
                     {details.items.map((item) => (
                       <li key={item.id}>
@@ -519,24 +469,26 @@ export function ActivePickupDesk({
                       or cancel an abandoned visit.
                     </p>
                   )}
-                  <WalletPagination
-                    page={itemPages.length}
-                    size={10}
-                    hasNext={!!details.nextCursor}
-                    onPrevious={() => {
-                      if (!confirmation)
-                        setItemPages((p) =>
-                          p.length > 1 ? p.slice(0, -1) : p,
-                        );
-                    }}
-                    onNext={() => {
-                      if (!confirmation && details.nextCursor)
-                        setItemPages((p) => [
-                          ...p,
-                          details.nextCursor ?? undefined,
-                        ]);
-                    }}
-                  />
+                  {(itemPages.length > 1 || !!details.nextCursor) && (
+                    <WalletPagination
+                      page={itemPages.length}
+                      size={10}
+                      hasNext={!!details.nextCursor}
+                      onPrevious={() => {
+                        if (!confirmation)
+                          setItemPages((p) =>
+                            p.length > 1 ? p.slice(0, -1) : p,
+                          );
+                      }}
+                      onNext={() => {
+                        if (!confirmation && details.nextCursor)
+                          setItemPages((p) => [
+                            ...p,
+                            details.nextCursor ?? undefined,
+                          ]);
+                      }}
+                    />
+                  )}
                   <label className="agn-consent">
                     <input
                       type="checkbox"
