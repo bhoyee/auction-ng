@@ -146,9 +146,9 @@ async function fixture(page: Page) {
 }
 // The generic staff record list. Lots (/lots) and Lot setup (categories,
 // locations) have their own pages and searches, tested in lots.spec.ts and
-// lot-setup.spec.ts (T15e).
+// lot-setup.spec.ts (T15e); Buyers (/buyers) has its own list, tested in
+// buyers-list.spec.ts (2026-12-01).
 const scenarios = [
-  { section: 'buyers', kind: 'buyers' },
   { section: 'staff', kind: 'staff' },
   { section: 'staff', kind: 'roles', tab: 'Roles & permissions' },
   { section: 'finance', kind: 'withdrawals', tab: 'Withdrawals' },
@@ -184,7 +184,7 @@ test('every staff list searches while typing without a submit button', async ({
     ).toHaveCount(0);
   }
 });
-for (const section of ['buyers', 'audit']) {
+for (const section of ['staff', 'audit']) {
   test(`${section} resets pagination, trims terms and restores results on clear`, async ({
     page,
   }) => {
@@ -258,7 +258,7 @@ test('rapid typing is debounced and composition waits for completed text', async
   page,
 }) => {
   const f = await fixture(page);
-  await page.goto(url + '/?section=buyers');
+  await page.goto(url + '/?section=audit');
   const input = page.locator('#staff-main').getByRole('searchbox');
   await expect(input).toBeVisible();
   await input.pressSequentially('nigeria', { delay: 10 });
@@ -283,7 +283,7 @@ test('changing sections cancels a pending search term', async ({ page }) => {
   await page.locator('#staff-main').getByRole('searchbox').fill('oldterm');
   await page
     .getByRole('navigation', { name: 'Staff navigation' })
-    .getByRole('button', { name: 'Buyers', exact: true })
+    .getByRole('button', { name: 'Audit log', exact: true })
     .click();
   await expect(page.locator('#staff-main').getByRole('searchbox')).toHaveValue(
     '',
@@ -293,7 +293,7 @@ test('changing sections cancels a pending search term', async ({ page }) => {
   ).toBeVisible();
   await page.waitForTimeout(350);
   expect(
-    f.requests.some((r) => r.kind === 'buyers' && r.query === 'oldterm'),
+    f.requests.some((r) => r.kind === 'audit' && r.query === 'oldterm'),
   ).toBe(false);
 });
 
@@ -303,7 +303,7 @@ for (const width of [360, 768, 1280]) {
   }, info) => {
     await page.setViewportSize({ width, height: 1000 });
     await fixture(page);
-    for (const section of ['buyers', 'finance', 'audit']) {
+    for (const section of ['staff', 'finance', 'audit']) {
       await page.goto(url + '/?section=' + section);
       const input = page.locator('#staff-main').getByRole('searchbox');
       await input.fill('nigeria');

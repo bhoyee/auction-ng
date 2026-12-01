@@ -388,6 +388,7 @@ Relations and constraints:
 Indexes (including those backing primary/unique keys):
 
 - `auth_sessions_access_hash_key`: `CREATE UNIQUE INDEX auth_sessions_access_hash_key ON public.auth_sessions USING btree (access_hash)`
+- `auth_sessions_buyer_active_idx`: `CREATE INDEX auth_sessions_buyer_active_idx ON public.auth_sessions USING btree (buyer_last_active_at, user_id)`
 - `auth_sessions_created_scan_idx`: `CREATE INDEX auth_sessions_created_scan_idx ON public.auth_sessions USING btree (created_at, id)`
 - `auth_sessions_device_idx`: `CREATE INDEX auth_sessions_device_idx ON public.auth_sessions USING btree (device_hash, user_id)`
 - `auth_sessions_expires_at_id_idx`: `CREATE INDEX auth_sessions_expires_at_id_idx ON public.auth_sessions USING btree (expires_at, id)`
@@ -894,6 +895,94 @@ Indexes (including those backing primary/unique keys):
 
 - `buyer_search_history_pkey`: `CREATE UNIQUE INDEX buyer_search_history_pkey ON public.buyer_search_history USING btree (user_id, query_key)`
 - `buyer_search_history_recent_idx`: `CREATE INDEX buyer_search_history_recent_idx ON public.buyer_search_history USING btree (user_id, searched_at DESC, query_key)`
+
+## buyer_settings
+
+| Column              | PostgreSQL type             | Nullable | Default           |
+| ------------------- | --------------------------- | -------- | ----------------- |
+| id                  | smallint                    | No       | —                 |
+| reseller_wins       | integer                     | No       | 10                |
+| sessions_scanned_to | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
+| full_refresh_on     | date                        | Yes      | —                 |
+| updated_at          | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
+| updated_by_id       | uuid                        | Yes      | —                 |
+
+Relations and constraints:
+
+- `buyer_settings_id_check`: `CHECK (id = 1)`
+- `buyer_settings_pkey`: `PRIMARY KEY (id)`
+- `buyer_settings_reseller_wins_check`: `CHECK (reseller_wins >= 1 AND reseller_wins <= 1000)`
+- `buyer_settings_updated_by_id_fkey`: `FOREIGN KEY (updated_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `buyer_settings_pkey`: `CREATE UNIQUE INDEX buyer_settings_pkey ON public.buyer_settings USING btree (id)`
+
+## buyer_stats
+
+| Column            | PostgreSQL type             | Nullable | Default                  |
+| ----------------- | --------------------------- | -------- | ------------------------ |
+| user_id           | uuid                        | No       | —                        |
+| lots_won          | integer                     | No       | 0                        |
+| lots_bid_on       | integer                     | No       | 0                        |
+| total_spent_kobo  | bigint                      | No       | 0                        |
+| hammer_total_kobo | bigint                      | No       | 0                        |
+| wins_30d          | integer                     | No       | 0                        |
+| first_win_at      | timestamp(3) with time zone | Yes      | —                        |
+| last_win_at       | timestamp(3) with time zone | Yes      | —                        |
+| pickups_due       | integer                     | No       | 0                        |
+| pickups_on_time   | integer                     | No       | 0                        |
+| active_strikes    | smallint                    | No       | 0                        |
+| open_flags        | integer                     | No       | 0                        |
+| last_bid_at       | timestamp(3) with time zone | Yes      | —                        |
+| last_active_at    | timestamp(3) with time zone | No       | —                        |
+| usual_location_id | uuid                        | Yes      | —                        |
+| segment           | character varying(10)       | No       | 'new'::character varying |
+| updated_at        | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP        |
+
+Relations and constraints:
+
+- `buyer_stats_active_strikes_check`: `CHECK (active_strikes >= 0)`
+- `buyer_stats_hammer_total_kobo_check`: `CHECK (hammer_total_kobo >= 0 AND hammer_total_kobo <= '9007199254740991'::bigint)`
+- `buyer_stats_lots_bid_on_check`: `CHECK (lots_bid_on >= 0)`
+- `buyer_stats_lots_won_check`: `CHECK (lots_won >= 0)`
+- `buyer_stats_open_flags_check`: `CHECK (open_flags >= 0)`
+- `buyer_stats_pickups_due_check`: `CHECK (pickups_due >= 0)`
+- `buyer_stats_pickups_on_time_check`: `CHECK (pickups_on_time >= 0)`
+- `buyer_stats_pkey`: `PRIMARY KEY (user_id)`
+- `buyer_stats_segment_check`: `CHECK (segment::text = ANY (ARRAY['reseller'::character varying, 'regular'::character varying, 'new'::character varying]::text[]))`
+- `buyer_stats_total_spent_kobo_check`: `CHECK (total_spent_kobo >= 0 AND total_spent_kobo <= '9007199254740991'::bigint)`
+- `buyer_stats_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `buyer_stats_usual_location_id_fkey`: `FOREIGN KEY (usual_location_id) REFERENCES locations(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `buyer_stats_wins_30d_check`: `CHECK (wins_30d >= 0)`
+
+Indexes (including those backing primary/unique keys):
+
+- `buyer_stats_active_idx`: `CREATE INDEX buyer_stats_active_idx ON public.buyer_stats USING btree (last_active_at DESC, user_id DESC)`
+- `buyer_stats_bidder_idx`: `CREATE INDEX buyer_stats_bidder_idx ON public.buyer_stats USING btree (last_bid_at DESC, user_id DESC) WHERE (last_bid_at IS NOT NULL)`
+- `buyer_stats_flagged_idx`: `CREATE INDEX buyer_stats_flagged_idx ON public.buyer_stats USING btree (total_spent_kobo DESC, user_id DESC) WHERE (open_flags > 0)`
+- `buyer_stats_location_idx`: `CREATE INDEX buyer_stats_location_idx ON public.buyer_stats USING btree (usual_location_id, total_spent_kobo DESC, user_id DESC)`
+- `buyer_stats_pkey`: `CREATE UNIQUE INDEX buyer_stats_pkey ON public.buyer_stats USING btree (user_id)`
+- `buyer_stats_segment_spent_idx`: `CREATE INDEX buyer_stats_segment_spent_idx ON public.buyer_stats USING btree (segment, total_spent_kobo DESC, user_id DESC)`
+- `buyer_stats_spent_idx`: `CREATE INDEX buyer_stats_spent_idx ON public.buyer_stats USING btree (total_spent_kobo DESC, user_id DESC)`
+- `buyer_stats_strikes_idx`: `CREATE INDEX buyer_stats_strikes_idx ON public.buyer_stats USING btree (active_strikes, total_spent_kobo DESC, user_id DESC)`
+- `buyer_stats_won_idx`: `CREATE INDEX buyer_stats_won_idx ON public.buyer_stats USING btree (lots_won DESC, user_id DESC)`
+
+## buyer_stats_dirty
+
+| Column    | PostgreSQL type             | Nullable | Default           |
+| --------- | --------------------------- | -------- | ----------------- |
+| user_id   | uuid                        | No       | —                 |
+| marked_at | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
+
+Relations and constraints:
+
+- `buyer_stats_dirty_pkey`: `PRIMARY KEY (user_id)`
+
+Indexes (including those backing primary/unique keys):
+
+- `buyer_stats_dirty_marked_idx`: `CREATE INDEX buyer_stats_dirty_marked_idx ON public.buyer_stats_dirty USING btree (marked_at, user_id)`
+- `buyer_stats_dirty_pkey`: `CREATE UNIQUE INDEX buyer_stats_dirty_pkey ON public.buyer_stats_dirty USING btree (user_id)`
 
 ## categories
 
@@ -2851,7 +2940,7 @@ Indexes (including those backing primary/unique keys):
 
 Relations and constraints:
 
-- `staff_role_permissions`: `CHECK (permissions <@ ARRAY['dashboard.view'::text, 'inventory.read'::text, 'inventory.write'::text, 'auctions.manage'::text, 'pickup.manage'::text, 'buyers.read'::text, 'buyers.manage'::text, 'support.manage'::text, 'finance.read'::text, 'refunds.manage'::text, 'withdrawals.manage'::text, 'wallet.manage'::text, 'fees.manage'::text, 'bids.cancel'::text, 'audit.read'::text, 'records.archive'::text, 'staff.manage'::text, 'records.purge'::text, 'setup.manage'::text, 'setup.read'::text, 'bids.read'::text, 'storage.manage'::text, 'storage.adjust'::text, 'lots.relist'::text, 'lots.delete'::text, 'batches.read'::text, 'batches.receive'::text, 'batches.manage'::text, 'batches.costs'::text, 'suppliers.read'::text, 'suppliers.bank'::text, 'lots.cost'::text, 'invoices.read'::text, 'invoices.manage'::text, 'refunds.request'::text, 'company.manage'::text, 'risk.read'::text, 'risk.manage'::text] AND revision > 0)`
+- `staff_role_permissions`: `CHECK (permissions <@ ARRAY['dashboard.view'::text, 'inventory.read'::text, 'inventory.write'::text, 'auctions.manage'::text, 'pickup.manage'::text, 'buyers.read'::text, 'buyers.manage'::text, 'support.manage'::text, 'finance.read'::text, 'refunds.manage'::text, 'withdrawals.manage'::text, 'wallet.manage'::text, 'fees.manage'::text, 'bids.cancel'::text, 'audit.read'::text, 'records.archive'::text, 'staff.manage'::text, 'records.purge'::text, 'setup.manage'::text, 'setup.read'::text, 'bids.read'::text, 'storage.manage'::text, 'storage.adjust'::text, 'lots.relist'::text, 'lots.delete'::text, 'batches.read'::text, 'batches.receive'::text, 'batches.manage'::text, 'batches.costs'::text, 'suppliers.read'::text, 'suppliers.bank'::text, 'lots.cost'::text, 'invoices.read'::text, 'invoices.manage'::text, 'refunds.request'::text, 'company.manage'::text, 'risk.read'::text, 'risk.manage'::text, 'buyers.contact'::text, 'buyers.export'::text, 'buyers.email'::text, 'buyers.email_group'::text, 'buyers.email_approve'::text] AND revision > 0)`
 - `staff_role_root_permissions`: `CHECK (key::text = 'admin'::text AND built_in OR NOT permissions && ARRAY['staff.manage'::text, 'records.purge'::text])`
 - `staff_roles_created_by_id_fkey`: `FOREIGN KEY (created_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `staff_roles_pkey`: `PRIMARY KEY (id)`
@@ -3124,11 +3213,13 @@ Indexes (including those backing primary/unique keys):
 | email_status_at             | timestamp(3) with time zone | Yes      | —                               |
 | marketing_opt_in            | boolean                     | No       | false                           |
 | marketing_opt_in_at         | timestamp(3) with time zone | Yes      | —                               |
+| buyer_number                | bigint                      | Yes      | —                               |
 
 Relations and constraints:
 
 - `archived_user_suspended`: `CHECK (archived_at IS NULL OR status::text = 'suspended'::text)`
 - `users_authenticator_version_check`: `CHECK (authenticator_version >= 0)`
+- `users_buyer_number_key`: `UNIQUE (buyer_number)`
 - `users_bvn_envelope`: `CHECK (bvn_ciphertext IS NULL AND bvn_hash IS NULL OR octet_length(bvn_ciphertext) >= 29 AND bvn_hash::text ~ '^[a-f0-9]{64}$'::text AND bvn_ciphertext IS NOT NULL AND bvn_hash IS NOT NULL)`
 - `users_email_envelope`: `CHECK (email_ciphertext IS NULL AND email_hash IS NULL OR octet_length(email_ciphertext) >= 29 AND email_hash::text ~ '^[a-f0-9]{64}$'::text AND email_ciphertext IS NOT NULL AND email_hash IS NOT NULL)`
 - `users_email_status_check`: `CHECK (email_status::text = ANY (ARRAY['ok'::character varying, 'bounced'::character varying, 'complained'::character varying]::text[]))`
@@ -3146,6 +3237,8 @@ Relations and constraints:
 Indexes (including those backing primary/unique keys):
 
 - `users_archive_created_idx`: `CREATE INDEX users_archive_created_idx ON public.users USING btree (archived_at, created_at, id)`
+- `users_buyer_created_idx`: `CREATE INDEX users_buyer_created_idx ON public.users USING btree (role, created_at DESC, id DESC)`
+- `users_buyer_number_key`: `CREATE UNIQUE INDEX users_buyer_number_key ON public.users USING btree (buyer_number)`
 - `users_bvn_hash_key`: `CREATE UNIQUE INDEX users_bvn_hash_key ON public.users USING btree (bvn_hash)`
 - `users_email_hash_key`: `CREATE UNIQUE INDEX users_email_hash_key ON public.users USING btree (email_hash)`
 - `users_name_trgm_idx`: `CREATE INDEX users_name_trgm_idx ON public.users USING gin (name gin_trgm_ops)`

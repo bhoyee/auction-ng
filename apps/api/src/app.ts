@@ -1,3 +1,9 @@
+import {
+  BuyersAdminController,
+  BuyerStatsController,
+} from './buyers/buyers-admin-controller';
+import { BuyersAdminService } from './buyers/buyers-admin-service';
+import { BuyerStatsService } from './buyers/buyer-stats';
 import { EmailController } from './email/email-controller';
 import { EmailSender } from './email/email-service';
 import { ContactController } from './contact/contact-controller';
@@ -268,6 +274,8 @@ export async function createApi(
       LotSetupController,
       ContactController,
       EmailController,
+      BuyersAdminController,
+      BuyerStatsController,
     ],
     providers: [
       {
@@ -360,6 +368,14 @@ export async function createApi(
       },
       { provide: LedgerService, useValue: ledger },
       { provide: EmailSender, useValue: new EmailSender(ledger.db) },
+      {
+        provide: BuyersAdminService,
+        useValue: new BuyersAdminService(ledger.db),
+      },
+      {
+        provide: BuyerStatsService,
+        useValue: new BuyerStatsService(ledger.db),
+      },
       { provide: BidService, useValue: bids },
       { provide: ClosingService, useValue: closing },
       { provide: PurchaseService, useValue: purchases },

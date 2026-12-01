@@ -1,0 +1,159 @@
+/* Buyers list (2026-12-01). Tokens only. */
+.lv-buyers {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.lv-buyers-note {
+  margin: 4px 0 0;
+  color: var(--color-slate-600);
+  font-size: 14px;
+}
+.lv-buyers-kpis {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.lv-buyers-columns {
+  margin-left: auto;
+}
+.lv-buyers-table td {
+  vertical-align: middle;
+}
+.lv-buyers-table th,
+.lv-buyers-table td {
+  padding-inline: 12px;
+}
+.lv-buyers-table th:first-child,
+.lv-buyers-table td:first-child {
+  padding-left: 16px;
+}
+.lv-buyer-cell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 200px;
+}
+.lv-buyer-cell small {
+  display: block;
+  color: var(--color-slate-600);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.lv-buyer-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--color-indigo-50);
+  color: var(--color-indigo-900);
+  font-size: 13px;
+  font-weight: 700;
+}
+.lv-buyer-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-ink);
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+button.lv-buyer-name:hover,
+button.lv-buyer-name:focus-visible {
+  color: var(--color-indigo-700);
+  text-decoration: underline;
+}
+.lv-buyer-num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lv-buyer-segment,
+.lv-buyer-status {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: var(--radius-badge);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.lv-buyer-segment[data-segment='reseller'] {
+  background: var(--color-indigo-50);
+  color: var(--color-indigo-900);
+}
+.lv-buyer-segment[data-segment='regular'] {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  border: 1px solid var(--color-line);
+}
+.lv-buyer-segment[data-segment='new'] {
+  background: color-mix(
+    in srgb,
+    var(--color-win-600) 12%,
+    var(--color-surface)
+  );
+  color: var(--color-win-600);
+}
+.lv-buyer-status[data-status='active'] {
+  background: color-mix(
+    in srgb,
+    var(--color-win-600) 12%,
+    var(--color-surface)
+  );
+  color: var(--color-win-600);
+}
+.lv-buyer-status[data-status='flagged'] {
+  padding-inline: 0;
+  color: var(--color-outbid-600);
+}
+.lv-buyer-status[data-status='suspended'] {
+  background: color-mix(
+    in srgb,
+    var(--color-outbid-600) 12%,
+    var(--color-surface)
+  );
+  color: var(--color-outbid-600);
+}
+.lv-buyer-strikes {
+  display: inline-flex;
+  gap: 4px;
+}
+.lv-buyer-strikes span {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--color-line);
+  border-radius: 50%;
+}
+.lv-buyer-strikes span[data-on] {
+  border-color: var(--color-outbid-600);
+  background: var(--color-outbid-600);
+}
+.lv-buyers-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 16px;
+  border-top: 1px solid var(--color-line);
+  color: var(--color-slate-600);
+  font-size: 14px;
+}
+.lv-buyers-foot nav {
+  display: flex;
+  gap: 8px;
+}
+@media (max-width: 1100px) {
+  .lv-buyers-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 767px) {
+  .lv-buyers-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .lv-buyers-columns {
+    margin-left: 0;
+  }
+}

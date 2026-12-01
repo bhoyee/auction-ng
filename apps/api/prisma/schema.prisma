@@ -153,6 +153,7 @@ model User {
   emailStatusAt     DateTime?        @map("email_status_at") @db.Timestamptz(3)
   marketingOptIn    Boolean          @default(false) @map("marketing_opt_in")
   marketingOptInAt  DateTime?        @map("marketing_opt_in_at") @db.Timestamptz(3)
+  buyerNumber       BigInt?          @unique @map("buyer_number")
   emails            Email[]          @relation("EmailRecipient")
   emailsSent        Email[]          @relation("EmailSender")
   createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -2149,4 +2150,45 @@ model Email {
   @@index([userId, createdAt(sort: Desc), id], map: "emails_user_idx")
   @@index([campaignId, id], map: "emails_campaign_idx")
   @@map("emails")
+}
+
+// Buyers list (2026-12-01): figures per buyer, kept current by the worker.
+model BuyerStats {
+  userId          String    @id @map("user_id") @db.Uuid
+  lotsWon         Int       @default(0) @map("lots_won")
+  lotsBidOn       Int       @default(0) @map("lots_bid_on")
+  totalSpentKobo  BigInt    @default(0) @map("total_spent_kobo")
+  hammerTotalKobo BigInt    @default(0) @map("hammer_total_kobo")
+  wins30d         Int       @default(0) @map("wins_30d")
+  firstWinAt      DateTime? @map("first_win_at") @db.Timestamptz(3)
+  lastWinAt       DateTime? @map("last_win_at") @db.Timestamptz(3)
+  pickupsDue      Int       @default(0) @map("pickups_due")
+  pickupsOnTime   Int       @default(0) @map("pickups_on_time")
+  activeStrikes   Int       @default(0) @map("active_strikes") @db.SmallInt
+  openFlags       Int       @default(0) @map("open_flags")
+  lastBidAt       DateTime? @map("last_bid_at") @db.Timestamptz(3)
+  lastActiveAt    DateTime  @map("last_active_at") @db.Timestamptz(3)
+  usualLocationId String?   @map("usual_location_id") @db.Uuid
+  segment         String    @default("new") @db.VarChar(10)
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@map("buyer_stats")
+}
+
+model BuyerStatsDirty {
+  userId   String   @id @map("user_id") @db.Uuid
+  markedAt DateTime @default(now()) @map("marked_at") @db.Timestamptz(3)
+
+  @@map("buyer_stats_dirty")
+}
+
+model BuyerSettings {
+  id                Int       @id @db.SmallInt
+  resellerWins      Int       @default(10) @map("reseller_wins")
+  sessionsScannedTo DateTime  @default(now()) @map("sessions_scanned_to") @db.Timestamptz(3)
+  fullRefreshOn     DateTime? @map("full_refresh_on") @db.Date
+  updatedAt         DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+  updatedById       String?   @map("updated_by_id") @db.Uuid
+
+  @@map("buyer_settings")
 }

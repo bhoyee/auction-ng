@@ -48,6 +48,14 @@ export const STAFF_PERMISSIONS = [
   // Fraud and risk (2026-11-30): see flags and accounts; act on them.
   'risk.read',
   'risk.manage',
+  // Buyers module (2026-12-01): see full phone numbers and email addresses
+  // (and reveal a phone); export the list; email one buyer; write group
+  // emails; approve group emails sent by someone else. Admins hold them all.
+  'buyers.contact',
+  'buyers.export',
+  'buyers.email',
+  'buyers.email_group',
+  'buyers.email_approve',
 ] as const;
 export type StaffPermission = (typeof STAFF_PERMISSIONS)[number];
 const staff = ['admin', 'manager', 'intake', 'warehouse', 'finance', 'support'];

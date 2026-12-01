@@ -16,6 +16,7 @@
     "./admin/invoices.css": "./admin/invoices.css",
     "./admin/batches.css": "./admin/batches.css",
     "./admin/lots.css": "./admin/lots.css",
+    "./admin/buyers.css": "./admin/buyers.css",
     ".": "./tokens.ts",
     "./tokens": "./tokens.ts",
     "./theme.css": "./theme.css",
