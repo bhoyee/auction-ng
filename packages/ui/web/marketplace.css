@@ -443,6 +443,17 @@
     gap: 12px;
     margin-bottom: 16px;
   }
+  /* Profile email choices (2026-12-01). */
+  .agn-email-choices {
+    display: grid;
+    gap: 4px;
+  }
+  .agn-email-choices-note {
+    margin: 0;
+    color: var(--color-slate-600);
+    font-size: var(--text-secondary);
+    overflow-wrap: anywhere;
+  }
   /* Saved searches page (2026-11-28). */
   .agn-saved-searches {
     display: grid;

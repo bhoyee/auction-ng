@@ -1,6 +1,6 @@
 import { useKeyboardFieldFocus } from '../components/ui/keyboard-form-scroll';
 import { useEffect, useState, useRef, type ComponentRef } from 'react';
-import { View, Pressable, TextInput } from 'react-native';
+import { View, Pressable, Switch, TextInput } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Eye, EyeOff, ShieldCheck } from 'lucide-react-native';
 import { Page, Notice } from '../components/ui/page';
@@ -123,6 +123,7 @@ export default function AuthScreen() {
     [password, setPassword] = useState(''),
     [confirm, setConfirm] = useState(''),
     [name, setName] = useState(''),
+    [newsAndOffers, setNewsAndOffers] = useState(false),
     [challenge, setChallenge] = useState(''),
     [code, setCode] = useState(''),
     [factor, setFactor] = useState(''),
@@ -149,6 +150,8 @@ export default function AuthScreen() {
           password,
           mode === 'reset' ? 'reset' : mode === 'signup' ? 'signup' : 'login',
           name,
+          '',
+          mode === 'signup' && newsAndOffers,
         );
         setChallenge(result.challengeId);
         setPassword('');
@@ -318,6 +321,16 @@ export default function AuthScreen() {
                 value={confirm}
                 onChange={setConfirm}
               />
+            )}
+            {mode === 'signup' && (
+              <View style={n.between}>
+                <Body style={n.grow}>Send me news and offers</Body>
+                <Switch
+                  accessibilityLabel="Send me news and offers"
+                  value={newsAndOffers}
+                  onValueChange={setNewsAndOffers}
+                />
+              </View>
             )}
           </>
         ) : (

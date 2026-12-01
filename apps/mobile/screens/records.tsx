@@ -6,6 +6,7 @@ import { ChevronRight, FileText } from 'lucide-react-native';
 import { FlashList } from '@shopify/flash-list';
 import { createBuyerClient } from '@auction-ng/api-client';
 import { createBuyerRemindersClient } from '@auction-ng/api-client/buyer-reminders';
+import { createBuyerEmailClient } from '@auction-ng/api-client/buyer-email';
 import { formatNaira, type BuyerBidPage } from '@auction-ng/shared';
 import {
   Page,
@@ -88,6 +89,52 @@ function WatchlistReminderSwitch() {
             setValue(next);
             void manager
               .run((c) => createBuyerRemindersClient(apiUrl, c).set(next))
+              .then(() => setMessage(''))
+              .catch(() => {
+                setValue(!next);
+                setMessage(
+                  'That didn’t save. Check your connection and try again.',
+                );
+              });
+          }}
+        />
+      </View>
+      <Notice tone="warning" message={message} onClose={() => setMessage('')} />
+    </View>
+  );
+}
+/** "Send me news and offers" (2026-12-01); order emails always go. */
+export function NewsEmailSwitch() {
+  const { manager, session, online } = useSession();
+  const [message, setMessage] = useState('');
+  const read = useLiveRead(
+    () => manager.run((c) => createBuyerEmailClient(apiUrl, c).get()),
+    [session?.user.id],
+    60000,
+  );
+  const [value, setValue] = useState<boolean>();
+  const newsAndOffers = value ?? read.data?.newsAndOffers;
+  if (newsAndOffers === undefined) return null;
+  return (
+    <View style={n.surface}>
+      <View style={n.between}>
+        <View style={n.grow}>
+          <Body style={n.bold}>Send me news and offers</Body>
+          <Body tone="secondary">
+            Emails about your own bids, orders and pickups always go.
+          </Body>
+        </View>
+        <Switch
+          accessibilityLabel="Send me news and offers"
+          value={newsAndOffers}
+          onValueChange={(next) => {
+            if (!online) {
+              setMessage('You’re offline. Reconnect, then try again.');
+              return;
+            }
+            setValue(next);
+            void manager
+              .run((c) => createBuyerEmailClient(apiUrl, c).set(next))
               .then(() => setMessage(''))
               .catch(() => {
                 setValue(!next);
