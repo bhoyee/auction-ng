@@ -1,12 +1,28 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { buyerDetailTabs, type BuyerDetailTab } from '@auction-ng/shared';
 import { createBuyersAdminClient } from '@auction-ng/api-client/buyers-admin';
+import { createStaffAdminClient } from '@auction-ng/api-client/staff-admin';
 import { createLotSetupClient } from '@auction-ng/api-client/lot-setup';
 import { Toast } from '@auction-ng/ui/web/toast';
 import { RiskAccountSheet } from '../fraud-risk';
 import { BuyersList } from './buyers-list';
+import { BuyerPage } from './buyer-page';
 
-/** Buyers (2026-12-01): /buyers, with ?q= for a search to start from. */
+type Route =
+  { kind: 'list' } | { kind: 'buyer'; id: string; tab: BuyerDetailTab };
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export function buyersRoute(pathname: string): Route {
+  const [, , id, tab] = pathname.split('/');
+  if (!id || !uuid.test(id)) return { kind: 'list' };
+  const known = buyerDetailTabs.find((t) => t === tab);
+  return { kind: 'buyer', id, tab: known ?? 'overview' };
+}
+
+/**
+ * Buyers (2026-12-01): /buyers (with ?q= for a search to start from),
+ * /buyers/:id and /buyers/:id/:tab, keeping the staff workspace mounted.
+ */
 export function BuyersArea({
   apiUrl,
   accessToken,
@@ -28,6 +44,10 @@ export function BuyersArea({
     () => createBuyersAdminClient(apiUrl, credentials),
     [apiUrl, credentials],
   );
+  const staff = useMemo(
+    () => createStaffAdminClient(apiUrl, credentials),
+    [apiUrl, credentials],
+  );
   const setup = useMemo(
     () => createLotSetupClient(apiUrl, credentials),
     [apiUrl, credentials],
@@ -42,6 +62,14 @@ export function BuyersArea({
   const [refresh, setRefresh] = useState(0);
   const [risk, setRisk] = useState<string>();
   const [notice, setNotice] = useState('');
+  const [route, setRoute] = useState<Route>(() =>
+    buyersRoute(window.location.pathname),
+  );
+  const go = useCallback((path: string) => {
+    history.pushState(null, '', path);
+    setRoute(buyersRoute(new URL(path, window.location.origin).pathname));
+    window.scrollTo({ top: 0 });
+  }, []);
   useEffect(() => {
     void setup
       .options()
@@ -52,6 +80,7 @@ export function BuyersArea({
     // A buyer picked from the staff search opens the list filtered.
     const sync = () => {
       if (!window.location.pathname.startsWith('/buyers')) return;
+      setRoute(buyersRoute(window.location.pathname));
       setSearch(new URLSearchParams(window.location.search).get('q') ?? '');
       setVersion((v) => v + 1);
     };
@@ -66,16 +95,31 @@ export function BuyersArea({
           {notice}
         </Toast>
       )}
-      <BuyersList
-        key={version}
-        refresh={refresh}
-        client={client}
-        locations={locations}
-        online={online}
-        canExport={permissions.includes('buyers.export')}
-        initialSearch={search.slice(0, 120)}
-        onOpenRisk={canRisk ? setRisk : undefined}
-      />
+      {route.kind === 'buyer' ? (
+        <BuyerPage
+          key={route.id + refresh}
+          id={route.id}
+          tab={route.tab}
+          client={client}
+          staff={staff}
+          permissions={permissions}
+          online={online}
+          go={go}
+          onOpenRisk={canRisk ? () => setRisk(route.id) : undefined}
+          onNotice={setNotice}
+        />
+      ) : (
+        <BuyersList
+          key={version}
+          refresh={refresh}
+          client={client}
+          locations={locations}
+          online={online}
+          canExport={permissions.includes('buyers.export')}
+          initialSearch={search.slice(0, 120)}
+          onOpen={(id) => go('/buyers/' + id)}
+        />
+      )}
       {canRisk && (
         <RiskAccountSheet
           userId={risk}

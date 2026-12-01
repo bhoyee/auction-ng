@@ -625,12 +625,18 @@ export function AdminDashboard({
     else if (window.location.pathname.startsWith('/buyers'))
       setSection('buyers');
     else if (s === 'buyers') {
-      // Older links open the Buyers list (2026-12-01), keeping a search.
-      const old = new URLSearchParams(window.location.search).get('search');
+      // Older links open the Buyers list (2026-12-01), keeping a search;
+      // bell notices (note mentions) open one buyer's page and tab.
+      const params = new URLSearchParams(window.location.search);
+      const old = params.get('search');
+      const buyer = params.get('buyer') ?? '';
+      const tab = params.get('tab') ?? '';
       history.replaceState(
         null,
         '',
-        '/buyers' + (old ? '?q=' + encodeURIComponent(old) : ''),
+        /^[0-9a-f-]{36}$/i.test(buyer)
+          ? '/buyers/' + buyer + (/^[a-z]{3,10}$/.test(tab) ? '/' + tab : '')
+          : '/buyers' + (old ? '?q=' + encodeURIComponent(old) : ''),
       );
       setSection('buyers');
     } else if (s === 'inventory') {
