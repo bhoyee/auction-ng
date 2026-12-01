@@ -176,6 +176,7 @@ for (const width of [360, 768, 1280]) {
       ['Lots', 'lots'],
       ['Unsold review', 'auctions'],
       ['Pickup desk', 'pickup'],
+      // Buyers has its own address (/buyers) too (2026-12-01).
       ['Buyers', 'buyers'],
       ['Tickets', 'support'],
       // Invoices has its own address (/orders/invoices) too (T15f).
@@ -191,7 +192,9 @@ for (const width of [360, 768, 1280]) {
         .getByRole('button', { name: label, exact: true })
         .click();
       await expect(page).toHaveURL(
-        section === 'lots' || section === 'orders/invoices'
+        section === 'lots' ||
+          section === 'orders/invoices' ||
+          section === 'buyers'
           ? new RegExp(`/${section}([?]|$)`)
           : new RegExp('section=' + section),
       );

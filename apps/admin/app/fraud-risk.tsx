@@ -1319,3 +1319,57 @@ function RuleCard({
     </li>
   );
 }
+
+/**
+ * A buyer's risk sheet (flags, strikes, linked accounts and the Strike,
+ * Suspend and Reactivate actions), opened from other pages such as Buyers.
+ */
+export function RiskAccountSheet({
+  userId,
+  credentials,
+  online,
+  canManage,
+  canBuyers,
+  onClose,
+  onDone,
+}: {
+  userId: string | undefined;
+  credentials: Credentials;
+  online: boolean;
+  canManage: boolean;
+  canBuyers: boolean;
+  onClose: () => void;
+  onDone?: (message: string) => void;
+}) {
+  const { apiUrl, accessToken, deviceId } = credentials;
+  const client = useMemo(
+    () => createRiskClient(apiUrl, { accessToken, deviceId }),
+    [apiUrl, accessToken, deviceId],
+  );
+  const [version, setVersion] = useState(0);
+  return (
+    <Dialog
+      open={!!userId}
+      title="Buyer risk"
+      presentation="sheet"
+      className="lv-risk-sheet"
+      onClose={onClose}
+    >
+      {userId && (
+        <AccountDetail
+          userId={userId}
+          client={client}
+          credentials={credentials}
+          online={online}
+          canManage={canManage}
+          canBuyers={canBuyers}
+          version={version}
+          onDone={(message) => {
+            setVersion((v) => v + 1);
+            onDone?.(message);
+          }}
+        />
+      )}
+    </Dialog>
+  );
+}

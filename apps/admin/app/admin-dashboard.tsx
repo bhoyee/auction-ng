@@ -32,6 +32,7 @@ import { RelistSettingsCard } from './relist-settings';
 import { LotsArea } from './lots/lots-area';
 import { createInvoicesClient } from '@auction-ng/api-client/invoices';
 import { InvoicesArea } from './invoices/invoices-area';
+import { BuyersArea } from './buyers/buyers-area';
 import { CompanySettings } from './invoices/company-details';
 import { BatchesArea } from './batches/batches-area';
 import { LiveMonitor } from './live-monitor';
@@ -421,11 +422,15 @@ export function AdminDashboard({
       return;
     }
     setTab('main');
-    if (next === 'batches' || next === 'invoices') {
+    if (next === 'batches' || next === 'invoices' || next === 'buyers') {
       history.pushState(
         null,
         '',
-        next === 'batches' ? '/batches' : '/orders/invoices',
+        next === 'batches'
+          ? '/batches'
+          : next === 'buyers'
+            ? '/buyers'
+            : '/orders/invoices',
       );
       window.dispatchEvent(new PopStateEvent('popstate'));
       return;
@@ -617,7 +622,18 @@ export function AdminDashboard({
       setSection('invoices');
     else if (window.location.pathname.startsWith('/batches'))
       setSection('batches');
-    else if (s === 'inventory') {
+    else if (window.location.pathname.startsWith('/buyers'))
+      setSection('buyers');
+    else if (s === 'buyers') {
+      // Older links open the Buyers list (2026-12-01), keeping a search.
+      const old = new URLSearchParams(window.location.search).get('search');
+      history.replaceState(
+        null,
+        '',
+        '/buyers' + (old ? '?q=' + encodeURIComponent(old) : ''),
+      );
+      setSection('buyers');
+    } else if (s === 'inventory') {
       // Older links (e.g. from Lot setup bins) open the new Lots page with
       // the same filters.
       const old = new URLSearchParams(window.location.search);
@@ -681,7 +697,7 @@ export function AdminDashboard({
               ? trashKind
               : 'withdrawals';
   const isTable =
-    ['buyers', 'staff', 'audit', 'trash'].includes(section) ||
+    ['staff', 'audit', 'trash'].includes(section) ||
     (section === 'finance' && tab === 'withdrawals');
   const records = useStaffRead(
     () =>
@@ -849,6 +865,16 @@ export function AdminDashboard({
       onOverviewSelect={(result) => {
         if (!navigation.some((item) => item.id === result.section)) return;
         navigate(result.section);
+        if (result.section === 'buyers') {
+          history.replaceState(
+            null,
+            '',
+            '/buyers' +
+              (result.search ? '?q=' + encodeURIComponent(result.search) : ''),
+          );
+          window.dispatchEvent(new PopStateEvent('popstate'));
+          return;
+        }
         if (result.section === 'invoices' && result.search) {
           history.replaceState(
             null,
@@ -938,6 +964,7 @@ export function AdminDashboard({
         section !== 'lot-setup' &&
         section !== 'inventory' &&
         section !== 'batches' &&
+        section !== 'buyers' &&
         section !== 'invoices' && (
           <StaffHeading title={title} description={descriptions[section]}>
             {section === 'pickup' && can('pickup.manage') && (
@@ -983,6 +1010,16 @@ export function AdminDashboard({
             permissions={access.data.permissions}
           />
         )}
+      {section === 'buyers' && can('buyers.read') && access.data && (
+        <BuyersArea
+          key={owner}
+          apiUrl={apiUrl}
+          accessToken={session.accessToken}
+          deviceId={deviceId}
+          online={online}
+          permissions={access.data.permissions}
+        />
+      )}
       {section === 'batches' && can('batches.read') && access.data && (
         <BatchesArea
           key={owner}
