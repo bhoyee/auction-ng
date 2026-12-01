@@ -129,15 +129,23 @@ async function open(page: Page) {
         suspended: 0,
         held: 1,
       };
-    else if (path === '/admin/risk/flags')
+    else if (path === '/admin/risk/flags') {
+      const q = (url.searchParams.get('q') ?? '').toLowerCase();
+      const list =
+        url.searchParams.get('status') === 'dismissed'
+          ? state.resolved
+          : state.flags;
       body = {
-        items:
-          url.searchParams.get('status') === 'dismissed'
-            ? state.resolved
-            : state.flags,
+        items: list.filter(
+          (f) =>
+            !q ||
+            (f as { buyer: { name: string } }).buyer.name
+              .toLowerCase()
+              .includes(q),
+        ),
         nextCursor: null,
       };
-    else if (path === '/admin/risk/flags/resolve') {
+    } else if (path === '/admin/risk/flags/resolve') {
       const input = riskFlagResolveSchema.parse(route.request().postDataJSON());
       const found = state.flags.find(
         (f) => (f as { id: string }).id === input.id,
@@ -340,4 +348,18 @@ test('revokes a strike with a reason', async ({ page }) => {
   await page.getByRole('button', { name: 'Revoke strike' }).click();
   await expect(page.getByText('Strike revoked.')).toBeVisible();
   expect(state.revoked).toBe(1);
+});
+
+test('searches buyers live on the Flags tab', async ({ page }) => {
+  await open(page);
+  const rows = page.getByRole('button', { name: /Money in and out/ });
+  await expect(rows).toHaveCount(2);
+  await page.getByLabel('Search buyers').fill('funmi');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('Funmi Adebayo');
+  await expect(page.getByText('Showing results for “funmi”.')).toBeVisible();
+  await page.getByLabel('Search buyers').fill('nobody here');
+  await expect(
+    page.getByText('No flags for buyers matching “nobody here”.'),
+  ).toBeVisible();
 });

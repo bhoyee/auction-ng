@@ -81,6 +81,13 @@ async function fixture(page: Page, pickup = true, pickupApp = false) {
       body = visit;
     } else if (path === '/pickup/visits')
       body = { items: registered ? [visit] : [], nextCursor: null };
+    // Counts beside the pickup desk tabs (2026-12-01).
+    else if (path === '/pickup/desk-counts')
+      body = {
+        queue: registered ? 1 : 0,
+        awaitingCollection: 3,
+        collectedToday: 2,
+      };
     else if (path === '/pickup/visits/' + visit.id + '/items')
       body = {
         visit,
@@ -354,9 +361,18 @@ for (const width of [360, 768, 1280])
     await page
       .getByRole('button', { name: 'Pickup desk', exact: true })
       .click();
-    await page
-      .getByRole('button', { name: 'Pickup queue', exact: true })
-      .click();
+    const tabs = page.getByRole('group', { name: 'Pickup desk views' });
+    await expect(
+      tabs.getByRole('button', {
+        name: /Deadlines & storage\W+3 awaiting collection/,
+      }),
+    ).toBeVisible();
+    await expect(
+      tabs.getByRole('button', {
+        name: /Collected items\W+2 collected today/,
+      }),
+    ).toBeVisible();
+    await tabs.getByRole('button', { name: /^Pickup queue/ }).click();
     await expect(
       page.getByRole('heading', { name: 'Pickup queue', exact: true }),
     ).toBeVisible();

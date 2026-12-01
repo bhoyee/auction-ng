@@ -1222,3 +1222,34 @@
   }
 }
 @import './purchase-unlock.css';
+/* Condition guide on the item page (2026-12-01). */
+.agn-condition-own {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-canvas);
+}
+.agn-condition-guide {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+.agn-condition-guide li {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  align-items: baseline;
+  gap: 10px;
+}
+@media (max-width: 420px) {
+  .agn-condition-guide li {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+}

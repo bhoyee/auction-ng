@@ -286,6 +286,8 @@ export const riskFlagListInputSchema = z
     severity: z.enum(RISK_SEVERITIES).optional(),
     rule: ruleKey.optional(),
     userId: z.uuid().optional(),
+    // Live search by buyer name, or a full email address (2026-12-01).
+    q: z.string().trim().max(100).optional(),
     limit: z.coerce.number().int().min(1).max(50).default(20),
     cursor: pageCursorSchema,
   })
@@ -315,6 +317,8 @@ export const riskAccountPageSchema = z
 export const riskAccountListInputSchema = z
   .object({
     view: z.enum(['watched', 'suspended', 'held']),
+    // Live search by buyer name, or a full email address (2026-12-01).
+    q: z.string().trim().max(100).optional(),
     limit: z.coerce.number().int().min(1).max(50).default(20),
     cursor: pageCursorSchema,
   })
@@ -338,6 +342,8 @@ export const riskStrikePageSchema = z
   .strict();
 export const riskStrikeListInputSchema = z
   .object({
+    // Live search by buyer name, or a full email address (2026-12-01).
+    q: z.string().trim().max(100).optional(),
     limit: z.coerce.number().int().min(1).max(50).default(20),
     cursor: pageCursorSchema,
   })

@@ -584,3 +584,28 @@ it('protects HTTP roles, strictly validates requests and keeps QR secrets out of
     await app.close();
   }
 });
+
+it('counts buyers waiting, items awaiting collection and items collected today for the desk tabs', async () => {
+  const f = await checked(2);
+  const line = f.lines[0];
+  if (!line) throw Error('Missing line');
+  await service.collect(staff, f.visit.id, {
+    idempotencyKey: randomUUID(),
+    lineIds: [line.id],
+    finishVisit: false,
+  });
+  const counts = await service.deskCounts(staff);
+  // The same figures read straight from the tables.
+  expect(counts.queue).toBe(
+    await ledger.db.pickupVisit.count({ where: { status: 'waiting' } }),
+  );
+  expect(counts.queue).toBeGreaterThanOrEqual(1);
+  expect(counts.awaitingCollection).toBeGreaterThanOrEqual(1);
+  expect(counts.collectedToday).toBeGreaterThanOrEqual(1);
+  // The other line of this order is still awaiting collection.
+  const still = await ledger.db.invoiceLine.count({
+    where: { id: f.lines[1]?.id, collection: null },
+  });
+  expect(still).toBe(1);
+  await expect(service.deskCounts(support)).rejects.toThrow();
+});

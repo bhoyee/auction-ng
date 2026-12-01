@@ -1,4 +1,9 @@
 /* Pickup desk: Prepare items and Deadlines & storage. Tokens only. */
+/* With a count on every tab (2026-12-01) the tabs wrap on phones. */
+.lv-pickup-tabs {
+  flex-wrap: wrap;
+  overflow: visible;
+}
 .lv-pickup-tab-count {
   display: inline-flex;
   align-items: center;

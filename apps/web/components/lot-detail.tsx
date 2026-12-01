@@ -1004,6 +1004,7 @@ export function LotDetail({
           </LotInformationSection>
           <LotInformationSection title="Deal policies" open>
             <AuctionPolicies
+              condition={lot.condition}
               pickupStorage={lot.pickupStorage}
               rules={
                 auctionFees.quote

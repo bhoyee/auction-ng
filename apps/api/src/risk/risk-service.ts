@@ -25,7 +25,7 @@ import type { Prisma } from '../generated/prisma/client';
 import type { AuthIdentity } from '../auth/auth-service';
 import { requireStaffPermission } from '../auth/staff-access';
 import { LedgerService } from '../ledger/ledger-service';
-import { decryptPii } from '../security/pii';
+import { decryptPii, hashPii } from '../security/pii';
 import type { StaffAdminService } from '../staff-admin/staff-admin-service';
 import {
   holdAccountWithdrawals,
@@ -105,6 +105,19 @@ const strikeReason = (value: string) => {
     return 'Reason unavailable';
   }
 };
+/** Buyers whose name contains the search, or whose email is exactly it. */
+function buyerMatch(q: string | undefined): Prisma.UserWhereInput | undefined {
+  const text = q?.trim();
+  if (!text) return undefined;
+  return {
+    OR: [
+      { name: { contains: text, mode: 'insensitive' } },
+      ...(text.includes('@')
+        ? [{ emailHash: hashPii(text.toLowerCase(), 'email') }]
+        : []),
+    ],
+  };
+}
 const userSelect = {
   id: true,
   name: true,
@@ -230,6 +243,7 @@ export class RiskService {
       const rows = await tx.riskFlag.findMany({
         where: {
           status: v.status,
+          ...(buyerMatch(v.q) ? { user: buyerMatch(v.q) } : {}),
           ...(v.severity ? { severity: v.severity } : {}),
           ...(v.rule ? { ruleKey: v.rule } : {}),
           ...(v.userId ? { userId: v.userId } : {}),
@@ -380,6 +394,7 @@ export class RiskService {
             role: 'buyer',
             status: 'suspended',
             archivedAt: null,
+            ...(buyerMatch(v.q) ? { AND: [buyerMatch(v.q) ?? {}] } : {}),
             ...after('updatedAt'),
           },
           orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
@@ -390,7 +405,11 @@ export class RiskService {
       } else {
         const field = v.view === 'watched' ? 'watchedAt' : 'withdrawalsHeldAt';
         const rows = await tx.riskAccountState.findMany({
-          where: { [field]: { not: null }, ...after(field) },
+          where: {
+            [field]: { not: null },
+            ...(buyerMatch(v.q) ? { user: buyerMatch(v.q) } : {}),
+            ...after(field),
+          },
           orderBy: [{ [field]: 'desc' }, { userId: 'desc' }],
           take: v.limit + 1,
           select: { userId: true, watchedAt: true, withdrawalsHeldAt: true },
@@ -420,14 +439,17 @@ export class RiskService {
     const cursor = decodeCursor(v.cursor);
     return this.read(actorId, async (tx) => {
       const rows = await tx.strike.findMany({
-        where: cursor
-          ? {
-              OR: [
-                { createdAt: { lt: new Date(cursor.t) } },
-                { createdAt: new Date(cursor.t), id: { lt: cursor.id } },
-              ],
-            }
-          : {},
+        where: {
+          ...(buyerMatch(v.q) ? { user: buyerMatch(v.q) } : {}),
+          ...(cursor
+            ? {
+                OR: [
+                  { createdAt: { lt: new Date(cursor.t) } },
+                  { createdAt: new Date(cursor.t), id: { lt: cursor.id } },
+                ],
+              }
+            : {}),
+        },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: v.limit + 1,
         include: {

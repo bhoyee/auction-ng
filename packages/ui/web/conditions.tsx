@@ -2,6 +2,7 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import {
   conditionDefaults,
+  conditionMeaningDefaults,
   type ConditionColour,
   type ConditionKey,
   type PublicCondition,
@@ -39,6 +40,24 @@ export function useConditionDisplay(key: ConditionKey) {
     label: display.label,
     style: tokens.conditionPalette[display.colour],
   };
+}
+
+// Every grade with what it means for buyers, in staff order (2026-12-01).
+export function useConditionGuide() {
+  const { list } = useContext(Conditions);
+  return list.length
+    ? list
+        .filter((c) => c.active)
+        .map((c) => ({
+          key: c.key,
+          label: c.label,
+          meaning: c.meaning || conditionMeaningDefaults[c.key],
+        }))
+    : (Object.keys(conditionDefaults) as ConditionKey[]).map((key) => ({
+        key,
+        label: conditionDefaults[key].label,
+        meaning: conditionMeaningDefaults[key],
+      }));
 }
 
 // Conditions buyers can filter by, in staff order (switched-off ones hidden).

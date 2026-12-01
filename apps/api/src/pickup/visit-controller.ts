@@ -26,6 +26,7 @@ import {
 import type { SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec.interface';
 import { z } from 'zod';
 import {
+  pickupDeskCountsSchema,
   visitPageInputSchema,
   visitItemPageInputSchema,
   pickupCentrePageSchema,
@@ -134,6 +135,18 @@ export class VisitController {
     return pickupVisitPageSchema.parse(
       await this.visits.queue(p.limit, p.cursor),
     );
+  }
+  @Get('desk-counts')
+  @Roles('admin', 'warehouse')
+  @Capabilities('pickup.manage')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary:
+      'Counts beside the pickup desk tabs: buyers waiting, items awaiting collection, items collected today (Lagos time).',
+  })
+  @ApiOkResponse({ schema: schema(pickupDeskCountsSchema) })
+  async deskCounts(@Req() r: AuthRequest) {
+    return pickupDeskCountsSchema.parse(await this.visits.deskCounts(owner(r)));
   }
   @Get('collections')
   @Roles('admin', 'warehouse')

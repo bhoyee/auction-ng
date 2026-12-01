@@ -625,3 +625,44 @@ it('keeps withdrawals closed to a suspended buyer who signs in view-only', async
     }),
   ).rejects.toThrow('active buyer');
 });
+
+it('finds flags, accounts and strikes by buyer name or exact email', async () => {
+  const admin = await identity('admin');
+  const f = await buyer({ topupKobo: 1_000_000n });
+  const name = 'Ngozi ' + randomUUID().slice(0, 6);
+  await ledger.db.user.update({ where: { id: f.user.id }, data: { name } });
+  await withdraw(f);
+  await risk.accountAction(admin, {
+    userId: f.user.id,
+    operation: 'watch',
+    note: 'Synthetic search note',
+    idempotencyKey: randomUUID(),
+  });
+  await ledger.db.strike.create({
+    data: {
+      userId: f.user.id,
+      reference: 'test:' + randomUUID(),
+      reason: encryptPii('Synthetic', 'audit').toString('base64'),
+    },
+  });
+  const byName = await risk.flags(admin.user.id, {
+    q: name.slice(0, 9).toLowerCase(),
+  });
+  expect(byName.items.map((i) => i.buyer.id)).toEqual([f.user.id]);
+  const email = decryptPii(Buffer.from(f.user.emailCiphertext ?? []), 'email');
+  const byEmail = await risk.flags(admin.user.id, { q: email.toUpperCase() });
+  expect(byEmail.items.map((i) => i.buyer.id)).toEqual([f.user.id]);
+  const partialEmail = await risk.flags(admin.user.id, {
+    q: email.slice(0, 6),
+  });
+  expect(partialEmail.items.some((i) => i.buyer.id === f.user.id)).toBe(false);
+  const watched = await risk.accounts(admin.user.id, {
+    view: 'watched',
+    q: name,
+  });
+  expect(watched.items.map((i) => i.buyer.id)).toEqual([f.user.id]);
+  const strikes = await risk.strikes(admin.user.id, { q: name });
+  expect(strikes.items.map((i) => i.buyer.id)).toEqual([f.user.id]);
+  const none = await risk.flags(admin.user.id, { q: 'zz-no-such-buyer' });
+  expect(none.items).toEqual([]);
+});
