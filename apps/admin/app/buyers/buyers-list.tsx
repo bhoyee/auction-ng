@@ -104,7 +104,7 @@ export function BuyersList({
   canExport,
   initialSearch,
   refresh = 0,
-  onOpenRisk,
+  onOpen,
 }: {
   /** Changes when something on another sheet changed a buyer. */
   refresh?: number;
@@ -113,8 +113,8 @@ export function BuyersList({
   online: boolean;
   canExport: boolean;
   initialSearch: string;
-  /** Opens the buyer's risk sheet, when the viewer may see it. */
-  onOpenRisk?: (id: string) => void;
+  /** Opens the buyer's page. */
+  onOpen: (id: string) => void;
 }) {
   const [tab, setTab] = useState<BuyerTab>('all');
   const [text, setText] = useState(initialSearch);
@@ -456,17 +456,17 @@ export function BuyersList({
                           {r.initials}
                         </span>
                         <div>
-                          {onOpenRisk ? (
-                            <button
-                              type="button"
-                              className="lv-buyer-name"
-                              onClick={() => onOpenRisk(r.id)}
-                            >
-                              {r.name}
-                            </button>
-                          ) : (
-                            <span className="lv-buyer-name">{r.name}</span>
-                          )}
+                          <a
+                            className="lv-buyer-name"
+                            href={'/buyers/' + r.id}
+                            onClick={(e) => {
+                              if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+                              e.preventDefault();
+                              onOpen(r.id);
+                            }}
+                          >
+                            {r.name}
+                          </a>
                           <small>
                             {[r.buyerNumber, r.phone, r.hub]
                               .filter(Boolean)

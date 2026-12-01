@@ -1,4 +1,5 @@
 import { holdQueuedWithdrawals } from '../risk/risk-engine';
+import { queueSuspensionEmail } from '../buyers/buyer-account-email';
 import type { CatalogueService } from '../catalogue/catalogue-service';
 import { buildOverviewDemo, overviewDemoAllowed } from './overview-demo';
 import { readAggregateOverview } from './overview-aggregates';
@@ -26,6 +27,7 @@ import {
   staffReinviteSchema,
   staffArchiveSchema,
   staffBuyerActionSchema,
+  MAX_SUSPENSION_DAYS,
   staffRecordQuerySchema,
   staffRecordPageSchema,
   staffDashboardSchema,
@@ -838,6 +840,21 @@ export class StaffAdminService {
         }
         if (user.updatedAt.toISOString() !== v.expectedUpdatedAt)
           throw new ConflictException('Reload the buyer before saving.');
+        let until: Date | null = null;
+        if (v.operation === 'suspend' && v.until) {
+          until = new Date(v.until);
+          const now = Date.now();
+          if (
+            user.role !== 'buyer' ||
+            until.getTime() <= now + 3_600_000 ||
+            until.getTime() > now + MAX_SUSPENSION_DAYS * 86_400_000
+          )
+            throw new BadRequestException({
+              code: 'FIELD_ERROR',
+              field: 'until',
+              message: `Choose an end date at least an hour from now and within ${MAX_SUSPENSION_DAYS} days, or leave it empty.`,
+            });
+        }
         await this.bids.fenceEligibility(tx, user.id);
         if (v.operation === 'strike') {
           await tx.strike.create({
@@ -846,6 +863,7 @@ export class StaffAdminService {
               issuedById: who.user.id,
               reference: 'staff:' + v.idempotencyKey,
               reason: encryptPii(v.reason, 'audit').toString('base64'),
+              reasonCode: v.reasonCode ?? null,
             },
           });
           if (
@@ -853,9 +871,10 @@ export class StaffAdminService {
               where: { userId: user.id, revokedAt: null },
             })) >= 3
           )
+            // Three strikes suspend with no end date (existing rule).
             await tx.user.update({
               where: { id: user.id },
-              data: { status: 'suspended' },
+              data: { status: 'suspended', suspendedUntil: null },
             });
         } else {
           if (
@@ -871,13 +890,26 @@ export class StaffAdminService {
             where: { id: user.id },
             data: {
               status: v.operation === 'activate' ? 'active' : 'suspended',
+              suspendedUntil: v.operation === 'activate' ? null : until,
             },
           });
         }
         const now = await tx.user.findUniqueOrThrow({
           where: { id: user.id },
-          select: { status: true },
+          select: { status: true, suspendedUntil: true },
         });
+        // The buyer is told by email when their account becomes suspended
+        // (owner brief, 2026-12-01); the staff reason stays internal.
+        if (
+          user.role === 'buyer' &&
+          user.status !== 'suspended' &&
+          now.status === 'suspended'
+        )
+          await queueSuspensionEmail(tx, {
+            userId: user.id,
+            until: now.suspendedUntil,
+            key: v.idempotencyKey,
+          });
         // A suspended buyer's unsent withdrawals wait for finance review
         // instead of sitting stuck in the transfer queue (2026-11-30).
         if (now.status === 'suspended')
@@ -894,6 +926,100 @@ export class StaffAdminService {
         return { id: user.id, message: 'Buyer account updated.' };
       },
     );
+  }
+  /**
+   * Ends suspensions whose chosen end date has passed (owner brief,
+   * 2026-12-01). A buyer with three active strikes, or suspended by a Fraud
+   * and risk rule, stays suspended: only the date is cleared and staff
+   * reactivate them by hand.
+   */
+  async reactivateDue(limit = 50) {
+    const due = await this.ledger.db.user.findMany({
+      where: {
+        role: 'buyer',
+        status: 'suspended',
+        archivedAt: null,
+        suspendedUntil: { lte: new Date() },
+      },
+      select: { id: true },
+      orderBy: { suspendedUntil: 'asc' },
+      take: limit,
+    });
+    let reactivated = 0;
+    let failed = 0;
+    for (const { id } of due) {
+      // One buyer's failure (e.g. Redis briefly down) never blocks the rest;
+      // they are picked up again on the next run.
+      const done = await this.ledger.db
+        .$transaction(
+          async (tx) => {
+            // Same order as staff actions: admin lock, then the bid fence.
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(715,1)`;
+            const user = await tx.user.findUnique({
+              where: { id },
+              select: { status: true, suspendedUntil: true, archivedAt: true },
+            });
+            if (
+              !user ||
+              user.status !== 'suspended' ||
+              user.archivedAt ||
+              !user.suspendedUntil ||
+              user.suspendedUntil.getTime() > Date.now()
+            )
+              return false;
+            const strikes = await tx.strike.count({
+              where: { userId: id, revokedAt: null },
+            });
+            const risk = await tx.riskAccountState.findUnique({
+              where: { userId: id },
+              select: { suspendedByRule: true },
+            });
+            const keep = strikes >= 3 || !!risk?.suspendedByRule;
+            if (!keep) await this.bids.fenceEligibility(tx, id);
+            await tx.user.update({
+              where: { id },
+              data: keep
+                ? { suspendedUntil: null }
+                : { status: 'active', suspendedUntil: null },
+            });
+            if (!keep)
+              await tx.authSession.updateMany({
+                where: { userId: id, revokedAt: null },
+                data: { revokedAt: new Date() },
+              });
+            await tx.auditLog.create({
+              data: {
+                actorId: null,
+                action: keep
+                  ? 'buyer.suspension_date_cleared'
+                  : 'buyer.reactivated_on_date',
+                entityType: 'user',
+                entityId: id,
+                afterCiphertext: encryptPii(
+                  JSON.stringify(
+                    keep
+                      ? {
+                          status: 'suspended',
+                          activeStrikes: strikes,
+                          rule: risk?.suspendedByRule ?? null,
+                        }
+                      : { status: 'active' },
+                  ),
+                  'audit',
+                ),
+              },
+            });
+            return !keep;
+          },
+          { timeout: 30000 },
+        )
+        .catch(() => {
+          failed++;
+          return false;
+        });
+      if (done) reactivated++;
+    }
+    return { reactivated, reactivationFailed: failed };
   }
   async archive(who: AuthIdentity, input: unknown) {
     const v = staffArchiveSchema.parse(input);
@@ -1016,7 +1142,8 @@ export class StaffAdminService {
           await this.bids.fenceEligibility(tx, r.id);
           await tx.user.update({
             where: { id: r.id },
-            data: { archivedAt, status: 'suspended' },
+            // Archiving or restoring never leaves a timed suspension behind.
+            data: { archivedAt, status: 'suspended', suspendedUntil: null },
           });
           await tx.authSession.updateMany({
             where: { userId: r.id, revokedAt: null },

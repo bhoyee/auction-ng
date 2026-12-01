@@ -64,7 +64,8 @@
     "./contact-schemas": "./src/contact-schemas.ts",
     "./email-layout": "./src/email-layout.ts",
     "./email-schemas": "./src/email-schemas.ts",
-    "./buyers-admin": "./src/buyers-admin.ts"
+    "./buyers-admin": "./src/buyers-admin.ts",
+    "./buyer-detail": "./src/buyer-detail.ts"
   },
   "scripts": {
     "build": "tsc --outDir dist",

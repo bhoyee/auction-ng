@@ -842,6 +842,33 @@ Indexes (including those backing primary/unique keys):
 
 - `buyer_authenticators_pkey`: `CREATE UNIQUE INDEX buyer_authenticators_pkey ON public.buyer_authenticators USING btree (user_id)`
 
+## buyer_notes
+
+| Column          | PostgreSQL type             | Nullable | Default           |
+| --------------- | --------------------------- | -------- | ----------------- |
+| id              | uuid                        | No       | gen_random_uuid() |
+| user_id         | uuid                        | No       | —                 |
+| author_id       | uuid                        | No       | —                 |
+| body_ciphertext | bytea                       | No       | —                 |
+| mentions        | uuid[]                      | No       | '{}'::uuid[]      |
+| idempotency_key | uuid                        | No       | —                 |
+| created_at      | timestamp(3) with time zone | No       | now()             |
+
+Relations and constraints:
+
+- `buyer_notes_author_id_fkey`: `FOREIGN KEY (author_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `buyer_notes_idempotency_key_key`: `UNIQUE (idempotency_key)`
+- `buyer_notes_mentions_check`: `CHECK (cardinality(mentions) <= 10)`
+- `buyer_notes_pkey`: `PRIMARY KEY (id)`
+- `buyer_notes_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `buyer_notes_author_idx`: `CREATE INDEX buyer_notes_author_idx ON public.buyer_notes USING btree (author_id)`
+- `buyer_notes_idempotency_key_key`: `CREATE UNIQUE INDEX buyer_notes_idempotency_key_key ON public.buyer_notes USING btree (idempotency_key)`
+- `buyer_notes_pkey`: `CREATE UNIQUE INDEX buyer_notes_pkey ON public.buyer_notes USING btree (id)`
+- `buyer_notes_user_idx`: `CREATE INDEX buyer_notes_user_idx ON public.buyer_notes USING btree (user_id, created_at DESC, id DESC)`
+
 ## buyer_saved_searches
 
 | Column         | PostgreSQL type             | Nullable | Default           |
@@ -2058,6 +2085,27 @@ Indexes (including those backing primary/unique keys):
 - `payments_user_id_created_at_id_idx`: `CREATE INDEX payments_user_id_created_at_id_idx ON public.payments USING btree (user_id, created_at, id)`
 - `payments_wallet_id_created_at_id_idx`: `CREATE INDEX payments_wallet_id_created_at_id_idx ON public.payments USING btree (wallet_id, created_at, id)`
 
+## phone_reveals
+
+| Column     | PostgreSQL type             | Nullable | Default           |
+| ---------- | --------------------------- | -------- | ----------------- |
+| id         | uuid                        | No       | gen_random_uuid() |
+| user_id    | uuid                        | No       | —                 |
+| staff_id   | uuid                        | No       | —                 |
+| created_at | timestamp(3) with time zone | No       | now()             |
+
+Relations and constraints:
+
+- `phone_reveals_pkey`: `PRIMARY KEY (id)`
+- `phone_reveals_staff_id_fkey`: `FOREIGN KEY (staff_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `phone_reveals_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `phone_reveals_pkey`: `CREATE UNIQUE INDEX phone_reveals_pkey ON public.phone_reveals USING btree (id)`
+- `phone_reveals_staff_idx`: `CREATE INDEX phone_reveals_staff_idx ON public.phone_reveals USING btree (staff_id, created_at)`
+- `phone_reveals_user_idx`: `CREATE INDEX phone_reveals_user_idx ON public.phone_reveals USING btree (user_id, created_at DESC, id DESC)`
+
 ## pickup_arrivals
 
 | Column        | PostgreSQL type             | Nullable | Default                      |
@@ -2962,11 +3010,13 @@ Indexes (including those backing primary/unique keys):
 | reason       | text                        | No       | —                 |
 | created_at   | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
 | revoked_at   | timestamp(3) with time zone | Yes      | —                 |
+| reason_code  | character varying(24)       | Yes      | —                 |
 
 Relations and constraints:
 
 - `strikes_issued_by_id_fkey`: `FOREIGN KEY (issued_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `strikes_pkey`: `PRIMARY KEY (id)`
+- `strikes_reason_code_check`: `CHECK (reason_code IS NULL OR (reason_code::text = ANY (ARRAY['abusive_staff'::character varying, 'fraud'::character varying, 'other'::character varying]::text[])))`
 - `strikes_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 
 Indexes (including those backing primary/unique keys):
@@ -3214,6 +3264,7 @@ Indexes (including those backing primary/unique keys):
 | marketing_opt_in            | boolean                     | No       | false                           |
 | marketing_opt_in_at         | timestamp(3) with time zone | Yes      | —                               |
 | buyer_number                | bigint                      | Yes      | —                               |
+| suspended_until             | timestamp(3) with time zone | Yes      | —                               |
 
 Relations and constraints:
 
@@ -3246,6 +3297,7 @@ Indexes (including those backing primary/unique keys):
 - `users_pkey`: `CREATE UNIQUE INDEX users_pkey ON public.users USING btree (id)`
 - `users_role_id_idx`: `CREATE INDEX users_role_id_idx ON public.users USING btree (role, id)`
 - `users_staff_directory_idx`: `CREATE INDEX users_staff_directory_idx ON public.users USING btree (hidden_from_staff_directory, role, id)`
+- `users_suspended_until_idx`: `CREATE INDEX users_suspended_until_idx ON public.users USING btree (suspended_until) WHERE (suspended_until IS NOT NULL)`
 
 ## virtual_accounts
 

@@ -6,6 +6,7 @@ import {
   HttpCode,
   Inject,
   Post,
+  Param,
   Put,
   Query,
   Req,
@@ -25,16 +26,24 @@ import type { ServerResponse } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import {
+  buyerDetailSchema,
   buyerExportSchema,
   buyerListPageSchema,
+  buyerMentionStaffSchema,
+  buyerNoteInputSchema,
   buyerOverviewSchema,
+  buyerPhoneRevealSchema,
   buyerPreferencesSchema,
+  buyerSpendSchema,
+  staffMutationResultSchema,
 } from '@auction-ng/shared';
 import { Capabilities, Public, type AuthRequest } from '../auth/auth-guard';
 import { AuthService } from '../auth/auth-service';
 import { clientIp } from '../security/client-ip';
 import { BuyersAdminService } from './buyers-admin-service';
 import { BuyerStatsService } from './buyer-stats';
+import { BuyerDetailService } from './buyer-detail-service';
+import { StaffAdminService } from '../staff-admin/staff-admin-service';
 
 const schema = (value: z.ZodType) =>
   z.toJSONSchema(value, { target: 'openapi-3.0', io: 'input' }) as SchemaObject;
@@ -47,6 +56,7 @@ const schema = (value: z.ZodType) =>
 export class BuyersAdminController {
   constructor(
     @Inject(BuyersAdminService) private readonly buyers: BuyersAdminService,
+    @Inject(BuyerDetailService) private readonly detail: BuyerDetailService,
     @Inject(AuthService) private readonly auth: AuthService,
   ) {}
   private async identity(request: AuthRequest, response: ServerResponse) {
@@ -129,6 +139,113 @@ export class BuyersAdminController {
       body,
     );
   }
+
+  // Buyer page (2026-12-01). Fixed paths stay above ':id'.
+  @Get('mention-staff')
+  @Capabilities('buyers.read')
+  @ApiOperation({
+    summary:
+      'Staff who can be @mentioned in a buyer note (they can see buyers).',
+  })
+  @ApiOkResponse({ schema: schema(buyerMentionStaffSchema) })
+  async mentionStaff(
+    @Query() query: unknown,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    return this.detail.mentionStaff(
+      await this.identity(request, response),
+      query,
+    );
+  }
+
+  @Get(':id')
+  @Capabilities('buyers.read')
+  @ApiOperation({
+    summary:
+      'One buyer: header, cards (wallet, lots won, total spent, average win, collected within 5 days), profile and tab counts. Phone is masked; email is masked without buyers.contact.',
+  })
+  @ApiOkResponse({ schema: schema(buyerDetailSchema) })
+  async one(
+    @Param('id') id: string,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    return this.detail.detail(await this.identity(request, response), id);
+  }
+
+  @Get(':id/spend')
+  @Capabilities('buyers.read')
+  @ApiOperation({
+    summary: 'Paid invoice totals per month (Lagos time), last six months.',
+  })
+  @ApiOkResponse({ schema: schema(buyerSpendSchema) })
+  async spend(
+    @Param('id') id: string,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    return this.detail.spend(await this.identity(request, response), id);
+  }
+
+  @Get(':id/records/:tab')
+  @Capabilities('buyers.read')
+  @ApiOperation({
+    summary:
+      'One tab of the buyer page (bids, invoices, wallet, pickups, tickets, strikes, emails, notes, activity), newest first, cursor paged (up to 50).',
+  })
+  async records(
+    @Param('id') id: string,
+    @Param('tab') tab: string,
+    @Query() query: unknown,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    return this.detail.tab(
+      await this.identity(request, response),
+      id,
+      tab,
+      query,
+    );
+  }
+
+  @Post(':id/reveal-phone')
+  @HttpCode(200)
+  @Capabilities('buyers.contact')
+  @ApiOperation({
+    summary:
+      "Show the buyer's full phone number. Every reveal is logged with who and when.",
+  })
+  @ApiOkResponse({ schema: schema(buyerPhoneRevealSchema) })
+  async revealPhone(
+    @Param('id') id: string,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    return this.detail.revealPhone(await this.identity(request, response), id);
+  }
+
+  @Post(':id/notes')
+  @HttpCode(200)
+  @Capabilities('buyers.read')
+  @ApiOperation({
+    summary:
+      'Add a staff note about the buyer; @mentioned staff are told in their bell.',
+  })
+  @ApiBody({ schema: schema(buyerNoteInputSchema) })
+  @ApiOkResponse({ schema: schema(staffMutationResultSchema) })
+  async addNote(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    return this.detail.addNote(
+      await this.identity(request, response),
+      id,
+      body,
+    );
+  }
 }
 
 // The worker refreshes buyer figures every minute.
@@ -137,13 +254,14 @@ export class BuyersAdminController {
 export class BuyerStatsController {
   constructor(
     @Inject(BuyerStatsService) private readonly stats: BuyerStatsService,
+    @Inject(StaffAdminService) private readonly staff: StaffAdminService,
   ) {}
   @Post('stats')
   @Public()
   @HttpCode(200)
   @ApiOperation({
     summary:
-      'Private worker run: recompute buyer figures that changed; requires the maintenance bearer token.',
+      'Private worker run: end suspensions whose date has passed, then recompute buyer figures that changed; requires the maintenance bearer token.',
   })
   async run(@Headers('authorization') authorization: unknown) {
     const secret = process.env.BID_MAINTENANCE_TOKEN;
@@ -153,6 +271,11 @@ export class BuyerStatsController {
       actual = Buffer.from(authorization);
     if (expected.length !== actual.length || !timingSafeEqual(expected, actual))
       throw new UnauthorizedException();
-    return this.stats.run();
+    // Suspensions with an end date end on time (owner brief, 2026-12-01).
+    // Figures still refresh if ending suspensions fails.
+    const ended = await this.staff
+      .reactivateDue()
+      .catch(() => ({ reactivated: 0, reactivationFailed: -1 }));
+    return { ...(await this.stats.run()), ...ended };
   }
 }

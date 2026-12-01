@@ -253,14 +253,20 @@ test('lists buyers with cards, tabs, masked phones, strikes and status, with scr
   await expect.poll(() => state.exported()).toBe(1);
 });
 
-test('hides Export without the export permission and opens the risk sheet from a name', async ({
+test('hides Export without the export permission and opens the buyer page from a name', async ({
   page,
 }) => {
   await open(page, ['dashboard.view', 'buyers.read', 'risk.read']);
   await expect(page.getByRole('button', { name: /^Export$/ })).toHaveCount(0);
+  const kelechi = rows[0];
   await page
     .getByRole('table')
-    .getByRole('button', { name: 'Kelechi Uba' })
+    .getByRole('link', { name: 'Kelechi Uba' })
     .click();
-  await expect(page.getByRole('dialog', { name: 'Buyer risk' })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/buyers/${kelechi?.id ?? 'x'}$`));
+  await expect(
+    page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', {
+      name: 'Buyers',
+    }),
+  ).toBeVisible();
 });

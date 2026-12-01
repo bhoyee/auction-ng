@@ -154,6 +154,11 @@ model User {
   marketingOptIn    Boolean          @default(false) @map("marketing_opt_in")
   marketingOptInAt  DateTime?        @map("marketing_opt_in_at") @db.Timestamptz(3)
   buyerNumber       BigInt?          @unique @map("buyer_number")
+  suspendedUntil    DateTime?        @map("suspended_until") @db.Timestamptz(3)
+  buyerNotes        BuyerNote[]      @relation("BuyerNoteSubject")
+  buyerNotesWritten BuyerNote[]      @relation("BuyerNoteAuthor")
+  phoneReveals      PhoneReveal[]    @relation("PhoneRevealSubject")
+  phoneRevealsMade  PhoneReveal[]    @relation("PhoneRevealStaff")
   emails            Email[]          @relation("EmailRecipient")
   emailsSent        Email[]          @relation("EmailSender")
   createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -1218,6 +1223,7 @@ model Strike {
   issuedById String?   @map("issued_by_id") @db.Uuid
   reference  String    @unique @db.VarChar(160)
   reason     String    @db.Text
+  reasonCode String?   @map("reason_code") @db.VarChar(24)
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
   user       User      @relation("StrikeSubject", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -2191,4 +2197,33 @@ model BuyerSettings {
   updatedById       String?   @map("updated_by_id") @db.Uuid
 
   @@map("buyer_settings")
+}
+
+model BuyerNote {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  authorId       String   @map("author_id") @db.Uuid
+  bodyCiphertext Bytes    @map("body_ciphertext")
+  mentions       String[] @default([]) @db.Uuid
+  idempotencyKey String   @unique @map("idempotency_key") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  user           User     @relation("BuyerNoteSubject", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  author         User     @relation("BuyerNoteAuthor", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([userId, createdAt(sort: Desc), id(sort: Desc)], map: "buyer_notes_user_idx")
+  @@index([authorId], map: "buyer_notes_author_idx")
+  @@map("buyer_notes")
+}
+
+model PhoneReveal {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  staffId   String   @map("staff_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  user      User     @relation("PhoneRevealSubject", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  staff     User     @relation("PhoneRevealStaff", fields: [staffId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([userId, createdAt(sort: Desc), id(sort: Desc)], map: "phone_reveals_user_idx")
+  @@index([staffId, createdAt], map: "phone_reveals_staff_idx")
+  @@map("phone_reveals")
 }

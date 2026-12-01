@@ -7,6 +7,7 @@ import {
 } from './catalogue-schemas';
 import { koboSchema } from './kobo-schema';
 import { staffPasswordSchema } from './staff-auth-schemas';
+import { strikeReasons } from './buyer-detail';
 export const staffPermissionSchema = z.enum(STAFF_PERMISSIONS);
 export const staffAccessSchema = z
   .object({
@@ -76,8 +77,20 @@ export const staffBuyerActionSchema = z
     id: z.uuid(),
     operation: z.enum(['suspend', 'activate', 'strike']),
     expectedUpdatedAt: z.iso.datetime(),
+    // Buyer page (2026-12-01): why a strike was given, and an optional date
+    // a suspension ends by itself.
+    reasonCode: z.enum(strikeReasons).optional(),
+    until: z.iso.datetime().optional(),
   })
-  .strict();
+  .strict()
+  .refine((v) => v.operation === 'strike' || v.reasonCode === undefined, {
+    message: 'Only strikes take a strike reason.',
+    path: ['reasonCode'],
+  })
+  .refine((v) => v.operation === 'suspend' || v.until === undefined, {
+    message: 'Only a suspension takes an end date.',
+    path: ['until'],
+  });
 export const staffCsvSchema = z
   .object({ ...command, rows: z.array(createLotInputSchema).min(1).max(50) })
   .strict();
