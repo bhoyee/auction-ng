@@ -1,4 +1,6 @@
 import * as s from '@auction-ng/shared/buyers-admin';
+import * as d from '@auction-ng/shared/buyer-detail';
+import { staffMutationResultSchema } from '@auction-ng/shared';
 import { apiErrorFromResponse } from './auth';
 
 type Query = Record<string, string | number | undefined>;
@@ -11,7 +13,7 @@ export function createBuyersAdminClient(
   async function json(
     path: string,
     query: Query = {},
-    method: 'GET' | 'PUT' = 'GET',
+    method: 'GET' | 'PUT' | 'POST' = 'GET',
     body?: unknown,
   ): Promise<unknown> {
     const url = new URL('/admin/buyers' + path, baseUrl);
@@ -42,6 +44,44 @@ export function createBuyersAdminClient(
     savePreferences: async (value: s.BuyerPreferences) =>
       s.buyerPreferencesSchema.parse(
         await json('/preferences', {}, 'PUT', value),
+      ),
+    // Buyer page (2026-12-01).
+    detail: async (id: string) =>
+      d.buyerDetailSchema.parse(await json('/' + encodeURIComponent(id))),
+    spend: async (id: string) =>
+      d.buyerSpendSchema.parse(
+        await json('/' + encodeURIComponent(id) + '/spend'),
+      ),
+    records: async <T extends d.BuyerRecordTab>(
+      id: string,
+      tab: T,
+      query: { cursor?: string; limit?: number } = {},
+    ): Promise<d.BuyerTabPage<T>> =>
+      d.buyerTabPageSchemas[tab].parse(
+        await json(
+          '/' + encodeURIComponent(id) + '/records/' + tab,
+          query as Query,
+        ),
+      ) as d.BuyerTabPage<T>,
+    revealPhone: async (id: string) =>
+      d.buyerPhoneRevealSchema.parse(
+        await json(
+          '/' + encodeURIComponent(id) + '/reveal-phone',
+          {},
+          'POST',
+          {},
+        ),
+      ),
+    mentionStaff: async (q?: string) =>
+      d.buyerMentionStaffSchema.parse(await json('/mention-staff', { q })),
+    addNote: async (id: string, input: d.BuyerNoteInput) =>
+      staffMutationResultSchema.parse(
+        await json(
+          '/' + encodeURIComponent(id) + '/notes',
+          {},
+          'POST',
+          d.buyerNoteInputSchema.parse(input),
+        ),
       ),
   };
 }

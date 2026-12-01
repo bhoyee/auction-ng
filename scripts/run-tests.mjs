@@ -33,6 +33,7 @@ const withdrawalsDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex'
 const riskDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 // Buyers list counts every buyer, so it has a database of its own.
 const buyersAdminDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
+const buyerDetailDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const staffAdminDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const staffIdleDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const buyerIdleDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
@@ -74,6 +75,7 @@ try {
   await pool.query(`CREATE DATABASE "${withdrawalsDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${riskDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${buyersAdminDatabaseName}"`);
+  await pool.query(`CREATE DATABASE "${buyerDetailDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${staffAdminDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${staffIdleDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${buyerIdleDatabaseName}"`);
@@ -120,6 +122,7 @@ controlsUrl.pathname = `/${controlsDatabaseName}`;
 const withdrawalsUrl = new URL(adminUrl);
 const riskUrl = new URL(adminUrl);
 const buyersAdminUrl = new URL(adminUrl);
+const buyerDetailUrl = new URL(adminUrl);
 const staffAdminUrl = new URL(adminUrl);
 const staffIdleUrl = new URL(adminUrl);
 const buyerIdleUrl = new URL(adminUrl);
@@ -164,6 +167,7 @@ buyerIdleUrl.pathname = `/${buyerIdleDatabaseName}`;
 withdrawalsUrl.pathname = `/${withdrawalsDatabaseName}`;
 riskUrl.pathname = `/${riskDatabaseName}`;
 buyersAdminUrl.pathname = `/${buyersAdminDatabaseName}`;
+buyerDetailUrl.pathname = `/${buyerDetailDatabaseName}`;
 purchaseUrl.pathname = `/${purchaseDatabaseName}`;
 topDealsUrl.pathname = `/${topDealsDatabaseName}`;
 const env = {
@@ -184,6 +188,7 @@ const env = {
   WITHDRAWALS_TEST_DATABASE_URL: withdrawalsUrl.href,
   RISK_TEST_DATABASE_URL: riskUrl.href,
   BUYERS_ADMIN_TEST_DATABASE_URL: buyersAdminUrl.href,
+  BUYER_DETAIL_TEST_DATABASE_URL: buyerDetailUrl.href,
   STAFF_ADMIN_TEST_DATABASE_URL: staffAdminUrl.href,
   STAFF_IDLE_TEST_DATABASE_URL: staffIdleUrl.href,
   BUYER_IDLE_TEST_DATABASE_URL: buyerIdleUrl.href,
@@ -299,6 +304,7 @@ for (const url of [
   withdrawalsUrl,
   riskUrl,
   buyersAdminUrl,
+  buyerDetailUrl,
   feesUrl,
   prebidUrl,
   cancellationUrl,
