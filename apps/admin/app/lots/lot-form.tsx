@@ -35,6 +35,16 @@ import { ConditionBadge, DiscountBadge } from '@auction-ng/ui/web/auction';
 import type { BatchesClient } from '@auction-ng/api-client/batches';
 import { BatchSelect } from '../batches/batch-select';
 import { PublishDialog, type PublishRequest } from './publish-dialog';
+import { Dialog } from '@auction-ng/ui/web/dialog';
+import type { LotStage, SupplierLabelConflict } from '@auction-ng/shared';
+const stageLabel: Record<LotStage, string> = {
+  draft: 'Draft',
+  scheduled: 'Scheduled',
+  live: 'Live',
+  sold: 'Sold',
+  unsold: 'Unsold',
+  cancelled: 'Cancelled',
+};
 import { WhereItShows } from './where-it-shows';
 import { conditionLabel, hoursLabel, wat } from './lots-ui';
 
@@ -179,6 +189,33 @@ export function LotFormPage({
   const [dragIndex, setDragIndex] = useState<number>();
   const [dropOver, setDropOver] = useState(false);
   const [customRun, setCustomRun] = useState(false);
+  // Duplicate supplier labels (owner decision 2026-12-01): checked as staff
+  // leave the field; a code already on another item blocks saving.
+  const [labelConflicts, setLabelConflicts] = useState<SupplierLabelConflict[]>(
+    [],
+  );
+  const [labelPreview, setLabelPreview] = useState<SupplierLabelConflict>();
+  const labelAsked = useRef('');
+  async function checkLabel() {
+    const label = (stateRef.current.supplierLabel ?? '')
+      .trim()
+      .replace(/\s+/g, ' ');
+    labelAsked.current = label;
+    if (!label || !/^[A-Za-z0-9 ./_-]+$/.test(label)) {
+      setLabelConflicts([]);
+      return;
+    }
+    try {
+      const result = await client.supplierLabelCheck(
+        label,
+        editorRef.current?.id,
+      );
+      if (labelAsked.current === label) setLabelConflicts(result.conflicts);
+    } catch {
+      // The save itself still refuses a duplicate; a missed check is harmless.
+    }
+  }
+  const labelTaken = labelConflicts.length > 0;
   const [now, setNow] = useState(() => Date.now());
   const queue = useRef(Promise.resolve());
   const stateRef = useRef(state);
@@ -377,11 +414,13 @@ export function LotFormPage({
     [client, enqueue],
   );
 
+  const labelTakenRef = useRef(false);
+  labelTakenRef.current = labelConflicts.length > 0;
   // Autosave as a draft every 30 seconds once the minimum fields are valid.
   useEffect(() => {
     if (!editable) return;
     const t = setInterval(() => {
-      if (dirty && toForm(stateRef.current).success)
+      if (dirty && !labelTakenRef.current && toForm(stateRef.current).success)
         void save('auto').catch(() => undefined);
     }, AUTOSAVE_MS);
     return () => clearInterval(t);
@@ -752,6 +791,50 @@ export function LotFormPage({
   return (
     <div className="lv-lots">
       {dialog}
+      <Dialog
+        open={!!labelPreview}
+        title={labelPreview ? labelPreview.lotNumber : 'Item'}
+        presentation="drawer"
+        onClose={() => setLabelPreview(undefined)}
+      >
+        {labelPreview && (
+          <div className="lv-label-preview">
+            <img
+              src={productImageSource(labelPreview.thumbnailUrl ?? '')}
+              alt=""
+              loading="lazy"
+            />
+            <h3>{labelPreview.title}</h3>
+            <dl>
+              <div>
+                <dt>Supplier label</dt>
+                <dd>{labelAsked.current}</dd>
+              </div>
+              <div>
+                <dt>Stage</dt>
+                <dd>{stageLabel[labelPreview.stage]}</dd>
+              </div>
+              <div>
+                <dt>Supplier</dt>
+                <dd>{labelPreview.supplierName ?? 'Not set'}</dd>
+              </div>
+            </dl>
+            <div className="lv-label-preview-actions">
+              <a
+                className="agn-button agn-button--secondary agn-button--medium"
+                href={`/lots/${labelPreview.id}`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Open in new tab
+              </a>
+              <Button onClick={() => setLabelPreview(undefined)}>
+                Back to my form
+              </Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
       {publishing && publish && editor && (
         <PublishDialog
           lotNumber={editor.lotNumber}
@@ -973,8 +1056,45 @@ export function LotFormPage({
               disabled={!editable}
               hint="The code on the sticker the item arrived with, so the warehouse can find it. Staff only; buyers never see it."
               error={errors.supplierLabel}
-              onChange={(e) => set('supplierLabel', e.target.value || null)}
+              onChange={(e) => {
+                set('supplierLabel', e.target.value || null);
+                setLabelConflicts([]);
+              }}
+              onBlur={() => void checkLabel()}
             />
+            {labelTaken && (
+              <div className="lv-label-taken" role="alert">
+                <p>
+                  <TriangleAlert size={18} aria-hidden="true" />
+                  <span>
+                    <strong>
+                      {labelAsked.current} is already used on{' '}
+                      {labelConflicts.length === 1
+                        ? 'another item'
+                        : `${labelConflicts.length} items`}
+                      .
+                    </strong>{' '}
+                    Each supplier label can belong to one item only. Change the
+                    code, or check the item below.
+                  </span>
+                </p>
+                <ul>
+                  {labelConflicts.map((c) => (
+                    <li key={c.id}>
+                      <span>
+                        <b>{c.lotNumber}</b> · {c.title} · {stageLabel[c.stage]}
+                      </span>
+                      <Button
+                        variant="secondary"
+                        onClick={() => setLabelPreview(c)}
+                      >
+                        View item
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <div className="lv-lot-grid2">
               <Select
                 label="Category"
@@ -1337,25 +1457,39 @@ export function LotFormPage({
               <div className="lv-lot-publishbar">
                 <div className="lv-lot-publishbtns">
                   <Button
-                    disabled={!editable || saving || blocking > 0 || uploading}
+                    disabled={
+                      !editable ||
+                      saving ||
+                      blocking > 0 ||
+                      uploading ||
+                      labelTaken
+                    }
                     onClick={() => void openPublish('now')}
                   >
                     <Send size={16} aria-hidden="true" /> Publish
                   </Button>
                   <Button
                     variant="secondary"
-                    disabled={!editable || saving || blocking > 0 || uploading}
+                    disabled={
+                      !editable ||
+                      saving ||
+                      blocking > 0 ||
+                      uploading ||
+                      labelTaken
+                    }
                     onClick={() => void openPublish('later')}
                   >
                     <CalendarClock size={16} aria-hidden="true" /> Schedule
                   </Button>
                 </div>
                 <small>
-                  {blocking > 0
-                    ? `Finish the ${blocking} ${blocking === 1 ? 'item' : 'items'} in Ready to publish first.`
-                    : uploading
-                      ? 'Wait for the photos to finish uploading.'
-                      : 'Publish goes live in about a minute; Schedule picks a time. Both save your changes first.'}
+                  {labelTaken
+                    ? 'Change the supplier label to save or publish.'
+                    : blocking > 0
+                      ? `Finish the ${blocking} ${blocking === 1 ? 'item' : 'items'} in Ready to publish first.`
+                      : uploading
+                        ? 'Wait for the photos to finish uploading.'
+                        : 'Publish goes live in about a minute; Schedule picks a time. Both save your changes first.'}
                 </small>
               </div>
             )}
@@ -1363,7 +1497,7 @@ export function LotFormPage({
               <Button
                 variant={canOfferPublish ? 'secondary' : 'primary'}
                 busy={saving}
-                disabled={!editable}
+                disabled={!editable || labelTaken}
                 onClick={() =>
                   void save('button')
                     .then(() => {

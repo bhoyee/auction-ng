@@ -502,6 +502,24 @@ function fake() {
         preferences: { hiddenColumns: [], layout: 'table' },
       });
     if (rest === 'preferences') return json(body);
+    // One code, one item (2026-12-01): KONGA-A1-0042 is taken.
+    if (rest === 'supplier-label-check')
+      return json({
+        conflicts:
+          (url.searchParams.get('label') ?? '').toLowerCase() ===
+          'konga-a1-0042'
+            ? [
+                {
+                  id: '6f1f7c2e-1d3b-4c55-9a77-2f5b8c1d9e01',
+                  lotNumber: 'LOT-8J7H6G',
+                  title: 'Samsung Galaxy A15, 128GB',
+                  stage: 'live',
+                  supplierName: 'Konga returns',
+                  thumbnailUrl: null,
+                },
+              ]
+            : [],
+      });
     if (rest === 'lots' && method === 'GET') {
       const tab = url.searchParams.get('tab') ?? 'all';
       const search = (url.searchParams.get('search') ?? '').toLowerCase();
@@ -1413,6 +1431,48 @@ test('records a supplier label and shows it in red on the lot page and list', as
   await expect(
     page.locator('.lv-supplier-label', { hasText: 'JUMIA-2611-0042' }).first(),
   ).toBeVisible();
+});
+
+test('warns as soon as a supplier label is already used and blocks saving until it changes', async ({
+  page,
+}, testInfo) => {
+  const api = await open(page);
+  const draft = api.addDraft({ title: 'Binatone blender with grinder' });
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.goto(staffUrl + `/lots/${draft.id}/edit`);
+  const field = page.getByLabel('Supplier label (optional)');
+  await field.fill('konga-a1-0042');
+  // Leaving the field checks straight away, before the rest of the form.
+  await page.getByLabel('Title buyers will see').focus();
+  const notice = page.getByRole('alert').filter({ hasText: 'already used' });
+  await expect(notice).toContainText('LOT-8J7H6G');
+  await expect(notice).toContainText('Samsung Galaxy A15, 128GB');
+  await expect(
+    page.getByRole('button', { name: 'Save as draft' }),
+  ).toBeDisabled();
+  for (const width of [360, 768, 1280]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await notice.screenshot({
+      path: testInfo.outputPath(`label-taken-${width}.png`),
+    });
+  }
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  // View the item without losing the form, then come back.
+  await notice.getByRole('button', { name: 'View item' }).click();
+  const panel = page.getByRole('dialog', { name: 'LOT-8J7H6G' });
+  await expect(panel).toContainText('Konga returns');
+  await expect(
+    panel.getByRole('link', { name: 'Open in new tab' }),
+  ).toHaveAttribute('href', /\/lots\/6f1f7c2e/);
+  await panel.getByRole('button', { name: 'Back to my form' }).click();
+  await expect(panel).not.toBeVisible();
+  await expect(field).toHaveValue('konga-a1-0042');
+  // A different code clears the warning and saving works again.
+  await field.fill('KONGA-A1-0043');
+  await page.getByLabel('Title buyers will see').focus();
+  await expect(notice).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save as draft' }).click();
+  await expect.poll(() => draft.supplierLabel).toBe('KONGA-A1-0043');
 });
 
 test('moves a scheduled lot back to Coming soon, and offers a go-live time from Coming soon', async ({

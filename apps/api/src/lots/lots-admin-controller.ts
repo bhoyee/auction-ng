@@ -27,6 +27,7 @@ import type { ServerResponse } from 'node:http';
 import { z } from 'zod';
 import {
   lotActivityRowSchema,
+  supplierLabelCheckSchema,
   lotBidRowSchema,
   lotBulkResultSchema,
   lotBulkSchema,
@@ -98,6 +99,20 @@ export class LotsAdminController {
     @Res({ passthrough: true }) s: ServerResponse,
   ) {
     return this.lots.list(await this.actor(r, s), query);
+  }
+
+  @Get('supplier-label-check')
+  @ApiOperation({
+    summary:
+      'Items already using a supplier label (any supplier or stage; deleted lots and relists of the same item excluded).',
+  })
+  @ApiOkResponse({ schema: schema(supplierLabelCheckSchema) })
+  async supplierLabelCheck(
+    @Query() query: Record<string, string>,
+    @Req() r: AuthRequest,
+    @Res({ passthrough: true }) s: ServerResponse,
+  ) {
+    return this.lots.supplierLabelCheck(await this.actor(r, s), query);
   }
 
   @Get('setup')
