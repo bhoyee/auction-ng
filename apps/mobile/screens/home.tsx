@@ -49,7 +49,7 @@ import { mobileTheme } from '@auction-ng/ui';
 import {
   HOME_TWO_ROW_MAX,
   homeColumnWidth,
-  homeColumns,
+  homeRows,
 } from '../lib/home-columns';
 import { useBuyerActivity } from '../lib/buyer-activity';
 import { CountBadge } from '../components/ui/count-badge';
@@ -491,46 +491,46 @@ export default function HomeScreen() {
                   </View>
                 </View>
                 {section.twoRows && section.items.length > 2 ? (
-                  // Two rows that slide sideways, up to eight items
-                  // (2026-11-29): four cards show and the next column peeks.
-                  <FlashList
-                    key={`${section.title}-${Math.round(width)}-columns`}
-                    horizontal
-                    directionalLockEnabled
-                    nestedScrollEnabled
-                    data={homeColumns(section.items)}
-                    keyExtractor={(column) => column.map((l) => l.id).join()}
-                    contentContainerStyle={h.railContent}
-                    showsHorizontalScrollIndicator={false}
-                    renderItem={({ item: column }) => (
-                      <View
-                        style={[
-                          h.railItem,
-                          h.railColumn,
-                          {
-                            width: homeColumnWidth(
-                              width,
-                              mobileTheme.layout.content,
-                            ),
-                          },
-                        ]}
-                      >
-                        {column.map((lot) => (
-                          <HomeLot
-                            key={lot.id}
-                            lot={lot}
-                            upcoming={section.upcoming}
-                            bidState={bidStates.get(lot.id)}
-                            watching={watches.data?.lotIds.includes(lot.id)}
-                            watchDisabled={
-                              watchBusy || (!!session && !watches.data)
-                            }
-                            onWatch={toggleWatch}
-                          />
-                        ))}
-                      </View>
-                    )}
-                  />
+                  // Two rows of up to four that each slide on their own
+                  // (2026-12-01); the next card peeks in at the edge.
+                  <View style={h.railColumn}>
+                    {homeRows(section.items).map((row, index) => (
+                      <FlashList
+                        key={`${section.title}-${Math.round(width)}-row-${index}`}
+                        horizontal
+                        directionalLockEnabled
+                        nestedScrollEnabled
+                        data={row}
+                        keyExtractor={(lot) => lot.id}
+                        contentContainerStyle={h.railContent}
+                        showsHorizontalScrollIndicator={false}
+                        renderItem={({ item: lot }) => (
+                          <View
+                            style={[
+                              h.railItem,
+                              {
+                                width: homeColumnWidth(
+                                  width,
+                                  mobileTheme.layout.content,
+                                ),
+                              },
+                            ]}
+                          >
+                            <HomeLot
+                              lot={lot}
+                              upcoming={section.upcoming}
+                              bidState={bidStates.get(lot.id)}
+                              watching={watches.data?.lotIds.includes(lot.id)}
+                              watchDisabled={
+                                watchBusy || (!!session && !watches.data)
+                              }
+                              onWatch={toggleWatch}
+                            />
+                          </View>
+                        )}
+                      />
+                    ))}
+                  </View>
                 ) : section.urgent || section.upcoming ? (
                   <FlashList
                     key={`${section.title}-${Math.round(width)}-${section.items.length === 1 ? 'single' : 'multiple'}`}
