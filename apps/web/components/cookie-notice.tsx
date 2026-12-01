@@ -32,6 +32,30 @@ export function CookieNotice() {
       window.removeEventListener('storage', sync);
     };
   }, []);
+  // While the notice floats over the page, reserve room under the content so
+  // the last button on short pages (like Create account) can scroll above it.
+  useEffect(() => {
+    const root = document.documentElement;
+    const notice = visible
+      ? document.querySelector<HTMLElement>('.agn-cookie-notice')
+      : null;
+    if (!notice) {
+      root.style.removeProperty('--agn-cookie-space');
+      return;
+    }
+    const measure = () =>
+      root.style.setProperty(
+        '--agn-cookie-space',
+        `${Math.ceil(notice.getBoundingClientRect().height) + 32}px`,
+      );
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(notice);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--agn-cookie-space');
+    };
+  }, [visible]);
   const acknowledge = () => {
     try {
       localStorage.setItem(
