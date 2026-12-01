@@ -4,7 +4,7 @@ import { productInformationRows } from '../apps/mobile/lib/product-information';
 import {
   HOME_TWO_ROW_MAX,
   homeColumnWidth,
-  homeColumns,
+  homeRows,
 } from '../apps/mobile/lib/home-columns';
 import {
   searchFromParams,
@@ -100,8 +100,14 @@ describe('item page Product information', () => {
 
 describe('home sections in two sliding rows', () => {
   it('splits up to eight items into columns of two', () => {
-    expect(homeColumns([1, 2, 3, 4, 5])).toEqual([[1, 2], [3, 4], [5]]);
-    expect(homeColumns([])).toEqual([]);
+    // Top row 1-4, bottom row 5-8, each sliding on its own.
+    expect(homeRows([1, 2, 3, 4, 5, 6, 7, 8, 9])).toEqual([
+      [1, 2, 3, 4],
+      [5, 6, 7, 8],
+    ]);
+    expect(homeRows([1, 2, 3])).toEqual([[1, 2, 3]]);
+    expect(homeRows([1, 2, 3, 4, 5])).toEqual([[1, 2, 3, 4], [5]]);
+    expect(homeRows([])).toEqual([]);
     expect(HOME_TWO_ROW_MAX).toBe(8);
   });
   it('leaves room for the next column to peek in on phones', () => {
