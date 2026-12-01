@@ -7,6 +7,7 @@ import { NativePreferences } from '../components/ui/preferences';
 import { n } from '../components/ui/native-styles';
 import { usePreferences } from '../lib/preferences';
 import { useSession } from '../lib/session';
+import { NewsEmailSwitch } from '../screens/records';
 
 export default function AppSettings() {
   const { session } = useSession();
@@ -17,7 +18,10 @@ export default function AppSettings() {
     <Page title="App settings">
       <Notice message={error} onClose={() => setError('')} />
       {session ? (
-        <NativePreferences />
+        <>
+          <NativePreferences />
+          <NewsEmailSwitch />
+        </>
       ) : (
         <View style={n.surface}>
           <View style={n.between}>

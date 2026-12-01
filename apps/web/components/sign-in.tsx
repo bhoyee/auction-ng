@@ -32,6 +32,7 @@ export function SignIn({
     [error, setError] = useState(''),
     [done, setDone] = useState(false),
     [website, setWebsite] = useState(''),
+    [newsAndOffers, setNewsAndOffers] = useState(false),
     [errorVersion, setErrorVersion] = useState(0);
   const dismissError = useCallback(() => setError(''), []);
   useEffect(() => {
@@ -78,6 +79,7 @@ export function SignIn({
           forgot ? 'reset' : signup ? 'signup' : 'login',
           name,
           website,
+          signup && newsAndOffers,
         );
         setChallenge(result.challengeId);
         setPassword('');
@@ -280,6 +282,17 @@ export function SignIn({
                   required
                 />
               )}
+            {signup && !challenge && (
+              <label className="agn-saved-switch">
+                <input
+                  type="checkbox"
+                  name="news_and_offers"
+                  checked={newsAndOffers}
+                  onChange={(event) => setNewsAndOffers(event.target.checked)}
+                />
+                <span>Send me news and offers</span>
+              </label>
+            )}
             <Button type="submit" busy={busy} disabled={!auth}>
               {challenge
                 ? forgot

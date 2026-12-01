@@ -111,7 +111,9 @@ export class AuthService {
         this.provider = delivery
           ? {
               sendCode: (email, code, purpose) =>
-                delivery.send(email, signInEmail(code, purpose)),
+                delivery
+                  .send(email, signInEmail(code, purpose))
+                  .then(() => undefined),
             }
           : undefined;
       }
@@ -361,6 +363,8 @@ export class AuthService {
           purpose: input.purpose,
           passwordHash,
           pendingName: input.purpose === 'signup' ? input.name : null,
+          pendingMarketingOptIn:
+            input.purpose === 'signup' && input.newsAndOffers === true,
           expiresAt: new Date(this.now() + CODE_MS),
         },
       });
@@ -542,6 +546,9 @@ export class AuthService {
             emailCiphertext: Buffer.from(challenge.emailCiphertext),
             emailVerifiedAt: now,
             buyerPasswordHash: challenge.passwordHash,
+            ...(challenge.pendingMarketingOptIn
+              ? { marketingOptIn: true, marketingOptInAt: now }
+              : {}),
           },
         });
         // Committed with the account; sent later by the notification loop.
@@ -810,6 +817,12 @@ export class AuthService {
     await this.rate('search-ip', ip, 120, 60000);
   }
   // Contact form: a few messages per hour per network and per email address.
+  /** No-login unsubscribe links (2026-12-01). */
+  async limitUnsubscribe(ip: string) {
+    // Links are signed, so this only stops floods; Gmail one-click posts
+    // arrive through the website, so one address carries many buyers.
+    await this.rate('unsubscribe-ip', ip, 600, 3600000);
+  }
   async limitContactRequests(ip: string, email: string) {
     await this.rate('contact-ip', ip, 5, 3600000);
     await this.rate('contact-email', email.trim().toLowerCase(), 3, 3600000);

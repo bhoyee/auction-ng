@@ -61,7 +61,9 @@
     "./native-push-schemas": "./src/native-push-schemas.ts",
     "./client-ip": "./src/client-ip.ts",
     "./page-schemas": "./src/page-schemas.ts",
-    "./contact-schemas": "./src/contact-schemas.ts"
+    "./contact-schemas": "./src/contact-schemas.ts",
+    "./email-layout": "./src/email-layout.ts",
+    "./email-schemas": "./src/email-schemas.ts"
   },
   "scripts": {
     "build": "tsc --outDir dist",

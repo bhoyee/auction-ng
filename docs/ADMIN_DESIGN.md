@@ -94,7 +94,7 @@ Everyone lands on Overview, but its content depends on role. Each block is a reu
 ```
 
 - Click opens the matching report pre-filtered to the same range.
-- **Good direction is per metric:** revenue up = green; refunds up = red; cancellations up = red. Define it in the metric registry, not in the component.
+- **Good direction is per metric:** revenue up = green; non-payment rate up = red; refunds up = red. Define it in the metric registry, not in the component.
 - Show "—" with a tooltip when there is no comparable previous period. Never show "+∞%".
 - Loading: skeleton of the same shape. Error: "Couldn't load · Retry" inside the card; the rest of the page still renders.
 - Large numbers: full value on the card (₦18,420,500); compact form (₦18.4M) only on chart axes and sparklines.
@@ -151,7 +151,7 @@ Rules: one y-axis per chart (never dual axes); legend for 2+ series plus direct 
 - Sticky header; first column (ID) and actions column sticky on horizontal scroll.
 - Numbers right-aligned, tabular; text left-aligned; status as badge (4.6).
 - Filters open in a panel; active filters show as removable chips above the table. Filter state is in the URL.
-- **Saved views** per user and shared team views ("Needs photos", "Ready not collected").
+- **Saved views** per user and shared team views ("Needs photos", "Unpaid > 24h").
 - Density: Comfortable (52 px rows) / Compact (40 px). Default compact for finance and audit.
 - Bulk actions appear in a bar only when rows are selected; destructive bulk actions need confirmation with the count ("Archive 12 lots?").
 - Server-side sorting, filtering and cursor pagination (50 rows default, 100 max). Export runs as a background job for more than 5,000 rows and emails/notifies a download link.
@@ -170,7 +170,7 @@ Rules: one y-axis per chart (never dual axes); legend for 2+ series plus direct 
 | Entity                    | Statuses and colours                                                                                                                                                                       |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Lot                       | Draft (grey) · Ready (indigo-50) · Scheduled to publish (indigo outline) · Live (yellow, pulsing dot) · Sold (green) · Unsold (grey) · Relisted (indigo outline) · Archived (grey outline) |
-| Invoice                   | Paid (green) · Refunded (grey) · Partially refunded (amber outline) · Void (grey outline). Wins are paid from held funds at close, so there is no Unpaid or Overdue state                  |
+| Invoice                   | Unpaid (amber) · Paid (green) · Overdue (red) · Refunded (grey) · Partially refunded (amber outline) · Void (grey outline)                                                                 |
 | Pickup                    | Awaiting booking (amber) · Booked (indigo) · Ready on shelf (indigo-50) · Collected (green) · Overdue (red) · Forfeited (grey)                                                             |
 | Delivery                  | Quoted · Booked · Picked up by courier · In transit · Delivered (green) · Failed (red) · Returned                                                                                          |
 | Refund / payout / expense | Requested (amber) · Approved (indigo) · Paid (green) · Rejected (red outline)                                                                                                              |
@@ -207,8 +207,6 @@ Each module lists: purpose · list view · detail view · key actions · analyti
 
 ### 5.2 Lots list (Auctions › Lots) — publishing lives here
 
-> **Built 2026-11-13 (T15e) with owner changes:** no review step yet (no Waiting review/Ready statuses, "Drafts to finish" card), random `LOT-` IDs, labels and exports without new libraries, and run time locks from scheduling. Lots take their supplier from their batch (2026-11-24). See `docs/decisions.md` (2026-11-13, Lots inventory).
-
 There is **no separate publish page and no auction events**. Each lot runs on its own countdown: `startAt = publishedAt`, `endAt = startAt + runTime`. Everything (create, review, publish, schedule, bulk publish) happens from Lots. Mockup: `docs/design/admin-lots.png`.
 
 - **Header:** title, total, buttons "Import CSV" and "Create lot".
@@ -221,10 +219,10 @@ There is **no separate publish page and no auction events**. Each lot runs on it
 - **Bulk bar** (when rows are selected): "Publish…" (yellow, opens the publish panel), Change run time, Print labels, Archive. Actions that do not apply to some selected lots say how many will be skipped and why.
 - **Row ⋯ menu:** Open, Edit, Publish now / Schedule, Duplicate, Print label (QR with lot ID + bin), Relist with a new run time (unsold only), Archive. Live lots link to the Live monitor actions (pause, extend, cancel).
 - **View a lot** (mockup `admin-lot-view.png`): header with status, ID, category path, location and bin; buttons Print label, Duplicate, Edit, Open in Live monitor, ⋯. Yellow notice when bids lock price and run time. Gallery + description + custom fields; tabs Bids (full names for admin/ops, masked name shown alongside) · Watchers · Details · Activity · Invoice and pickup; right column: current-bid card, lot journey timeline, quick actions.
-- **Delete rules** (mockup `admin-lot-actions.png`), always a soft delete with a reason, restorable by an admin for 30 days: Draft / Waiting review / Ready → delete · Scheduled → delete (scheduled publish cancelled) · Live without bids → delete (bids and Buy Now stopped and checked in one bid-engine step; not restorable, 2026-11-28) · Live with bids → never, cancel only (holds refunded) · Sold or unsold → archive only. Admin and ops manager delete; intake only their own drafts. The ⋯ menu hides actions the user can't take.
+- **Delete rules** (mockup `admin-lot-actions.png`), always a soft delete with a reason, restorable by an admin for 30 days: Draft / Waiting review / Ready → delete · Scheduled → delete (scheduled publish cancelled) · Live without bids → cancel first · Live with bids → never, cancel only (holds refunded) · Sold or unsold → archive only. Admin and ops manager delete; intake only their own drafts. The ⋯ menu hides actions the user can't take.
 - **Duplicate** copies all fields except photos, bin and history into a new draft. **Archive** hides ended lots from lists but keeps them searchable and in reports.
 - **Bulk publish panel** (right drawer, 520 px; mockup `admin-lot-publish.png`): selected lots as chips · run time for all (presets) or "Use each lot's suggestion" · start Now / Schedule · "Spread starts over N hours" · end range preview in WAT · mini chart of endings per hour for the next 72 h (live lots vs this batch) with the busiest hour marked · quiet-hours (1am–6am) warning with a one-click fix · buyer notification toggles with audience counts · list of lots that will be skipped (e.g. fewer than 3 photos) · footer "Publish N lots now" / "Schedule N lots". Warnings never block.
-- **Staff notifications (bell in the top bar, on every admin page):** unread count; panel with filter chips All / Lots / Money / Buyers; "Mark all read"; each item has an icon, one-line message, time, action link and unread dot. Lot events: lots submitted for review, lot sent back to you, scheduled publish went live, lots could not be published (with reason), lots ending in 1 h with no bids, lot ended unsold, a closed auction whose charge needs review (system fault). Users choose in Notification settings which events also go to email/SMS. Notifications respect permissions (intake staff only see their own lots).
+- **Staff notifications (bell in the top bar, on every admin page):** unread count; panel with filter chips All / Lots / Money / Buyers; "Mark all read"; each item has an icon, one-line message, time, action link and unread dot. Lot events: lots submitted for review, lot sent back to you, scheduled publish went live, lots could not be published (with reason), lots ending in 1 h with no bids, lot ended unsold, unpaid invoice after 24 h. Users choose in Notification settings which events also go to email. Notifications respect permissions (intake staff only see their own lots).
 
 ### 5.3 Create or review a lot (Auctions › Lots › New / L-xxxxx)
 
@@ -250,8 +248,6 @@ One form is used for create, edit and review. Mockup: `docs/design/admin-lot-cre
 
 ### 5.5 Inventory batches (Auctions › Inventory batches)
 
-> **Built 2026-11-24 with owner changes:** stock is paid in full, so no part payments, supplier balances or "Owed to suppliers"; Paid from is optional (Business or Personal account). No pallet lots or returns to supplier: unsold stock is only written off. A batch is required for every new lot, with no setting to turn it off. Admins choose what each role can do in Staff and roles. See `docs/decisions.md` (2026-11-24, Inventory batches).
-
 - **Purpose:** track the stock you buy, so you know which purchases and which suppliers make money. Mockups: `admin-batches.png` (list + detail), `admin-batch-new.png` (add batch), `admin-suppliers.png`.
 - **Words:** a **supplier** is who you buy from (Konga returns, a UK pallet seller, walk-in sellers). A **batch** is one purchase from one supplier: one price, many items. Every lot made from that purchase is linked to the batch. Order: supplier → batch → lots.
 - **Statuses:** Arriving → Received → Selling (first lot published) → Closed (every item sold, written off or returned). Closed can be reopened by an admin.
@@ -270,16 +266,14 @@ One form is used for create, edit and review. Mockup: `docs/design/admin-lot-cre
 
 ### 5.6 Invoices (Orders › Invoices)
 
-> **Built 2026-11-24 with owner changes:** one invoice per item, paid when the auction ends, with a combined receipt for any dates instead of grouped invoices; no Unpaid or Overdue tabs, SMS, delivery, slot changes or cancel. A refund is asked for by one person and approved by another, goes to the wallet, and is refused once collected. The QR code holds only the invoice number. Company details are edited in Settings. See `docs/decisions.md` (2026-11-24, Invoices).
-
 Mockups: `admin-invoices.png` (list + drawer), `admin-invoice-view.png` (full page), `invoice-pdf.png` (A4 PDF).
 
 - **How invoices form:** each won lot is paid from the wallet hold when it ends and added to the buyer's open invoice for that pickup location and day (Lagos time); the invoice is final at midnight and sent with the PDF. Fees per lot: 15% premium, ₦300 lot fee, 7.5% VAT on premium + fee; invoice totals = sum of lines.
-- **List:** tabs All / Paid not collected / Collected / Refunded / Disputed · search invoice no., buyer, phone · filters status, location, amount · columns invoice, buyer (masked phone), lots, hammer, fees + VAT, total, payment, pickup, issued. Row click opens a 520 px drawer (URL `?invoice=`), arrow keys move between invoices.
+- **List:** tabs All / Unpaid / Overdue / Paid not collected / Refunded / Disputed · search invoice no., buyer, phone · filters status, location, amount · columns invoice, buyer (masked phone), lots, hammer, fees + VAT, total, payment, pickup, issued. Row click opens a 520 px drawer (URL `?invoice=`), arrow keys move between invoices.
 - **Drawer:** open full page, download PDF, lines, totals, payment (ledger ref), pickup, buttons Request refund / Open dispute / Resend.
 - **Full page:** header actions (Download PDF, Print, Resend, Request refund, ⋯ Open dispute, Add note, Cancel invoice) · cards total, paid, refunded, collect by · lots table with per-line ⋯ (refund this lot) and footer totals · tabs Payments (ledger lines), Refunds, Messages, Notes, Activity · right column buyer, summary with balance, pickup (QR + code), timeline.
 - **PDF:** company block from Settings, status stamp, billed to, dates, collect from, lines (hammer, premium, lot fee, VAT, total), totals with payments and refunds as negative lines, balance due, pickup pass with QR, terms footer, page numbers. Same file for admin, email and the buyer's account; signed expiring links.
-- **Rules:** refunds go to the wallet through the refund workflow (requester can't approve); every action audited; warehouse sees no money.
+- **Rules:** refunds go to the wallet through the refund workflow (requester can't approve); cancel only unpaid invoices (admin); every action audited; warehouse sees no money.
 
 ### 5.7 Pickup desk (Orders › Pickup) — tablet/phone first
 
@@ -294,11 +288,18 @@ Mockups: `admin-invoices.png` (list + drawer), `admin-invoice-view.png` (full pa
 
 ### 5.9 Buyers (Buyers)
 
-- **List:** name, phone (masked unless permission), joined, verified, wallet balance, lots won, total spent, last active, strikes, status.
-- **Detail (360° view):** profile and KYC status (BVN masked) → wallet (balance, held, ledger) → bids and wins → invoices → pickups → tickets → strikes and flags → notes → Activity.
-- **Actions:** add strike / remove strike (reason), suspend/reactivate, reset bidding limit, send message. All audited.
+Mockups: `admin-buyers.png` (list), `admin-buyer.png` (360° detail), `admin-buyer-email.png` (email one buyer), `admin-email-group.png` (email a group).
+
+- **List:** cards (registered, active bidders 30 days, resellers, repeat buyers, suspended) · tabs All / Active 30 days / Resellers / New this month / Not verified / Flagged / Suspended · search name, phone, email, buyer ID · filters city, total spent, strikes · columns buyer (initials, name, ID, masked phone, city), segment, verified, wallet, lots won, total spent, strikes (3 dots), last active, joined, status · header buttons Export, Email a group.
+- **Detail (360° view):** header (name, ID, status, segment, verified badges, masked phone with logged Reveal) and actions Send email, Add note, Add strike, Suspend · six cards (wallet, lots won, total spent, average win, paid on time, collected within 5 days) · tabs Overview, Bids and wins, Invoices, Wallet, Pickups, Tickets, Strikes, Emails, Notes, Activity · Overview: spend per month chart, recent invoices, wallet movements; right column profile and identity, notes, support, strikes.
+- **Segments:** Reseller (10+ wins in the last 30 days, setting), New (joined in the last 30 days), Regular (everyone else). Worked out nightly.
+- **Messaging = email only (for now).** Every buyer has a verified email. Two ways for staff to email:
+  - _Send email_ (one buyer): template or own text, optional link to an invoice/lot (adds a button), test to self, copy saved under the buyer's Emails tab. Always a service email.
+  - _Email a group_: filters (segment, city, usual hub, categories bid on, last active, total spent, has items to collect, joined, strikes) or a saved group → live count with who's excluded → type (Service update = everyone; News and offers = only buyers who opted in, with unsubscribe link) → subject + message (first name, lots, button) → send now or schedule (Lagos time) → test send → approval by an admin when the group is over 500 → history with sent, delivered, opened, clicked.
+  - From hello@mail.auctionng.com, reply-to support@auctionng.com. Bounces and spam complaints mark the email address as bad and are shown on the buyer's page. No SMS, push, WhatsApp or in-app inbox for staff messages yet.
+- **Actions:** add / remove strike (reason), suspend / reactivate (reason), reveal phone (logged), add note (@mention staff), send email. All audited.
 - **Fraud flags view:** accounts sharing device/BVN/bank, rapid top-up-and-withdraw, shill-bid patterns (staff/supplier links), with "Dismiss" or "Suspend" and a required note.
-- **Analytics:** new vs returning bidders, cohort retention (monthly), top buyers, reseller segment (≥ N wins/month), cancellation and refund rate by cohort.
+- **Analytics:** new vs returning bidders, cohort retention (monthly), top buyers, reseller segment, non-payment rate by cohort.
 
 ### 5.10 Finance (Finance)
 
@@ -322,7 +323,7 @@ Finance is split so each page answers one question.
 
 ### 5.12 Reports
 
-- Pre-built reports, each a full page with filters, chart and table: **Sales** (daily/weekly/monthly/yearly GMV, revenue, lots sold, average hammer, % of retail), **Auctions** (sell-through, bids per lot, extensions, best close times heatmap), **Inventory** (aging, batch recovery, category mix), **Buyers** (acquisition, retention cohorts, top buyers, cancellations and refunds), **Finance** (P&L, expenses vs budget, VAT, float), **Operations** (intake throughput, pickup times, overdue, staff productivity), **Support**.
+- Pre-built reports, each a full page with filters, chart and table: **Sales** (daily/weekly/monthly/yearly GMV, revenue, lots sold, average hammer, % of retail), **Auctions** (sell-through, bids per lot, extensions, best close times heatmap), **Inventory** (aging, batch recovery, category mix), **Buyers** (acquisition, retention cohorts, top buyers, non-payment), **Finance** (P&L, expenses vs budget, VAT, float), **Operations** (intake throughput, pickup times, overdue, staff productivity), **Support**.
 - Every report: date range, compare, granularity, group-by (category, location, staff, source), CSV/XLSX export, "Schedule this report" (daily/weekly/monthly email to chosen staff).
 - "All time" view available on every report, with yearly granularity by default.
 
@@ -371,7 +372,7 @@ Implement these once in `packages/shared/src/metrics.ts` (definitions, good dire
 | Bids per lot             | Accepted bids ÷ lots closed                                                                           | ▲    |
 | Active bidders           | Distinct buyers who placed ≥ 1 bid in the period                                                      | ▲    |
 | New buyers               | Buyers whose first bid was in the period                                                              | ▲    |
-| Cancellation rate        | Staff-approved bid cancellations ÷ accepted bids                                                      | ▼    |
+| Non-payment rate         | Invoices unpaid after 24 h ÷ invoices issued                                                          | ▼    |
 | Collection rate (5 days) | Pickups collected within 5 days ÷ pickups due                                                         | ▲    |
 | Pickup backlog           | Paid lots not yet collected (now)                                                                     | ▼    |
 | Wallet float             | Sum of all wallet balances (available + held) at a point in time                                      | info |

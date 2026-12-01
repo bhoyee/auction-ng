@@ -28,6 +28,9 @@ writeFileSync(
   await format(
     JSON.stringify({
       html: emailBrandHeader(),
+      // Colours and corners for emails built in the API (2026-12-01).
+      colors: tokens.colors,
+      radius: tokens.radius,
       logo: {
         cid: EMAIL_LOGO_CID,
         filename: 'giddydeal-logo.png',

@@ -149,6 +149,12 @@ model User {
   kycStatus         String           @default("unverified") @map("kyc_status") @db.VarChar(24)
   phoneVerifiedAt   DateTime?        @map("phone_verified_at") @db.Timestamptz(3)
   emailVerifiedAt   DateTime?        @map("email_verified_at") @db.Timestamptz(3)
+  emailStatus       String           @default("ok") @map("email_status") @db.VarChar(12)
+  emailStatusAt     DateTime?        @map("email_status_at") @db.Timestamptz(3)
+  marketingOptIn    Boolean          @default(false) @map("marketing_opt_in")
+  marketingOptInAt  DateTime?        @map("marketing_opt_in_at") @db.Timestamptz(3)
+  emails            Email[]          @relation("EmailRecipient")
+  emailsSent        Email[]          @relation("EmailSender")
   createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   wallet            Wallet?
@@ -263,6 +269,7 @@ model AuthChallenge {
   purpose String @default("legacy") @db.VarChar(16)
   passwordHash String? @map("password_hash") @db.Text
   pendingName String? @map("pending_name") @db.VarChar(120)
+  pendingMarketingOptIn Boolean @default(false) @map("pending_marketing_opt_in")
   id              String    @id @db.Uuid
   emailHash       String    @map("email_hash") @db.VarChar(64)
   emailCiphertext Bytes     @map("email_ciphertext")
@@ -1172,6 +1179,7 @@ model PickupCollectionItem {
 model Notification {
   staffPermission String? @map("staff_permission") @db.VarChar(40)
   nativePushDeliveries NativePushDelivery[]
+  email Email?
   id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   reference         String?   @unique @db.VarChar(160)
   userId            String    @map("user_id") @db.Uuid
@@ -2104,4 +2112,41 @@ model RiskScanCursor {
   lastId    String   @map("last_id") @db.Uuid
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
   @@map("risk_scan_cursors")
+}
+
+// Every email sent to a person, automatic or written by staff (2026-12-01).
+model Email {
+  id                  String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId              String?       @map("user_id") @db.Uuid
+  recipientCiphertext Bytes         @map("recipient_ciphertext")
+  recipientHash       String        @map("recipient_hash") @db.VarChar(64)
+  kind                String        @db.VarChar(8)
+  templateKey         String?       @map("template_key") @db.VarChar(80)
+  notificationId      String?       @unique @map("notification_id") @db.Uuid
+  campaignId          String?       @map("campaign_id") @db.Uuid
+  sentById            String?       @map("sent_by_id") @db.Uuid
+  isTest              Boolean       @default(false) @map("is_test")
+  subjectCiphertext   Bytes         @map("subject_ciphertext")
+  contentCiphertext   Bytes         @map("content_ciphertext")
+  status              String        @default("queued") @db.VarChar(12)
+  suppressedReason    String?       @map("suppressed_reason") @db.VarChar(24)
+  attempts            Int           @default(0)
+  nextAttemptAt       DateTime      @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  leaseUntil          DateTime?     @map("lease_until") @db.Timestamptz(3)
+  idempotencyKey      String        @unique @map("idempotency_key") @db.VarChar(160)
+  providerMessageId   String?       @unique @map("provider_message_id") @db.VarChar(255)
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  sentAt              DateTime?     @map("sent_at") @db.Timestamptz(3)
+  deliveredAt         DateTime?     @map("delivered_at") @db.Timestamptz(3)
+  openedAt            DateTime?     @map("opened_at") @db.Timestamptz(3)
+  clickedAt           DateTime?     @map("clicked_at") @db.Timestamptz(3)
+  bouncedAt           DateTime?     @map("bounced_at") @db.Timestamptz(3)
+  complainedAt        DateTime?     @map("complained_at") @db.Timestamptz(3)
+  user                User?         @relation("EmailRecipient", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sentBy              User?         @relation("EmailSender", fields: [sentById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  notification        Notification? @relation(fields: [notificationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([userId, createdAt(sort: Desc), id], map: "emails_user_idx")
+  @@index([campaignId, id], map: "emails_campaign_idx")
+  @@map("emails")
 }

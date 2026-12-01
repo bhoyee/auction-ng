@@ -10,12 +10,36 @@ export type EmailMessage = {
   HTML: string;
   ReplyTo?: string;
 };
+// Tracking details for the email log (2026-12-01): our own Message-ID and a
+// tag let Brevo's delivery webhooks find the logged email; List-Unsubscribe
+// headers give "news and offers" Gmail's one-click unsubscribe.
+export type SendOptions = {
+  messageId?: string;
+  tag?: string;
+  listUnsubscribe?: string;
+};
+export type SendResult = { messageId?: string };
 export interface MailDelivery {
   send(
     to: string,
     message: EmailMessage,
     idempotencyKey?: string,
-  ): Promise<void>;
+    options?: SendOptions,
+  ): Promise<SendResult | void>;
+}
+const headerValue = z
+  .string()
+  .max(900)
+  .regex(/^[^\r\n\0]+$/);
+export function trackingHeaders(options: SendOptions = {}) {
+  const headers: Record<string, string> = {};
+  if (options.tag) headers['X-Mailin-Tag'] = headerValue.parse(options.tag);
+  if (options.listUnsubscribe) {
+    headers['List-Unsubscribe'] =
+      '<' + z.url().pipe(headerValue).parse(options.listUnsubscribe) + '>';
+    headers['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
+  }
+  return headers;
 }
 export function isReservedRecipient(email: string) {
   return /\.(test|invalid)$/i.test(email);
@@ -36,7 +60,13 @@ export class MailpitDelivery implements MailDelivery {
     )
       throw new Error('The development inbox must be a local Mailpit service.');
   }
-  async send(to: string, message: EmailMessage) {
+  async send(
+    to: string,
+    message: EmailMessage,
+    _idempotencyKey?: string,
+    options: SendOptions = {},
+  ): Promise<SendResult> {
+    const headers = trackingHeaders(options);
     const response = await fetch(new URL('/api/v1/send', this.origin), {
       method: 'POST',
       redirect: 'error',
@@ -51,9 +81,20 @@ export class MailpitDelivery implements MailDelivery {
         ...(message.ReplyTo
           ? { ReplyTo: [{ Email: z.email().parse(message.ReplyTo) }] }
           : {}),
+        ...(Object.keys(headers).length ? { Headers: headers } : {}),
       }),
     });
     if (!response.ok) throw new Error('Development email delivery failed.');
+    const body = z.object({ ID: z.string().max(200).optional() }).safeParse(
+      await Promise.resolve()
+        .then(() => response.json())
+        .catch(() => ({})),
+    );
+    return {
+      messageId:
+        options.messageId ??
+        (body.success && body.data.ID ? 'mailpit:' + body.data.ID : undefined),
+    };
   }
 }
 
@@ -123,11 +164,18 @@ export class SmtpDelivery implements MailDelivery {
       disableUrlAccess: true,
     });
   }
-  async send(to: string, message: EmailMessage, idempotencyKey?: string) {
+  async send(
+    to: string,
+    message: EmailMessage,
+    idempotencyKey?: string,
+    options: SendOptions = {},
+  ): Promise<SendResult> {
     try {
       const recipient = z.email().parse(to);
       if (isReservedRecipient(recipient))
         throw new Error('Reserved recipient.');
+      const headers: Record<string, string> = trackingHeaders(options);
+      if (idempotencyKey) headers['Resend-Idempotency-Key'] = idempotencyKey;
       const result = await this.transport.sendMail({
         from: this.from,
         to: recipient,
@@ -138,16 +186,40 @@ export class SmtpDelivery implements MailDelivery {
         ...(message.ReplyTo
           ? { replyTo: z.email().parse(message.ReplyTo) }
           : {}),
-        ...(idempotencyKey
-          ? { headers: { 'Resend-Idempotency-Key': idempotencyKey } }
+        ...(options.messageId
+          ? { messageId: headerValue.parse(options.messageId) }
           : {}),
+        ...(Object.keys(headers).length ? { headers } : {}),
       });
       if (result.rejected?.length || !result.accepted?.length)
         throw new Error('Recipient not accepted.');
-    } catch {
-      // SMTP errors may contain credentials, recipients or message content.
-      throw new Error('Email delivery failed. Check SMTP configuration.');
+      return {
+        messageId:
+          typeof result.messageId === 'string'
+            ? result.messageId.slice(0, 255)
+            : options.messageId,
+      };
+    } catch (error) {
+      // SMTP errors may contain credentials, recipients or message content,
+      // so only the reply class is kept: 5xx means retrying will not help.
+      const code =
+        error && typeof error === 'object' && 'responseCode' in error
+          ? Number(error.responseCode)
+          : undefined;
+      throw new EmailDeliveryError(
+        'Email delivery failed. Check SMTP configuration.',
+        !(code && code >= 500 && code < 600),
+      );
     }
+  }
+}
+/** `temporary` is false when the provider refused the email for good. */
+export class EmailDeliveryError extends Error {
+  constructor(
+    message: string,
+    readonly temporary = true,
+  ) {
+    super(message);
   }
 }
 

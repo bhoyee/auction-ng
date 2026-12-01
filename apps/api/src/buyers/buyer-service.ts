@@ -240,6 +240,20 @@ export class BuyerService {
     });
     return { endingSoon };
   }
+  async emailPreferences(userId: string) {
+    const user = await this.db.user.findUnique({
+      where: { id: userId },
+      select: { marketingOptIn: true },
+    });
+    return { newsAndOffers: user?.marketingOptIn ?? false };
+  }
+  async setEmailPreferences(userId: string, newsAndOffers: boolean) {
+    await this.db.user.updateMany({
+      where: { id: userId, marketingOptIn: !newsAndOffers },
+      data: { marketingOptIn: newsAndOffers, marketingOptInAt: new Date() },
+    });
+    return { newsAndOffers };
+  }
   async readNotifications(userId: string, ids: string[]) {
     const result = await this.db.notification.updateMany({
       where: {

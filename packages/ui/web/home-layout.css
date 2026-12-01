@@ -1693,6 +1693,10 @@
   .agn-market-footer .agn-footer-columns > nav > p {
     margin-top: 12px;
   }
+  /* Room under the page while the cookie notice is open (2026-12-01). */
+  body {
+    padding-bottom: var(--agn-cookie-space, 0px);
+  }
   .agn-cookie-notice {
     position: fixed;
     z-index: 60;

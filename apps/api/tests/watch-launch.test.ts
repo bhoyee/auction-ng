@@ -200,6 +200,7 @@ it('delivers explicit phone text and a branded email preview, without changing a
       Subject: expect.stringContaining('starts soon'),
     }),
     expect.any(String),
+    expect.any(Object),
   );
   expect(await ledger.db.wallet.count({ where: { userId: user.id } })).toBe(0);
   await ledger.db.lot.update({

@@ -282,21 +282,22 @@ Indexes (including those backing primary/unique keys):
 
 ## auth_challenges
 
-| Column           | PostgreSQL type             | Nullable | Default                     |
-| ---------------- | --------------------------- | -------- | --------------------------- |
-| id               | uuid                        | No       | —                           |
-| email_hash       | character varying(64)       | No       | —                           |
-| email_ciphertext | bytea                       | No       | —                           |
-| code_hash        | character varying(64)       | No       | —                           |
-| device_hash      | character varying(64)       | No       | —                           |
-| client           | character varying(8)        | No       | —                           |
-| attempts         | integer                     | No       | 0                           |
-| consumed_at      | timestamp(3) with time zone | Yes      | —                           |
-| expires_at       | timestamp(3) with time zone | No       | —                           |
-| created_at       | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP           |
-| purpose          | character varying(16)       | No       | 'legacy'::character varying |
-| password_hash    | text                        | Yes      | —                           |
-| pending_name     | character varying(120)      | Yes      | —                           |
+| Column                   | PostgreSQL type             | Nullable | Default                     |
+| ------------------------ | --------------------------- | -------- | --------------------------- |
+| id                       | uuid                        | No       | —                           |
+| email_hash               | character varying(64)       | No       | —                           |
+| email_ciphertext         | bytea                       | No       | —                           |
+| code_hash                | character varying(64)       | No       | —                           |
+| device_hash              | character varying(64)       | No       | —                           |
+| client                   | character varying(8)        | No       | —                           |
+| attempts                 | integer                     | No       | 0                           |
+| consumed_at              | timestamp(3) with time zone | Yes      | —                           |
+| expires_at               | timestamp(3) with time zone | No       | —                           |
+| created_at               | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP           |
+| purpose                  | character varying(16)       | No       | 'legacy'::character varying |
+| password_hash            | text                        | Yes      | —                           |
+| pending_name             | character varying(120)      | Yes      | —                           |
+| pending_marketing_opt_in | boolean                     | No       | false                       |
 
 Relations and constraints:
 
@@ -377,9 +378,9 @@ Indexes (including those backing primary/unique keys):
 
 Relations and constraints:
 
-- `auth_sessions_authenticator_version_check`: `CHECK ((authenticator_version >= 0))`
-- `auth_sessions_client`: `CHECK (((client)::text = ANY ((ARRAY['web'::character varying, 'mobile'::character varying])::text[])))`
-- `auth_sessions_expiry`: `CHECK (((expires_at > created_at) AND (access_expires_at > created_at)))`
+- `auth_sessions_authenticator_version_check`: `CHECK (authenticator_version >= 0)`
+- `auth_sessions_client`: `CHECK (client::text = ANY (ARRAY['web'::character varying, 'mobile'::character varying]::text[]))`
+- `auth_sessions_expiry`: `CHECK (expires_at > created_at AND access_expires_at > created_at)`
 - `auth_sessions_id_user_id_key`: `UNIQUE (id, user_id)`
 - `auth_sessions_pkey`: `PRIMARY KEY (id)`
 - `auth_sessions_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
@@ -610,15 +611,15 @@ Relations and constraints:
 
 - `bid_cancellation_approvals_buyer_id_fkey`: `FOREIGN KEY (buyer_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `bid_cancellation_approvals_conversation_id_fkey`: `FOREIGN KEY (conversation_id) REFERENCES support_conversations(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
-- `bid_cancellation_approvals_expected_fee_kobo_check`: `CHECK (((expected_fee_kobo >= 0) AND (expected_fee_kobo <= '9007199254740991'::bigint)))`
-- `bid_cancellation_approvals_fee_kobo_check`: `CHECK (((fee_kobo >= 0) AND (fee_kobo <= '9007199254740991'::bigint)))`
+- `bid_cancellation_approvals_expected_fee_kobo_check`: `CHECK (expected_fee_kobo >= 0 AND expected_fee_kobo <= '9007199254740991'::bigint)`
+- `bid_cancellation_approvals_fee_kobo_check`: `CHECK (fee_kobo >= 0 AND fee_kobo <= '9007199254740991'::bigint)`
 - `bid_cancellation_approvals_lot_id_fkey`: `FOREIGN KEY (lot_id) REFERENCES lots(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `bid_cancellation_approvals_pkey`: `PRIMARY KEY (id)`
-- `bid_cancellation_approvals_premium_bps_check`: `CHECK (((premium_bps >= 0) AND (premium_bps <= 10000)))`
-- `bid_cancellation_approvals_price_kobo_check`: `CHECK (((price_kobo >= 0) AND (price_kobo <= '9007199254740991'::bigint)))`
+- `bid_cancellation_approvals_premium_bps_check`: `CHECK (premium_bps >= 0 AND premium_bps <= 10000)`
+- `bid_cancellation_approvals_price_kobo_check`: `CHECK (price_kobo >= 0 AND price_kobo <= '9007199254740991'::bigint)`
 - `bid_cancellation_approvals_staff_id_fkey`: `FOREIGN KEY (staff_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `bid_cancellation_approvals_staff_id_request_key_key`: `UNIQUE (staff_id, request_key)`
-- `bid_cancellation_approvals_status_check`: `CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'committed'::character varying, 'completed'::character varying, 'failed'::character varying])::text[])))`
+- `bid_cancellation_approvals_status_check`: `CHECK (status::text = ANY (ARRAY['pending'::character varying, 'committed'::character varying, 'completed'::character varying, 'failed'::character varying]::text[]))`
 
 Indexes (including those backing primary/unique keys):
 
@@ -733,13 +734,13 @@ Relations and constraints:
 
 - `bids_acceptance_id_fkey`: `FOREIGN KEY (acceptance_id) REFERENCES bid_acceptances(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `bids_acceptance_id_role_key`: `UNIQUE (acceptance_id, role)`
-- `bids_acceptance_role`: `CHECK ((((acceptance_id IS NULL) AND (role IS NULL)) OR ((acceptance_id IS NOT NULL) AND (role IS NOT NULL) AND ((role)::text = ANY ((ARRAY['request'::character varying, 'counter'::character varying])::text[])))))`
-- `bids_amount_kobo_safe`: `CHECK (((amount_kobo >= 0) AND (amount_kobo <= '9007199254740991'::bigint)))`
+- `bids_acceptance_role`: `CHECK (acceptance_id IS NULL AND role IS NULL OR acceptance_id IS NOT NULL AND role IS NOT NULL AND (role::text = ANY (ARRAY['request'::character varying, 'counter'::character varying]::text[])))`
+- `bids_amount_kobo_safe`: `CHECK (amount_kobo >= 0 AND amount_kobo <= '9007199254740991'::bigint)`
 - `bids_lot_id_fkey`: `FOREIGN KEY (lot_id) REFERENCES lots(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
-- `bids_max_kobo_safe`: `CHECK (((max_kobo >= 0) AND (max_kobo <= '9007199254740991'::bigint)))`
+- `bids_max_kobo_safe`: `CHECK (max_kobo >= 0 AND max_kobo <= '9007199254740991'::bigint)`
 - `bids_pkey`: `PRIMARY KEY (id)`
 - `bids_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
-- `bids_valid_max`: `CHECK (((amount_kobo > 0) AND (max_kobo >= amount_kobo)))`
+- `bids_valid_max`: `CHECK (amount_kobo > 0 AND max_kobo >= amount_kobo)`
 
 Indexes (including those backing primary/unique keys):
 
@@ -1070,6 +1071,63 @@ Indexes (including those backing primary/unique keys):
 - `contact_messages_request_key_key`: `CREATE UNIQUE INDEX contact_messages_request_key_key ON public.contact_messages USING btree (request_key)`
 - `contact_messages_status_created_at_id_idx`: `CREATE INDEX contact_messages_status_created_at_id_idx ON public.contact_messages USING btree (status, created_at, id)`
 
+## emails
+
+| Column               | PostgreSQL type             | Nullable | Default                     |
+| -------------------- | --------------------------- | -------- | --------------------------- |
+| id                   | uuid                        | No       | gen_random_uuid()           |
+| user_id              | uuid                        | Yes      | —                           |
+| recipient_ciphertext | bytea                       | No       | —                           |
+| recipient_hash       | character varying(64)       | No       | —                           |
+| kind                 | character varying(8)        | No       | —                           |
+| template_key         | character varying(80)       | Yes      | —                           |
+| notification_id      | uuid                        | Yes      | —                           |
+| campaign_id          | uuid                        | Yes      | —                           |
+| sent_by_id           | uuid                        | Yes      | —                           |
+| is_test              | boolean                     | No       | false                       |
+| subject_ciphertext   | bytea                       | No       | —                           |
+| content_ciphertext   | bytea                       | No       | —                           |
+| status               | character varying(12)       | No       | 'queued'::character varying |
+| suppressed_reason    | character varying(24)       | Yes      | —                           |
+| attempts             | integer                     | No       | 0                           |
+| next_attempt_at      | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP           |
+| lease_until          | timestamp(3) with time zone | Yes      | —                           |
+| idempotency_key      | character varying(160)      | No       | —                           |
+| provider_message_id  | character varying(255)      | Yes      | —                           |
+| created_at           | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP           |
+| sent_at              | timestamp(3) with time zone | Yes      | —                           |
+| delivered_at         | timestamp(3) with time zone | Yes      | —                           |
+| opened_at            | timestamp(3) with time zone | Yes      | —                           |
+| clicked_at           | timestamp(3) with time zone | Yes      | —                           |
+| bounced_at           | timestamp(3) with time zone | Yes      | —                           |
+| complained_at        | timestamp(3) with time zone | Yes      | —                           |
+
+Relations and constraints:
+
+- `emails_attempts_check`: `CHECK (attempts >= 0 AND attempts <= 50)`
+- `emails_check`: `CHECK ((status::text = 'suppressed'::text) = (suppressed_reason IS NOT NULL))`
+- `emails_idempotency_key_key`: `UNIQUE (idempotency_key)`
+- `emails_kind_check`: `CHECK (kind::text = ANY (ARRAY['service'::character varying, 'news'::character varying]::text[]))`
+- `emails_notification_id_fkey`: `FOREIGN KEY (notification_id) REFERENCES notifications(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `emails_notification_id_key`: `UNIQUE (notification_id)`
+- `emails_pkey`: `PRIMARY KEY (id)`
+- `emails_provider_message_id_key`: `UNIQUE (provider_message_id)`
+- `emails_sent_by_id_fkey`: `FOREIGN KEY (sent_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `emails_status_check`: `CHECK (status::text = ANY (ARRAY['queued'::character varying, 'sending'::character varying, 'sent'::character varying, 'delivered'::character varying, 'opened'::character varying, 'clicked'::character varying, 'bounced'::character varying, 'complained'::character varying, 'failed'::character varying, 'suppressed'::character varying, 'cancelled'::character varying]::text[]))`
+- `emails_suppressed_reason_check`: `CHECK (suppressed_reason::text = ANY (ARRAY['not_reachable'::character varying, 'no_news'::character varying, 'suspended'::character varying, 'reserved'::character varying]::text[]))`
+- `emails_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `emails_campaign_idx`: `CREATE INDEX emails_campaign_idx ON public.emails USING btree (campaign_id, id)`
+- `emails_idempotency_key_key`: `CREATE UNIQUE INDEX emails_idempotency_key_key ON public.emails USING btree (idempotency_key)`
+- `emails_notification_id_key`: `CREATE UNIQUE INDEX emails_notification_id_key ON public.emails USING btree (notification_id)`
+- `emails_pending_idx`: `CREATE INDEX emails_pending_idx ON public.emails USING btree (next_attempt_at, id) WHERE ((status)::text = ANY ((ARRAY['queued'::character varying, 'sending'::character varying])::text[]))`
+- `emails_pkey`: `CREATE UNIQUE INDEX emails_pkey ON public.emails USING btree (id)`
+- `emails_provider_message_id_key`: `CREATE UNIQUE INDEX emails_provider_message_id_key ON public.emails USING btree (provider_message_id)`
+- `emails_sender_rate_idx`: `CREATE INDEX emails_sender_rate_idx ON public.emails USING btree (sent_by_id, user_id, created_at) WHERE (sent_by_id IS NOT NULL)`
+- `emails_user_idx`: `CREATE INDEX emails_user_idx ON public.emails USING btree (user_id, created_at DESC, id)`
+
 ## fulfilments
 
 | Column                      | PostgreSQL type             | Nullable | Default                      |
@@ -1269,18 +1327,18 @@ Indexes (including those backing primary/unique keys):
 
 Relations and constraints:
 
-- `invoices_currency_ngn`: `CHECK (((currency)::text = 'NGN'::text))`
-- `invoices_hammer_total_kobo_safe`: `CHECK (((hammer_total_kobo >= 0) AND (hammer_total_kobo <= '9007199254740991'::bigint)))`
-- `invoices_lot_fee_kobo_safe`: `CHECK (((lot_fee_kobo >= 0) AND (lot_fee_kobo <= '9007199254740991'::bigint)))`
+- `invoices_currency_ngn`: `CHECK (currency::text = 'NGN'::text)`
+- `invoices_hammer_total_kobo_safe`: `CHECK (hammer_total_kobo >= 0 AND hammer_total_kobo <= '9007199254740991'::bigint)`
+- `invoices_lot_fee_kobo_safe`: `CHECK (lot_fee_kobo >= 0 AND lot_fee_kobo <= '9007199254740991'::bigint)`
 - `invoices_pkey`: `PRIMARY KEY (id)`
-- `invoices_premium_kobo_safe`: `CHECK (((premium_kobo >= 0) AND (premium_kobo <= '9007199254740991'::bigint)))`
-- `invoices_refunded_when_paid`: `CHECK (((refunded_kobo = 0) OR ((status)::text = ANY ((ARRAY['paid'::character varying, 'refunded'::character varying])::text[]))))`
-- `invoices_refunded_within_total`: `CHECK (((refunded_kobo >= 0) AND (refunded_kobo <= total_kobo)))`
-- `invoices_status_allowed`: `CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'paid'::character varying, 'refunded'::character varying, 'cancelled'::character varying])::text[])))`
-- `invoices_total_kobo_safe`: `CHECK (((total_kobo >= 0) AND (total_kobo <= '9007199254740991'::bigint)))`
-- `invoices_total_matches`: `CHECK (((total_kobo)::numeric = ((((hammer_total_kobo)::numeric + (premium_kobo)::numeric) + (lot_fee_kobo)::numeric) + (vat_kobo)::numeric)))`
+- `invoices_premium_kobo_safe`: `CHECK (premium_kobo >= 0 AND premium_kobo <= '9007199254740991'::bigint)`
+- `invoices_refunded_when_paid`: `CHECK (refunded_kobo = 0 OR (status::text = ANY (ARRAY['paid'::character varying, 'refunded'::character varying]::text[])))`
+- `invoices_refunded_within_total`: `CHECK (refunded_kobo >= 0 AND refunded_kobo <= total_kobo)`
+- `invoices_status_allowed`: `CHECK (status::text = ANY (ARRAY['pending'::character varying, 'paid'::character varying, 'refunded'::character varying, 'cancelled'::character varying]::text[]))`
+- `invoices_total_kobo_safe`: `CHECK (total_kobo >= 0 AND total_kobo <= '9007199254740991'::bigint)`
+- `invoices_total_matches`: `CHECK (total_kobo::numeric = (hammer_total_kobo::numeric + premium_kobo::numeric + lot_fee_kobo::numeric + vat_kobo::numeric))`
 - `invoices_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
-- `invoices_vat_kobo_safe`: `CHECK (((vat_kobo >= 0) AND (vat_kobo <= '9007199254740991'::bigint)))`
+- `invoices_vat_kobo_safe`: `CHECK (vat_kobo >= 0 AND vat_kobo <= '9007199254740991'::bigint)`
 
 Indexes (including those backing primary/unique keys):
 
@@ -1670,7 +1728,6 @@ Indexes (including those backing primary/unique keys):
 | details              | jsonb                       | No       | '{}'::jsonb                         |
 | created_by_id        | uuid                        | Yes      | —                                   |
 | supplier_id          | uuid                        | Yes      | —                                   |
-| supplier_label       | character varying(60)       | Yes      | —                                   |
 | run_time_minutes     | integer                     | Yes      | —                                   |
 | included             | text[]                      | No       | '{}'::text[]                        |
 | defects              | text[]                      | No       | '{}'::text[]                        |
@@ -1681,6 +1738,7 @@ Indexes (including those backing primary/unique keys):
 | batch_id             | uuid                        | Yes      | —                                   |
 | written_off_at       | timestamp(3) with time zone | Yes      | —                                   |
 | losers_notified_at   | timestamp(3) with time zone | Yes      | —                                   |
+| supplier_label       | character varying(60)       | Yes      | —                                   |
 
 Relations and constraints:
 
@@ -1890,18 +1948,14 @@ Indexes (including those backing primary/unique keys):
 
 Relations and constraints:
 
-- `payments_amount_kobo_safe`: `CHECK (((amount_kobo >= 0) AND (amount_kobo <= '9007199254740991'::bigint)))`
-- `payments_checkout_cancellation_method`: `CHECK (((checkout_cancelled_at IS NULL) OR ((funding_method IS NOT NULL) AND ((funding_method)::text = ANY ((ARRAY['card'::character varying, 'checkout_transfer'::character varying])::text[])) AND (initialization_key IS NOT NULL))))`
-- `payments_currency_ngn`: `CHECK (((currency)::text = 'NGN'::text))`
-- `payments_funding_metadata`: `CHECK ((((funding_method IS NULL) AND (fee_policy IS NULL) AND (card_type IS NULL) AND (initialization_key IS NULL) AND (checkout_url_ciphertext IS NULL) AND (initialization_attempted_at IS NULL) AND (consented_at IS NULL)) OR ((funding_method IS NOT NULL) AND ((funding_method)::text = 'bank_transfer'::text) AND (fee_policy IS NOT NULL) AND ((fee_policy)::text = 'paystack-dva-v1'::text) AND (card_type IS NULL) AND (initialization_key IS NULL) AND (checkout_url_ciphertext IS NULL) AND (initialization_attempted_at IS NULL)) OR ((funding_method IS NOT NULL) AND ((funding_method)::text = 'card'::text) AND (card_type IS NOT NULL) AND ((card_type)::text = ANY ((ARRAY['local'::character varying, 'international'::character varying])::text[])) AND (fee_policy IS NOT NULL) AND ((fee_policy)::text =
-CASE
-WHEN ((card_type)::text = 'local'::text) THEN 'paystack-card-local-v1'::text
-ELSE 'paystack-card-international-v1'::text
-END) AND (initialization_key IS NOT NULL) AND (consented_at IS NOT NULL) AND (fee_kobo IS NOT NULL) AND (credit_kobo IS NOT NULL) AND ((checkout_url_ciphertext IS NULL) OR (initialization_attempted_at IS NOT NULL))) OR ((funding_method IS NOT NULL) AND ((funding_method)::text = 'checkout_transfer'::text) AND (fee_policy IS NOT NULL) AND ((fee_policy)::text = 'paystack-transfer-v1'::text) AND (card_type IS NULL) AND (initialization_key IS NOT NULL) AND (consented_at IS NOT NULL) AND (fee_kobo IS NOT NULL) AND (credit_kobo IS NOT NULL) AND ((checkout_url_ciphertext IS NULL) OR (initialization_attempted_at IS NOT NULL)))))`
-- `payments_net_amount`: `CHECK ((((fee_kobo IS NULL) AND (credit_kobo IS NULL)) OR ((fee_kobo IS NOT NULL) AND (credit_kobo IS NOT NULL) AND (fee_kobo >= 0) AND (credit_kobo > 0) AND ((amount_kobo)::numeric = ((fee_kobo)::numeric + (credit_kobo)::numeric)))))`
+- `payments_amount_kobo_safe`: `CHECK (amount_kobo >= 0 AND amount_kobo <= '9007199254740991'::bigint)`
+- `payments_checkout_cancellation_method`: `CHECK (checkout_cancelled_at IS NULL OR funding_method IS NOT NULL AND (funding_method::text = ANY (ARRAY['card'::character varying, 'checkout_transfer'::character varying]::text[])) AND initialization_key IS NOT NULL)`
+- `payments_currency_ngn`: `CHECK (currency::text = 'NGN'::text)`
+- `payments_funding_metadata`: `CHECK (funding_method IS NULL AND fee_policy IS NULL AND card_type IS NULL AND initialization_key IS NULL AND checkout_url_ciphertext IS NULL AND initialization_attempted_at IS NULL AND consented_at IS NULL OR funding_method IS NOT NULL AND funding_method::text = 'bank_transfer'::text AND fee_policy IS NOT NULL AND fee_policy::text = 'paystack-dva-v1'::text AND card_type IS NULL AND initialization_key IS NULL AND checkout_url_ciphertext IS NULL AND initialization_attempted_at IS NULL OR funding_method IS NOT NULL AND funding_method::text = 'card'::text AND card_type IS NOT NULL AND (card_type::text = ANY (ARRAY['local'::character varying, 'international'::character varying]::text[])) AND fee_policy IS NOT NULL AND fee_policy::text = CASE WHEN card_type::text = 'local'::text THEN 'paystack-card-local-v1'::text ELSE 'paystack-card-international-v1'::text END AND initialization_key IS NOT NULL AND consented_at IS NOT NULL AND fee_kobo IS NOT NULL AND credit_kobo IS NOT NULL AND (checkout_url_ciphertext IS NULL OR initialization_attempted_at IS NOT NULL) OR funding_method IS NOT NULL AND funding_method::text = 'checkout_transfer'::text AND fee_policy IS NOT NULL AND fee_policy::text = 'paystack-transfer-v1'::text AND card_type IS NULL AND initialization_key IS NOT NULL AND consented_at IS NOT NULL AND fee_kobo IS NOT NULL AND credit_kobo IS NOT NULL AND (checkout_url_ciphertext IS NULL OR initialization_attempted_at IS NOT NULL))`
+- `payments_net_amount`: `CHECK (fee_kobo IS NULL AND credit_kobo IS NULL OR fee_kobo IS NOT NULL AND credit_kobo IS NOT NULL AND fee_kobo >= 0 AND credit_kobo > 0 AND amount_kobo::numeric = (fee_kobo::numeric + credit_kobo::numeric))`
 - `payments_pkey`: `PRIMARY KEY (id)`
-- `payments_positive_amount`: `CHECK ((amount_kobo > 0))`
-- `payments_status_allowed`: `CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'verified'::character varying, 'credited'::character varying, 'failed'::character varying])::text[])))`
+- `payments_positive_amount`: `CHECK (amount_kobo > 0)`
+- `payments_status_allowed`: `CHECK (status::text = ANY (ARRAY['pending'::character varying, 'verified'::character varying, 'credited'::character varying, 'failed'::character varying]::text[]))`
 - `payments_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `payments_wallet_id_user_id_fkey`: `FOREIGN KEY (wallet_id, user_id) REFERENCES wallets(id, user_id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 
@@ -2396,18 +2450,18 @@ Indexes (including those backing primary/unique keys):
 
 Relations and constraints:
 
-- `refund_requests_amount_kobo_check`: `CHECK (((amount_kobo >= 1) AND (amount_kobo <= '9007199254740991'::bigint)))`
-- `refund_requests_both_approved`: `CHECK ((((status)::text <> 'approved'::text) OR (first_approved_by_id IS NOT NULL))) NOT VALID`
-- `refund_requests_decided`: `CHECK (((((status)::text = 'requested'::text) = (decided_at IS NULL)) AND ((decided_at IS NULL) = (decided_by_id IS NULL))))`
+- `refund_requests_amount_kobo_check`: `CHECK (amount_kobo >= 1 AND amount_kobo <= '9007199254740991'::bigint)`
+- `refund_requests_both_approved`: `CHECK (status::text <> 'approved'::text OR first_approved_by_id IS NOT NULL) NOT VALID`
+- `refund_requests_decided`: `CHECK ((status::text = 'requested'::text) = (decided_at IS NULL) AND (decided_at IS NULL) = (decided_by_id IS NULL))`
 - `refund_requests_decided_by_id_fkey`: `FOREIGN KEY (decided_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `refund_requests_first_approved_by_id_fkey`: `FOREIGN KEY (first_approved_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
-- `refund_requests_first_pair`: `CHECK (((first_approved_by_id IS NULL) = (first_approved_at IS NULL)))`
+- `refund_requests_first_pair`: `CHECK ((first_approved_by_id IS NULL) = (first_approved_at IS NULL))`
 - `refund_requests_invoice_id_fkey`: `FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `refund_requests_pkey`: `PRIMARY KEY (id)`
-- `refund_requests_reason_check`: `CHECK (((reason)::text = ANY ((ARRAY['not_as_described'::character varying, 'damaged'::character varying, 'missing_item'::character varying, 'duplicate_charge'::character varying, 'goodwill'::character varying, 'other'::character varying])::text[])))`
+- `refund_requests_reason_check`: `CHECK (reason::text = ANY (ARRAY['not_as_described'::character varying, 'damaged'::character varying, 'missing_item'::character varying, 'duplicate_charge'::character varying, 'goodwill'::character varying, 'other'::character varying]::text[]))`
 - `refund_requests_requested_by_id_fkey`: `FOREIGN KEY (requested_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
-- `refund_requests_status_check`: `CHECK (((status)::text = ANY ((ARRAY['requested'::character varying, 'approved'::character varying, 'rejected'::character varying])::text[])))`
-- `refund_requests_two_people`: `CHECK (((first_approved_by_id IS NULL) OR (decided_by_id IS NULL) OR (decided_by_id <> first_approved_by_id)))`
+- `refund_requests_status_check`: `CHECK (status::text = ANY (ARRAY['requested'::character varying, 'approved'::character varying, 'rejected'::character varying]::text[]))`
+- `refund_requests_two_people`: `CHECK (first_approved_by_id IS NULL OR decided_by_id IS NULL OR decided_by_id <> first_approved_by_id)`
 
 Indexes (including those backing primary/unique keys):
 
@@ -2446,8 +2500,6 @@ Indexes (including those backing primary/unique keys):
 
 ## risk_account_states
 
-Fraud and risk state per buyer (2026-11-30): watched by staff, withdrawals held (every new withdrawal goes to finance review until released) and which rule suspended the account, if any.
-
 | Column                   | PostgreSQL type             | Nullable | Default           |
 | ------------------------ | --------------------------- | -------- | ----------------- |
 | user_id                  | uuid                        | No       | —                 |
@@ -2475,8 +2527,6 @@ Indexes (including those backing primary/unique keys):
 
 ## risk_flags
 
-Fraud and risk flags (2026-11-30). One row per problem (unique dedupe key). Evidence is encrypted; related accounts are user IDs. Open flags have no resolution; dismissed or actioned flags record who, when and why.
-
 | Column              | PostgreSQL type             | Nullable | Default                   |
 | ------------------- | --------------------------- | -------- | ------------------------- |
 | id                  | uuid                        | No       | gen_random_uuid()         |
@@ -2496,14 +2546,14 @@ Fraud and risk flags (2026-11-30). One row per problem (unique dedupe key). Evid
 
 Relations and constraints:
 
-- `risk_flags_auto_action_check`: `CHECK (((auto_action)::text = ANY ((ARRAY['none'::character varying, 'held'::character varying, 'suspended'::character varying])::text[])))`
-- `risk_flags_check`: `CHECK ((((status)::text = 'open'::text) = (resolved_at IS NULL)))`
+- `risk_flags_auto_action_check`: `CHECK (auto_action::text = ANY (ARRAY['none'::character varying, 'held'::character varying, 'suspended'::character varying]::text[]))`
+- `risk_flags_check`: `CHECK ((status::text = 'open'::text) = (resolved_at IS NULL))`
 - `risk_flags_dedupe_key_key`: `UNIQUE (dedupe_key)`
 - `risk_flags_pkey`: `PRIMARY KEY (id)`
 - `risk_flags_resolved_by_id_fkey`: `FOREIGN KEY (resolved_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `risk_flags_rule_key_fkey`: `FOREIGN KEY (rule_key) REFERENCES risk_rules(key) ON UPDATE RESTRICT ON DELETE RESTRICT`
-- `risk_flags_severity_check`: `CHECK (((severity)::text = ANY ((ARRAY['high'::character varying, 'medium'::character varying, 'low'::character varying])::text[])))`
-- `risk_flags_status_check`: `CHECK (((status)::text = ANY ((ARRAY['open'::character varying, 'dismissed'::character varying, 'actioned'::character varying])::text[])))`
+- `risk_flags_severity_check`: `CHECK (severity::text = ANY (ARRAY['high'::character varying, 'medium'::character varying, 'low'::character varying]::text[]))`
+- `risk_flags_status_check`: `CHECK (status::text = ANY (ARRAY['open'::character varying, 'dismissed'::character varying, 'actioned'::character varying]::text[]))`
 - `risk_flags_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `risk_flags_withdrawal_id_fkey`: `FOREIGN KEY (withdrawal_id) REFERENCES withdrawals(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 
@@ -2516,8 +2566,6 @@ Indexes (including those backing primary/unique keys):
 - `risk_flags_user_idx`: `CREATE INDEX risk_flags_user_idx ON public.risk_flags USING btree (user_id, created_at DESC, id)`
 
 ## risk_rules
-
-Fraud and risk rules (2026-11-30): on/off, severity, automatic action and numeric settings per rule, edited by admins with a revision check.
 
 | Column        | PostgreSQL type             | Nullable | Default           |
 | ------------- | --------------------------- | -------- | ----------------- |
@@ -2532,10 +2580,10 @@ Fraud and risk rules (2026-11-30): on/off, severity, automatic action and numeri
 
 Relations and constraints:
 
-- `risk_rules_action_check`: `CHECK (((action)::text = ANY ((ARRAY['flag'::character varying, 'hold_withdrawals'::character varying, 'suspend'::character varying])::text[])))`
+- `risk_rules_action_check`: `CHECK (action::text = ANY (ARRAY['flag'::character varying, 'hold_withdrawals'::character varying, 'suspend'::character varying]::text[]))`
 - `risk_rules_pkey`: `PRIMARY KEY (key)`
-- `risk_rules_revision_check`: `CHECK (((revision >= 0) AND (revision < 2147483647)))`
-- `risk_rules_severity_check`: `CHECK (((severity)::text = ANY ((ARRAY['high'::character varying, 'medium'::character varying, 'low'::character varying])::text[])))`
+- `risk_rules_revision_check`: `CHECK (revision >= 0 AND revision < 2147483647)`
+- `risk_rules_severity_check`: `CHECK (severity::text = ANY (ARRAY['high'::character varying, 'medium'::character varying, 'low'::character varying]::text[]))`
 - `risk_rules_updated_by_id_fkey`: `FOREIGN KEY (updated_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 
 Indexes (including those backing primary/unique keys):
@@ -2543,8 +2591,6 @@ Indexes (including those backing primary/unique keys):
 - `risk_rules_pkey`: `CREATE UNIQUE INDEX risk_rules_pkey ON public.risk_rules USING btree (key)`
 
 ## risk_scan_cursors
-
-Fraud and risk scan positions (2026-11-30): one row per source (sign-ins, bids, approved bid cancellations, refund requests, disputes) so the minute-by-minute scan never misses or repeats work.
 
 | Column     | PostgreSQL type             | Nullable | Default           |
 | ---------- | --------------------------- | -------- | ----------------- |
@@ -2556,7 +2602,7 @@ Fraud and risk scan positions (2026-11-30): one row per source (sign-ins, bids, 
 Relations and constraints:
 
 - `risk_scan_cursors_pkey`: `PRIMARY KEY (source)`
-- `risk_scan_cursors_source_check`: `CHECK (((source)::text = ANY ((ARRAY['sessions'::character varying, 'bids'::character varying, 'cancellations'::character varying, 'refunds'::character varying, 'disputes'::character varying])::text[])))`
+- `risk_scan_cursors_source_check`: `CHECK (source::text = ANY (ARRAY['sessions'::character varying, 'bids'::character varying, 'cancellations'::character varying, 'refunds'::character varying, 'disputes'::character varying]::text[]))`
 
 Indexes (including those backing primary/unique keys):
 
@@ -2659,7 +2705,7 @@ Indexes (including those backing primary/unique keys):
 
 Relations and constraints:
 
-- `staff_activity_events_kind_check`: `CHECK (((kind)::text = ANY ((ARRAY['withdrawal.review'::character varying, 'bid-cancellation.review'::character varying, 'support.open'::character varying, 'support.reply'::character varying, 'sale.completed'::character varying, 'workspace.changed'::character varying, 'bidding.paused'::character varying, 'bidding.resumed'::character varying, 'risk.flag'::character varying])::text[])))`
+- `staff_activity_events_kind_check`: `CHECK (kind::text = ANY (ARRAY['withdrawal.review'::character varying, 'bid-cancellation.review'::character varying, 'support.open'::character varying, 'support.reply'::character varying, 'sale.completed'::character varying, 'workspace.changed'::character varying, 'bidding.paused'::character varying, 'bidding.resumed'::character varying, 'risk.flag'::character varying]::text[]))`
 - `staff_activity_events_pkey`: `PRIMARY KEY (id)`
 - `staff_activity_events_source_key_key`: `UNIQUE (source_key)`
 
@@ -2805,8 +2851,8 @@ Indexes (including those backing primary/unique keys):
 
 Relations and constraints:
 
-- `staff_role_permissions`: `CHECK (((permissions <@ ARRAY['dashboard.view'::text, 'inventory.read'::text, 'inventory.write'::text, 'auctions.manage'::text, 'pickup.manage'::text, 'buyers.read'::text, 'buyers.manage'::text, 'support.manage'::text, 'finance.read'::text, 'refunds.manage'::text, 'withdrawals.manage'::text, 'wallet.manage'::text, 'fees.manage'::text, 'bids.cancel'::text, 'audit.read'::text, 'records.archive'::text, 'staff.manage'::text, 'records.purge'::text, 'setup.manage'::text, 'setup.read'::text, 'bids.read'::text, 'storage.manage'::text, 'storage.adjust'::text, 'lots.relist'::text, 'lots.delete'::text, 'batches.read'::text, 'batches.receive'::text, 'batches.manage'::text, 'batches.costs'::text, 'suppliers.read'::text, 'suppliers.bank'::text, 'lots.cost'::text, 'invoices.read'::text, 'invoices.manage'::text, 'refunds.request'::text, 'company.manage'::text, 'risk.read'::text, 'risk.manage'::text]) AND (revision > 0)))`
-- `staff_role_root_permissions`: `CHECK (((((key)::text = 'admin'::text) AND built_in) OR (NOT (permissions && ARRAY['staff.manage'::text, 'records.purge'::text]))))`
+- `staff_role_permissions`: `CHECK (permissions <@ ARRAY['dashboard.view'::text, 'inventory.read'::text, 'inventory.write'::text, 'auctions.manage'::text, 'pickup.manage'::text, 'buyers.read'::text, 'buyers.manage'::text, 'support.manage'::text, 'finance.read'::text, 'refunds.manage'::text, 'withdrawals.manage'::text, 'wallet.manage'::text, 'fees.manage'::text, 'bids.cancel'::text, 'audit.read'::text, 'records.archive'::text, 'staff.manage'::text, 'records.purge'::text, 'setup.manage'::text, 'setup.read'::text, 'bids.read'::text, 'storage.manage'::text, 'storage.adjust'::text, 'lots.relist'::text, 'lots.delete'::text, 'batches.read'::text, 'batches.receive'::text, 'batches.manage'::text, 'batches.costs'::text, 'suppliers.read'::text, 'suppliers.bank'::text, 'lots.cost'::text, 'invoices.read'::text, 'invoices.manage'::text, 'refunds.request'::text, 'company.manage'::text, 'risk.read'::text, 'risk.manage'::text] AND revision > 0)`
+- `staff_role_root_permissions`: `CHECK (key::text = 'admin'::text AND built_in OR NOT permissions && ARRAY['staff.manage'::text, 'records.purge'::text])`
 - `staff_roles_created_by_id_fkey`: `FOREIGN KEY (created_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `staff_roles_pkey`: `PRIMARY KEY (id)`
 
@@ -3074,6 +3120,10 @@ Indexes (including those backing primary/unique keys):
 | hidden_from_staff_directory | boolean                     | No       | false                           |
 | saved_search_digest         | boolean                     | No       | true                            |
 | ending_soon_reminders       | boolean                     | No       | true                            |
+| email_status                | character varying(12)       | No       | 'ok'::character varying         |
+| email_status_at             | timestamp(3) with time zone | Yes      | —                               |
+| marketing_opt_in            | boolean                     | No       | false                           |
+| marketing_opt_in_at         | timestamp(3) with time zone | Yes      | —                               |
 
 Relations and constraints:
 
@@ -3081,6 +3131,7 @@ Relations and constraints:
 - `users_authenticator_version_check`: `CHECK (authenticator_version >= 0)`
 - `users_bvn_envelope`: `CHECK (bvn_ciphertext IS NULL AND bvn_hash IS NULL OR octet_length(bvn_ciphertext) >= 29 AND bvn_hash::text ~ '^[a-f0-9]{64}$'::text AND bvn_ciphertext IS NOT NULL AND bvn_hash IS NOT NULL)`
 - `users_email_envelope`: `CHECK (email_ciphertext IS NULL AND email_hash IS NULL OR octet_length(email_ciphertext) >= 29 AND email_hash::text ~ '^[a-f0-9]{64}$'::text AND email_ciphertext IS NOT NULL AND email_hash IS NOT NULL)`
+- `users_email_status_check`: `CHECK (email_status::text = ANY (ARRAY['ok'::character varying, 'bounced'::character varying, 'complained'::character varying]::text[]))`
 - `users_email_verification_requires_email`: `CHECK (email_verified_at IS NULL OR email_hash IS NOT NULL)`
 - `users_identity_required`: `CHECK (phone_hash IS NOT NULL OR email_hash IS NOT NULL)`
 - `users_kyc_status_allowed`: `CHECK (kyc_status::text = ANY (ARRAY['unverified'::character varying, 'pending'::character varying, 'verified'::character varying, 'rejected'::character varying]::text[]))`

@@ -46,6 +46,8 @@ export const requestCodeSchema = z.discriminatedUnion('purpose', [
       password: buyerPasswordSchema,
       name: z.string().trim().min(1).max(120),
       website: z.string().max(200).optional(),
+      /** "Send me news and offers", unticked by default (2026-12-01). */
+      newsAndOffers: z.boolean().optional(),
     })
     .strict(),
   z

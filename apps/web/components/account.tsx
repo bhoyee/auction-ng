@@ -23,6 +23,7 @@ import {
 } from '@auction-ng/ui/web/profile';
 import { apiUrl, useBuyer } from '../lib/session';
 import { useOnline } from '../lib/network';
+import { EmailChoices } from './email-choices';
 
 export function Account() {
   const { tokens } = useBuyer();
@@ -163,6 +164,12 @@ function AccountForm() {
               </Button>
             </ProfileActions>
           </form>
+        </ProfileSection>
+        <ProfileSection
+          title="Email choices"
+          description="Choose whether we email you about deals and new stock."
+        >
+          <EmailChoices />
         </ProfileSection>
         <ProfileSection
           title="Change password"

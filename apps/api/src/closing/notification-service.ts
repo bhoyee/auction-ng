@@ -45,7 +45,8 @@ import {
   withdrawalEmail,
   withdrawalMailSchema,
 } from '../withdrawals/withdrawal-email';
-import type { MailDelivery } from '../email/mail-delivery';
+import type { EmailMessage, MailDelivery } from '../email/mail-delivery';
+import { sendLogged } from '../email/email-service';
 import {
   WELCOME_TEMPLATE,
   welcomeEmail,
@@ -264,6 +265,18 @@ export class NotificationService {
             });
             continue;
           }
+          // Logged in the person's email history; not sent to an address
+          // that bounced or complained (2026-12-01).
+          const send = (content: EmailMessage) =>
+            sendLogged(tx, delivery, {
+              userId: row.userId,
+              to: email,
+              kind: 'service',
+              content,
+              templateKey: row.template,
+              notificationId: row.id,
+              idempotencyKey: `auction-ng/notification/${row.id}`,
+            });
           if (row.template === WATCH_ENDING_TEMPLATE) {
             // Items bid on, unwatched or closed since are left out; nothing
             // is sent when none are left or reminders were switched off.
@@ -274,18 +287,13 @@ export class NotificationService {
             const content = found
               ? watchEndingEmail(found.items, found.user?.name)
               : null;
-            if (!content) {
+            if (!content || !(await send(content))) {
               await tx.notification.update({
                 where: { id },
                 data: { status: 'failed' },
               });
               continue;
             }
-            await delivery.send(
-              email,
-              content,
-              `auction-ng/notification/${row.id}`,
-            );
             await tx.notification.update({
               where: { id },
               data: { status: 'sent', sentAt: new Date() },
@@ -297,7 +305,8 @@ export class NotificationService {
             const mail = staffInviteMailSchema.safeParse(payload.message);
             if (
               !mail.success ||
-              !(await staffInviteStillValid(tx, mail.data))
+              !(await staffInviteStillValid(tx, mail.data)) ||
+              !(await send(staffInviteEmail(mail.data)))
             ) {
               await tx.notification.update({
                 where: { id },
@@ -305,11 +314,6 @@ export class NotificationService {
               });
               continue;
             }
-            await delivery.send(
-              email,
-              staffInviteEmail(mail.data),
-              `auction-ng/notification/${row.id}`,
-            );
             // The one-time link is not kept once the email has gone.
             const kept = {
               name: mail.data.name,
@@ -354,18 +358,13 @@ export class NotificationService {
                     user.name,
                   )
                 : null;
-            if (!content) {
+            if (!content || !(await send(content))) {
               await tx.notification.update({
                 where: { id },
                 data: { status: 'failed' },
               });
               continue;
             }
-            await delivery.send(
-              email,
-              content,
-              `auction-ng/notification/${row.id}`,
-            );
             await tx.notification.update({
               where: { id },
               data: { status: 'sent', sentAt: new Date() },
@@ -428,8 +427,7 @@ export class NotificationService {
             }
             payload.message = message;
           }
-          await delivery.send(
-            email,
+          const sent = await send(
             row.template === WELCOME_TEMPLATE
               ? welcomeEmail(welcomeMailSchema.parse(payload.message))
               : row.template === 'lot-message-v1'
@@ -487,8 +485,14 @@ export class NotificationService {
                                               ),
                                               extras,
                                             ),
-            `auction-ng/notification/${row.id}`,
           );
+          if (!sent) {
+            await tx.notification.update({
+              where: { id },
+              data: { status: 'failed' },
+            });
+            continue;
+          }
           await tx.notification.update({
             where: { id },
             data: {
