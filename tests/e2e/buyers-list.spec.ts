@@ -236,7 +236,7 @@ test('lists buyers with cards, tabs, masked phones, strikes and status, with scr
     .first()
     .click();
   await expect.poll(() => state.seen.at(-1)?.tab).toBe('suspended');
-  await page.getByLabel('Strikes').selectOption('3');
+  await page.getByLabel('Strikes', { exact: true }).selectOption('3');
   await expect.poll(() => state.seen.at(-1)?.strikes).toBe('3');
   await page.getByLabel('Sort by').selectOption('won');
   await expect.poll(() => state.seen.at(-1)?.sort).toBe('won');
