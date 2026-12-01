@@ -140,6 +140,45 @@ export class VisitService {
       visit: p.visit ? visitView(p.visit) : null,
     });
   }
+  /** Counts beside the pickup desk tabs (2026-12-01). */
+  async deskCounts(actorId: string) {
+    return this.ledger.db.$transaction(async (tx) => {
+      await this.staff(tx, actorId);
+      // Midnight in Lagos (UTC+1, no daylight saving).
+      const now = this.now().getTime();
+      const midnight = new Date(
+        Math.floor((now + 3_600_000) / 86_400_000) * 86_400_000 - 3_600_000,
+      );
+      const [queue, awaitingCollection, collected] = await Promise.all([
+        tx.pickupVisit.count({ where: { status: 'waiting' } }),
+        tx.invoiceLine.count({
+          where: {
+            lot: { status: 'closed' },
+            collection: null,
+            invoice: {
+              status: 'paid',
+              fulfilment: {
+                is: {
+                  type: 'pickup',
+                  status: { in: [...awaitingPickupStatuses] },
+                  collectedAt: null,
+                },
+              },
+            },
+          },
+        }),
+        tx.$queryRaw<{ n: bigint }[]>`
+          SELECT count(*) AS n FROM pickup_collection_items ci
+          JOIN pickup_collection_receipts r ON r.id = ci.receipt_id
+          WHERE r.created_at >= ${midnight}`,
+      ]);
+      return {
+        queue,
+        awaitingCollection,
+        collectedToday: Number(collected[0]?.n ?? 0),
+      };
+    });
+  }
   private async staff(tx: Tx, id: string) {
     await requireStaffPermission(tx, id, 'pickup.manage');
   }

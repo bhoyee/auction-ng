@@ -136,6 +136,14 @@ export function FraudRisk({
   const [flag, setFlag] = useState<RiskFlag>();
   const [account, setAccount] = useState<string>();
   const [notice, setNotice] = useState('');
+  // Live search by buyer name or full email (2026-12-01), applied to the
+  // open tab a moment after typing stops.
+  const [search, setSearch] = useState('');
+  const [q, setQ] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setQ(search.trim()), 300);
+    return () => clearTimeout(t);
+  }, [search]);
   const refresh = useCallback(() => setVersion((v) => v + 1), []);
   const [linkedFlag] = useState(() =>
     typeof window === 'undefined'
@@ -221,9 +229,26 @@ export function FraudRisk({
           </button>
         ))}
       </div>
+      {tab !== 'rules' && (
+        <div className="lv-risk-search">
+          <Input
+            type="search"
+            label="Search buyers"
+            placeholder="Name, or full email address"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            hint={
+              q
+                ? `Showing results for “${q}”.`
+                : 'Filters this tab as you type.'
+            }
+          />
+        </div>
+      )}
       {tab === 'flags' && (
         <FlagsPanel
           client={client}
+          q={q}
           version={version}
           linkedFlag={linkedFlag}
           onOpen={setFlag}
@@ -233,6 +258,7 @@ export function FraudRisk({
         <AccountsPanel
           key={tab}
           client={client}
+          q={q}
           view={tab}
           version={version}
           onOpen={setAccount}
@@ -241,6 +267,7 @@ export function FraudRisk({
       {tab === 'strikes' && (
         <StrikesPanel
           client={client}
+          q={q}
           version={version}
           online={online}
           canRevoke={canBuyers}
@@ -373,11 +400,13 @@ function ListState({
 
 function FlagsPanel({
   client,
+  q,
   version,
   linkedFlag,
   onOpen,
 }: {
   client: Client;
+  q: string;
   version: number;
   linkedFlag: string | null;
   onOpen: (flag: RiskFlag) => void;
@@ -393,9 +422,10 @@ function FlagsPanel({
         status,
         severity: severity || undefined,
         rule: rule || undefined,
+        q: q || undefined,
         cursor,
       }),
-    [client, status, severity, rule, version],
+    [client, status, severity, rule, q, version],
   );
   const [opened, setOpened] = useState(false);
   useEffect(() => {
@@ -444,9 +474,11 @@ function FlagsPanel({
         error={page.error}
         loading={page.loading}
         empty={
-          status === 'open'
-            ? 'No open flags. Nothing needs reviewing right now.'
-            : 'No flags here yet.'
+          q
+            ? `No flags for buyers matching “${q}”.`
+            : status === 'open'
+              ? 'No open flags. Nothing needs reviewing right now.'
+              : 'No flags here yet.'
         }
         onRetry={() => page.read()}
       />
@@ -495,24 +527,28 @@ function FlagsPanel({
 
 function AccountsPanel({
   client,
+  q,
   view,
   version,
   onOpen,
 }: {
   client: Client;
+  q: string;
   view: 'watched' | 'held' | 'suspended';
   version: number;
   onOpen: (userId: string) => void;
 }) {
   const page = usePage(
-    (cursor) => client.accounts({ view, cursor }),
-    [client, view, version],
+    (cursor) => client.accounts({ view, q: q || undefined, cursor }),
+    [client, view, q, version],
   );
-  const empty = {
-    watched: 'No accounts are being watched.',
-    held: 'No accounts have withdrawals on hold.',
-    suspended: 'No buyer accounts are suspended.',
-  }[view];
+  const empty = q
+    ? `No buyers matching “${q}” here.`
+    : {
+        watched: 'No accounts are being watched.',
+        held: 'No accounts have withdrawals on hold.',
+        suspended: 'No buyer accounts are suspended.',
+      }[view];
   return (
     <div className="lv-risk-panel">
       <ListState
@@ -578,20 +614,22 @@ function accountLine(a: RiskAccountRow, view: string) {
 
 function StrikesPanel({
   client,
+  q,
   version,
   online,
   canRevoke,
   onDone,
 }: {
   client: Client;
+  q: string;
   version: number;
   online: boolean;
   canRevoke: boolean;
   onDone: (message: string) => void;
 }) {
   const page = usePage(
-    (cursor) => client.strikes({ cursor }),
-    [client, version],
+    (cursor) => client.strikes({ q: q || undefined, cursor }),
+    [client, q, version],
   );
   return (
     <div className="lv-risk-panel">
@@ -599,7 +637,11 @@ function StrikesPanel({
         items={page.items}
         error={page.error}
         loading={page.loading}
-        empty="No strikes have been issued."
+        empty={
+          q
+            ? `No strikes for buyers matching “${q}”.`
+            : 'No strikes have been issued.'
+        }
         onRetry={() => page.read()}
       />
       {!!page.items?.length && (

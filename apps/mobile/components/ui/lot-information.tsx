@@ -13,6 +13,7 @@ import { ConditionBadge } from './condition-badge';
 import { n } from './native-styles';
 import { colors } from './styles';
 import { productInformationRows } from '../../lib/product-information';
+import { useConditionGuide } from '../../lib/conditions';
 
 /**
  * The item page's information sections in the website's order and layout
@@ -75,6 +76,7 @@ export function ConditionSection({
   condition: Condition;
   demo: boolean;
 }) {
+  const own = useConditionGuide().find((g) => g.key === condition);
   return (
     <View style={n.surface}>
       <Body tone="section" accessibilityRole="header">
@@ -83,6 +85,12 @@ export function ConditionSection({
       <View style={s.badge}>
         <ConditionBadge condition={condition} />
       </View>
+      {own && (
+        <Body style={s.copy}>
+          <Body style={s.strong}>This item is {own.label.toLowerCase()}:</Body>{' '}
+          {own.meaning}
+        </Body>
+      )}
       <Body style={s.copy}>
         Read the description and examine every photo for what is included, any
         wear and missing parts.{' '}
@@ -121,6 +129,7 @@ export function DealPolicies({
   fixedPriceAvailable: boolean;
   pickupStorage?: { dailyKobo: number; capKobo: number } | null;
 }) {
+  const guide = useConditionGuide();
   const items: { title: string; body: React.ReactNode }[] = [
     ...(pickupStorage
       ? [
@@ -138,11 +147,12 @@ export function DealPolicies({
       title: 'Item condition',
       body: (
         <>
-          <View style={[s.badges, s.badgeGap]}>
-            {databaseValues.lotConditions.map((grade) => (
-              <ConditionBadge key={grade} condition={grade} />
-            ))}
-          </View>
+          {guide.map((grade) => (
+            <View key={grade.key} style={s.gradeRow}>
+              <ConditionBadge condition={grade.key} />
+              <Body style={[s.copy, s.gradeText]}>{grade.meaning}</Body>
+            </View>
+          ))}
           <Body style={s.copy}>
             Use the condition assigned to this item and read its photos and
             description. Open-box or untested does not mean fully functional.
@@ -235,6 +245,14 @@ const s = StyleSheet.create({
   copy: { fontSize: 14, lineHeight: 21, marginTop: 4 },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: t.spacing.sm },
   badgeGap: { marginTop: 6, marginBottom: 2 },
+  strong: { fontWeight: '700' },
+  gradeRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: t.spacing.sm,
+    marginTop: 8,
+  },
+  gradeText: { flex: 1, marginTop: 0 },
   policy: {
     paddingVertical: 12,
     borderBottomWidth: 1,

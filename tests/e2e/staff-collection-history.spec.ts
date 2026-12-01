@@ -73,9 +73,7 @@ async function fixture(page: Page) {
     });
   });
   await page.goto(url + '/?section=pickup');
-  await page
-    .getByRole('button', { name: 'Collected items', exact: true })
-    .click();
+  await page.getByRole('button', { name: /^Collected items/ }).click();
   await expect(
     page.getByText('Collected phone 0', { exact: true }),
   ).toBeVisible();

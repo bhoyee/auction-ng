@@ -28,6 +28,18 @@ export const conditionDefaults: Record<
   untested: { label: 'Untested', colour: 'amber' },
 };
 
+// What each grade means for buyers (2026-12-01), used when the meanings
+// staff keep in Lot setup could not be loaded.
+export const conditionMeaningDefaults: Record<ConditionKey, string> = {
+  new: 'Unused, in the original sealed packaging.',
+  like_new: 'Opened but unused or barely used, with no visible wear.',
+  open_box:
+    'Box opened or damaged; the item works and may be missing small extras.',
+  damaged: 'Visible damage or a known fault, described in the listing.',
+  untested:
+    'Not checked by staff. Sold as seen, with no promise that it works.',
+};
+
 export const publicConditionSchema = z
   .object({
     key: z.enum(databaseValues.lotConditions),

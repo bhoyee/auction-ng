@@ -2,6 +2,7 @@
 import { SupplierLabelTag } from '@auction-ng/ui/web/supplier-label';
 import { useEffect, useRef, useState } from 'react';
 import { createPickupVisitClient } from '@auction-ng/api-client/pickup-visits';
+import type { PickupDeskCounts } from '@auction-ng/shared/pickup-visit-schemas';
 import { ApiError } from '@auction-ng/api-client/auth';
 import type {
   PickupVisit,
@@ -36,9 +37,49 @@ export function PickupArrivals(props: {
     props.arrival ? 'desk' : 'prepare',
   );
   const [waiting, setWaiting] = useState<number>();
+  // Counts beside every tab, so staff see the figures at a glance
+  // (2026-12-01). Refreshed every 30 seconds and on staff updates.
+  const [counts, setCounts] = useState<PickupDeskCounts>();
+  useEffect(() => {
+    let active = true;
+    const read = () => {
+      if (document.hidden || !navigator.onLine) return;
+      createPickupVisitClient(apiUrl, {
+        accessToken: props.accessToken,
+        deviceId: props.deviceId,
+      })
+        .deskCounts()
+        .then((value) => active && setCounts(value))
+        .catch(() => {
+          // Keep the last counts; the lists show their own errors.
+        });
+    };
+    read();
+    const timer = setInterval(read, 30_000);
+    for (const e of ['giddydeal:staff-refresh', 'focus', 'online'])
+      window.addEventListener(e, read);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      for (const e of ['giddydeal:staff-refresh', 'focus', 'online'])
+        window.removeEventListener(e, read);
+    };
+  }, [props.accessToken, props.deviceId]);
   useEffect(() => {
     if (props.arrival) setTab('desk');
   }, [props.arrival]);
+  const tabCount = {
+    prepare: waiting,
+    desk: counts?.queue,
+    storage: counts?.awaitingCollection,
+    collected: counts?.collectedToday,
+  } as const;
+  const countLabel = {
+    prepare: 'waiting',
+    desk: 'buyers waiting',
+    storage: 'awaiting collection',
+    collected: 'collected today',
+  } as const;
   const tabs = [
     ['prepare', 'Prepare items'],
     ['desk', 'Pickup queue'],
@@ -48,7 +89,11 @@ export function PickupArrivals(props: {
   return (
     <>
       <PickupAppLink />
-      <div className="lv-staff-tabs" aria-label="Pickup desk views">
+      <div
+        className="lv-staff-tabs lv-pickup-tabs"
+        role="group"
+        aria-label="Pickup desk views"
+      >
         {tabs.map(([id, label]) => (
           <button
             key={id}
@@ -57,11 +102,14 @@ export function PickupArrivals(props: {
             onClick={() => setTab(id)}
           >
             {label}
-            {id === 'prepare' && !!waiting && (
-              <span className="lv-pickup-tab-count">
+            {tabCount[id] !== undefined && (
+              <span
+                className="lv-pickup-tab-count"
+                title={`${tabCount[id]} ${countLabel[id]}`}
+              >
                 <span className="sr-only">, </span>
-                {waiting}
-                <span className="sr-only"> waiting</span>
+                {tabCount[id]}
+                <span className="sr-only"> {countLabel[id]}</span>
               </span>
             )}
           </button>

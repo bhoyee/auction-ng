@@ -53,6 +53,7 @@ export function createRiskClient(
         severity?: 'high' | 'medium' | 'low';
         rule?: string;
         userId?: string;
+        q?: string;
         cursor?: string;
         limit?: number;
       } = {},
@@ -63,6 +64,7 @@ export function createRiskClient(
     },
     async accounts(input: {
       view: 'watched' | 'suspended' | 'held';
+      q?: string;
       cursor?: string;
       limit?: number;
     }) {
@@ -75,7 +77,7 @@ export function createRiskClient(
         await request('/admin/risk/accounts/' + encodeURIComponent(userId)),
       );
     },
-    async strikes(input: { cursor?: string; limit?: number } = {}) {
+    async strikes(input: { q?: string; cursor?: string; limit?: number } = {}) {
       return riskStrikePageSchema.parse(
         await request('/admin/risk/strikes?' + query(input)),
       );

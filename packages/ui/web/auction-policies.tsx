@@ -1,4 +1,4 @@
-import { COLLECTION_POLICY, databaseValues } from '@auction-ng/shared';
+import { COLLECTION_POLICY } from '@auction-ng/shared';
 import {
   DEFAULT_FEE_RULES,
   type FeeRules,
@@ -6,6 +6,8 @@ import {
 } from '@auction-ng/shared/fees';
 import { formatNaira } from '@auction-ng/shared/money';
 import { ConditionBadge } from './auction';
+import { useConditionGuide } from './conditions';
+import type { ConditionKey } from '@auction-ng/shared/conditions';
 
 const percent = (bps: number) =>
   new Intl.NumberFormat('en-NG', {
@@ -18,13 +20,18 @@ export function AuctionPolicies({
   feesUnavailable = false,
   fixedPriceAvailable,
   pickupStorage,
+  condition,
 }: {
+  /** This item's grade, explained first (2026-12-01). */
+  condition?: ConditionKey;
   startPriceKobo: number;
   rules?: FeeRules;
   feesUnavailable?: boolean;
   fixedPriceAvailable: boolean;
   pickupStorage?: { dailyKobo: number; capKobo: number } | null;
 }) {
+  const guide = useConditionGuide();
+  const own = condition && guide.find((g) => g.key === condition);
   return (
     <div className="agn-auction-policies">
       <dl>
@@ -54,11 +61,23 @@ export function AuctionPolicies({
         <div>
           <dt>Item condition</dt>
           <dd>
-            <div className="agn-auction-policy-grades">
-              {databaseValues.lotConditions.map((condition) => (
-                <ConditionBadge key={condition} condition={condition} />
+            {own && (
+              <p className="agn-condition-own">
+                <ConditionBadge condition={own.key} />
+                <span>
+                  <strong>This item is {own.label.toLowerCase()}:</strong>{' '}
+                  {own.meaning}
+                </span>
+              </p>
+            )}
+            <ul className="agn-condition-guide">
+              {guide.map((grade) => (
+                <li key={grade.key}>
+                  <ConditionBadge condition={grade.key} />
+                  <span>{grade.meaning}</span>
+                </li>
               ))}
-            </div>
+            </ul>
             Use the condition assigned to this item and read its photos and
             description. Open-box or untested does not mean fully functional.
             See the <a href="/help#condition-grades">condition grades</a> and{' '}

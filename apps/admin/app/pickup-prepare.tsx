@@ -44,6 +44,8 @@ const paidFormat = new Intl.DateTimeFormat('en-GB', {
   hourCycle: 'h23',
 });
 
+// Turn back on once staff scan item labels at the desk.
+const ITEM_SCAN_ENABLED = false;
 export function PickupPrepare({
   accessToken,
   deviceId,
@@ -351,52 +353,56 @@ export function PickupPrepare({
         </StaffMessage>
       )}
 
-      <form
-        className="lv-pickup-scan"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void lookup();
-        }}
-      >
-        <ScanLine
-          size={22}
-          aria-hidden="true"
-          className="lv-pickup-scan-icon"
-        />
-        <label htmlFor="prepare-scan">
-          <strong>Scan or type item ID</strong>
-          <span>Each scan adds the item to your selection.</span>
-        </label>
-        <input
-          id="prepare-scan"
-          ref={scanField}
-          value={scan}
-          onChange={(e) => setScan(e.target.value)}
-          placeholder="e.g. LV8Q7R6P"
-          autoComplete="off"
-          autoCapitalize="characters"
-          spellCheck={false}
-          maxLength={200}
-        />
-        <Button type="submit" busy={scanBusy} disabled={!scan.trim()}>
-          Add item
-        </Button>
-        {scanNote && (
-          <p
-            className={
-              'lv-pickup-scan-note lv-pickup-scan-note--' + scanNote.tone
-            }
-            role={scanNote.tone === 'error' ? 'alert' : 'status'}
-          >
-            {scanNote.tone === 'success' ? (
-              <CheckCircle2 size={16} aria-hidden="true" />
-            ) : (
-              <AlertTriangle size={16} aria-hidden="true" />
-            )}
-            {scanNote.text}
-          </p>
-        )}
-      </form>
+      {/* Item scanning is hidden for now (owner request 2026-12-01): paid
+          items arrive in this list by themselves. */}
+      {ITEM_SCAN_ENABLED && (
+        <form
+          className="lv-pickup-scan"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void lookup();
+          }}
+        >
+          <ScanLine
+            size={22}
+            aria-hidden="true"
+            className="lv-pickup-scan-icon"
+          />
+          <label htmlFor="prepare-scan">
+            <strong>Scan or type item ID</strong>
+            <span>Each scan adds the item to your selection.</span>
+          </label>
+          <input
+            id="prepare-scan"
+            ref={scanField}
+            value={scan}
+            onChange={(e) => setScan(e.target.value)}
+            placeholder="e.g. LV8Q7R6P"
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            maxLength={200}
+          />
+          <Button type="submit" busy={scanBusy} disabled={!scan.trim()}>
+            Add item
+          </Button>
+          {scanNote && (
+            <p
+              className={
+                'lv-pickup-scan-note lv-pickup-scan-note--' + scanNote.tone
+              }
+              role={scanNote.tone === 'error' ? 'alert' : 'status'}
+            >
+              {scanNote.tone === 'success' ? (
+                <CheckCircle2 size={16} aria-hidden="true" />
+              ) : (
+                <AlertTriangle size={16} aria-hidden="true" />
+              )}
+              {scanNote.text}
+            </p>
+          )}
+        </form>
+      )}
 
       <div className="lv-pickup-card">
         <div className="lv-pickup-card-head">

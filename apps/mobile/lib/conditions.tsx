@@ -9,6 +9,7 @@ import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   conditionDefaults,
+  conditionMeaningDefaults,
   publicConditionListSchema,
   type ConditionKey,
   type PublicCondition,
@@ -59,6 +60,24 @@ export function ConditionsProvider({ children }: { children: ReactNode }) {
     };
   }, []);
   return <Conditions.Provider value={items}>{children}</Conditions.Provider>;
+}
+
+// Every grade with what it means for buyers, in staff order (2026-12-01).
+export function useConditionGuide() {
+  const items = useContext(Conditions);
+  return items.length
+    ? items
+        .filter((c) => c.active)
+        .map((c) => ({
+          key: c.key,
+          label: c.label,
+          meaning: c.meaning || conditionMeaningDefaults[c.key],
+        }))
+    : (Object.keys(conditionDefaults) as ConditionKey[]).map((key) => ({
+        key,
+        label: conditionDefaults[key].label,
+        meaning: conditionMeaningDefaults[key],
+      }));
 }
 
 export function useConditionDisplay(key: ConditionKey) {

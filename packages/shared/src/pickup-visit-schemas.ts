@@ -124,6 +124,15 @@ export const collectionHistoryInputSchema = z
     q: z.string().trim().max(120).default(''),
   })
   .strict();
+// Counts beside the staff pickup desk tabs (2026-12-01).
+export const pickupDeskCountsSchema = z
+  .object({
+    queue: z.number().int().nonnegative(),
+    awaitingCollection: z.number().int().nonnegative(),
+    collectedToday: z.number().int().nonnegative(),
+  })
+  .strict();
+export type PickupDeskCounts = z.infer<typeof pickupDeskCountsSchema>;
 export const collectionHistoryPageSchema = z
   .object({
     items: z

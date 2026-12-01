@@ -354,3 +354,6 @@ button.lv-risk-row:hover {
     width: 100%;
   }
 }
+.lv-risk-search {
+  max-width: 420px;
+}
