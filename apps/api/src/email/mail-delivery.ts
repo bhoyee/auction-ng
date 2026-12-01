@@ -85,9 +85,11 @@ export class MailpitDelivery implements MailDelivery {
       }),
     });
     if (!response.ok) throw new Error('Development email delivery failed.');
-    const body = z
-      .object({ ID: z.string().max(200).optional() })
-      .safeParse(await response.json().catch(() => ({})));
+    const body = z.object({ ID: z.string().max(200).optional() }).safeParse(
+      await Promise.resolve()
+        .then(() => response.json())
+        .catch(() => ({})),
+    );
     return {
       messageId:
         options.messageId ??
