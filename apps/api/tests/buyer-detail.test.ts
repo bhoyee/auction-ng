@@ -602,3 +602,233 @@ describe('strikes and suspension', () => {
     ).toEqual({ status: 'active', suspendedUntil: null });
   });
 });
+
+describe('send email to one buyer', () => {
+  const templates = async (who: Who) =>
+    call(who, 'admin/buyers/email-templates');
+  const send = (who: Who, buyerId: string, body: Record<string, unknown>) =>
+    call(who, `admin/buyers/${buyerId}/emails`, 'POST', {
+      idempotencyKey: randomUUID(),
+      ...body,
+    });
+
+  it('lists the starter templates for staff who can email buyers', async () => {
+    const list = await templates(admin);
+    expect(list.status).toBe(200);
+    const names = (list.json.items as { name: string }[]).map((t) => t.name);
+    expect(names).toEqual([
+      'Ready for pickup',
+      'Bring your ID',
+      'Refund sent',
+      'Missing item',
+    ]);
+    // Support starts without buyers.email (admins hand it out).
+    expect((await templates(support)).status).toBe(403);
+  });
+
+  it('fills placeholders from a linked invoice and adds its button', async () => {
+    const buyer = await person('buyer', 'Chiamaka Obi');
+    const invoice = await win(buyer.userId, 3_136_638);
+    const draft = {
+      subject: 'Your items are ready at {{hub}}',
+      message: 'Invoice **{{invoiceNumber}}** ({{amount}}) is at {{hub}}.',
+      link: { kind: 'invoice', id: invoice.id },
+    };
+    const preview = await call(
+      admin,
+      `admin/buyers/${buyer.userId}/emails/preview`,
+      'POST',
+      draft,
+    );
+    expect(preview.status).toBe(200);
+    expect(preview.json.subject).toBe('Your items are ready at Ikeja hub');
+    expect(preview.json.html).toContain('Hi Chiamaka');
+    expect(preview.json.html).toContain(invoice.number);
+    expect(preview.json.html).toContain('₦31,366.38');
+    expect(preview.json.html).toContain('View invoice ' + invoice.number);
+    expect(preview.json.missing).toEqual([]);
+    expect(preview.json.reachable).toBe(true);
+    // Without the link the invoice details are missing and sending is refused.
+    const bare = await call(
+      admin,
+      `admin/buyers/${buyer.userId}/emails/preview`,
+      'POST',
+      { subject: draft.subject, message: draft.message },
+    );
+    expect(bare.json.missing).toEqual(['hub', 'invoiceNumber', 'amount']);
+    expect(
+      (
+        await send(admin, buyer.userId, {
+          subject: draft.subject,
+          message: draft.message,
+        })
+      ).status,
+    ).toBe(400);
+  });
+
+  it('sends once per key, logs it on the Emails tab and shows it as sent', async () => {
+    const buyer = await person('buyer', 'Kelechi Uba');
+    const invoice = await win(buyer.userId, 1_874_550);
+    const body = {
+      idempotencyKey: randomUUID(),
+      subject: 'About {{invoiceNumber}}',
+      message: 'Hello from the team.',
+      link: { kind: 'invoice', id: invoice.id },
+    };
+    const path = `admin/buyers/${buyer.userId}/emails`;
+    const first = await call(admin, path, 'POST', body);
+    expect(first.status).toBe(200);
+    const again = await call(admin, path, 'POST', body);
+    expect(again.json.id).toBe(first.json.id);
+    const rows = await ledger.db.email.findMany({
+      where: { userId: buyer.userId, templateKey: 'staff-message-v1' },
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      kind: 'service',
+      sentById: admin.userId,
+      isTest: false,
+    });
+    const tab = buyerTabPageSchemas.emails.parse(
+      (await call(admin, `admin/buyers/${buyer.userId}/records/emails`)).json,
+    );
+    expect(tab.items[0]).toMatchObject({
+      subject: 'About ' + invoice.number,
+      sentBy: 'Adaeze Okafor',
+      kind: 'service',
+    });
+    const view = await call(
+      admin,
+      `admin/buyers/${buyer.userId}/emails/${String(first.json.id)}`,
+    );
+    expect(view.status).toBe(200);
+    expect(view.json.html).toContain('Hello from the team.');
+    expect(
+      await ledger.db.auditLog.count({
+        where: { action: 'buyer.email_sent', entityId: buyer.userId },
+      }),
+    ).toBe(1);
+  });
+
+  it('sends a test to the staff member only', async () => {
+    const buyer = await person('buyer');
+    const r = await send(admin, buyer.userId, {
+      subject: 'Checking',
+      message: 'Just a test.',
+      test: true,
+    });
+    expect(r.status).toBe(200);
+    const row = await ledger.db.email.findUniqueOrThrow({
+      where: { id: String(r.json.id) },
+    });
+    expect(row.isTest).toBe(true);
+    expect(row.userId).toBeNull();
+    expect(readEmailContent(row).Subject).toBe('[Test] Checking');
+    const tab = buyerTabPageSchemas.emails.parse(
+      (await call(admin, `admin/buyers/${buyer.userId}/records/emails`)).json,
+    );
+    expect(tab.items).toHaveLength(0);
+  });
+
+  it('refuses unreachable addresses, invoices of other buyers and more than 20 an hour', async () => {
+    const bounced = await person('buyer');
+    await ledger.db.user.update({
+      where: { id: bounced.userId },
+      data: { emailStatus: 'bounced' },
+    });
+    expect(
+      (await send(admin, bounced.userId, { subject: 'Hi', message: 'Hello' }))
+        .status,
+    ).toBe(409);
+    const buyer = await person('buyer');
+    const other = await person('buyer');
+    const theirs = await win(other.userId, 100_000);
+    expect(
+      (
+        await send(admin, buyer.userId, {
+          subject: 'Hi',
+          message: 'Hello',
+          link: { kind: 'invoice', id: theirs.id },
+        })
+      ).status,
+    ).toBe(400);
+    for (let i = 0; i < 20; i++)
+      expect(
+        (await send(admin, buyer.userId, { subject: 'Hi', message: `n${i}` }))
+          .status,
+      ).toBe(200);
+    expect(
+      (await send(admin, buyer.userId, { subject: 'Hi', message: 'one more' }))
+        .status,
+    ).toBe(429);
+  });
+
+  it('lets template editors add and change templates, revision-checked', async () => {
+    const save = (who: Who, body: Record<string, unknown>) =>
+      call(who, 'admin/buyers/email-templates', 'POST', {
+        idempotencyKey: randomUUID(),
+        ...body,
+      });
+    expect(
+      (await save(support, { name: 'Late pickup', subject: 'S', body: 'x' }))
+        .status,
+    ).toBe(403);
+    const created = await save(admin, {
+      name: 'Late pickup',
+      subject: 'Your items are still at {{hub}}',
+      body: 'Please collect them soon.',
+    });
+    expect(created.status).toBe(200);
+    const row = await ledger.db.emailTemplate.findUniqueOrThrow({
+      where: { id: String(created.json.id) },
+    });
+    expect(
+      (await save(admin, { name: 'Ready for pickup', subject: 'D', body: 'D' }))
+        .status,
+    ).toBe(400);
+    const changed = await save(admin, {
+      id: row.id,
+      expectedRevision: row.revision,
+      name: 'Late pickup',
+      subject: 'Your items are waiting at {{hub}}',
+      body: 'Please collect them this week.',
+    });
+    expect(changed.status).toBe(200);
+    const stale = await save(admin, {
+      id: row.id,
+      expectedRevision: row.revision,
+      name: 'Late pickup',
+      subject: 'Old',
+      body: 'Old',
+    });
+    expect(stale.status).toBe(409);
+    const removed = await call(
+      admin,
+      'admin/buyers/email-templates/remove',
+      'POST',
+      {
+        idempotencyKey: randomUUID(),
+        id: row.id,
+        expectedRevision: row.revision + 1,
+      },
+    );
+    expect(removed.status).toBe(200);
+    const names = (
+      (await templates(admin)).json.items as { name: string }[]
+    ).map((t) => t.name);
+    expect(names).not.toContain('Late pickup');
+  });
+
+  it('tells open staff screens a buyer changed', async () => {
+    const buyer = await person('buyer');
+    await call(admin, `admin/buyers/${buyer.userId}/notes`, 'POST', {
+      idempotencyKey: randomUUID(),
+      body: 'Called about pickup.',
+    });
+    expect(
+      await ledger.db.staffActivityEvent.count({
+        where: { kind: 'workspace.changed', entityId: buyer.userId },
+      }),
+    ).toBe(1);
+  });
+});

@@ -157,11 +157,11 @@ afterAll(async () => {
   await pool.end();
 });
 
-it('has all 112 application tables including buyer notes and phone reveals', async () => {
+it('has all 113 application tables including email templates', async () => {
   const result = await pool.query<{ table_name: string }>(
     "select table_name from information_schema.tables where table_schema='public' and table_type='BASE TABLE' and table_name <> '_prisma_migrations'",
   );
-  expect(result.rows).toHaveLength(112);
+  expect(result.rows).toHaveLength(113);
 });
 
 it('seeds once under concurrent retries without resetting existing data or funding wallets', async () => {

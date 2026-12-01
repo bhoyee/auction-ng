@@ -39,6 +39,16 @@ export function renderEmail(input: BuyerEmailInput) {
   return renderBuyerEmail(input, emailTheme);
 }
 /**
+ * The logo travels as an attachment (cid:) in real emails. Staff previews
+ * show it inline instead so the page looks exactly like the inbox.
+ */
+export function previewHtml(html: string) {
+  return html.replaceAll(
+    'cid:' + brand.logo.cid,
+    `data:${brand.logo.contentType};base64,${brand.logo.base64}`,
+  );
+}
+/**
  * The footer line "Company name · address", from Settings › Company details
  * (owner, 2026-12-01), so staff keep it up to date without a deploy.
  */

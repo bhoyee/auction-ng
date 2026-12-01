@@ -101,7 +101,7 @@ export const staffNavigation: {
   label: string;
   permission: StaffPermission;
   /** Another permission that also opens this section. */
-  alsoPermission?: StaffPermission;
+  alsoPermission?: StaffPermission | readonly StaffPermission[];
 }[] = [
   { id: 'overview', label: 'Overview', permission: 'dashboard.view' },
   { id: 'live-monitor', label: 'Live monitor', permission: 'auctions.manage' },
@@ -131,19 +131,23 @@ export const staffNavigation: {
     id: 'finance',
     label: 'Finance',
     permission: 'finance.read',
-    alsoPermission: 'company.manage',
+    alsoPermission: ['company.manage', 'email.templates'],
   },
   { id: 'staff', label: 'Staff & roles', permission: 'staff.manage' },
   { id: 'audit', label: 'Audit log', permission: 'audit.read' },
   { id: 'trash', label: 'Archived records', permission: 'records.archive' },
 ];
 export function staffSectionAllowed(
-  item: { permission: string; alsoPermission?: string },
+  item: { permission: string; alsoPermission?: string | readonly string[] },
   permissions: readonly string[],
 ) {
+  const also =
+    typeof item.alsoPermission === 'string'
+      ? [item.alsoPermission]
+      : (item.alsoPermission ?? []);
   return (
     permissions.includes(item.permission) ||
-    (!!item.alsoPermission && permissions.includes(item.alsoPermission))
+    also.some((p) => permissions.includes(p))
   );
 }
 export function StaffShell({

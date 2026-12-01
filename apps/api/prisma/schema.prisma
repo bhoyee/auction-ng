@@ -159,6 +159,7 @@ model User {
   buyerNotesWritten BuyerNote[]      @relation("BuyerNoteAuthor")
   phoneReveals      PhoneReveal[]    @relation("PhoneRevealSubject")
   phoneRevealsMade  PhoneReveal[]    @relation("PhoneRevealStaff")
+  emailTemplatesEdited EmailTemplate[]
   emails            Email[]          @relation("EmailRecipient")
   emailsSent        Email[]          @relation("EmailSender")
   createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -2226,4 +2227,22 @@ model PhoneReveal {
   @@index([userId, createdAt(sort: Desc), id(sort: Desc)], map: "phone_reveals_user_idx")
   @@index([staffId, createdAt], map: "phone_reveals_staff_idx")
   @@map("phone_reveals")
+}
+
+model EmailTemplate {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String    @db.VarChar(60)
+  kind        String    @default("service") @db.VarChar(8)
+  subject     String    @db.VarChar(150)
+  body        String    @db.Text
+  position    Int       @default(0)
+  revision    Int       @default(1)
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+  updatedById String?   @map("updated_by_id") @db.Uuid
+  updatedBy   User?     @relation(fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([kind, archivedAt, position, id], map: "email_templates_list_idx")
+  @@map("email_templates")
 }

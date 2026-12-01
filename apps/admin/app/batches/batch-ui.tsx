@@ -122,6 +122,8 @@ export type Loaded<T> = {
 export function useBatchLoad<T>(
   load: () => Promise<T>,
   deps: readonly unknown[],
+  /** How often to refresh quietly while the page is open. */
+  every = 60_000,
 ): Loaded<T> {
   const [data, setData] = useState<T>();
   const [error, setError] = useState('');
@@ -163,14 +165,14 @@ export function useBatchLoad<T>(
     };
     run();
     // Live updates arrive by socket; this catches a missed one.
-    const timer = setInterval(quiet, 60_000);
+    const timer = setInterval(quiet, every);
     for (const event of REFRESH) window.addEventListener(event, quiet);
     return () => {
       active = false;
       clearInterval(timer);
       for (const event of REFRESH) window.removeEventListener(event, quiet);
     };
-  }, [...deps, version]);
+  }, [...deps, version, every]);
   return {
     data,
     error,

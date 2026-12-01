@@ -18,6 +18,7 @@ import {
   Truck,
   Users,
   Wallet,
+  Mail,
 } from 'lucide-react';
 import type { StaffSection } from '../web/staff-dashboard-view';
 
@@ -184,6 +185,13 @@ const groups: { label: string; items: Entry[] }[] = [
         tab: 'company',
         permission: 'company.manage',
         icon: Building2,
+      },
+      {
+        label: 'Email templates',
+        section: 'finance',
+        tab: 'email-templates',
+        permission: 'email.templates',
+        icon: Mail,
       },
       {
         label: 'Archived records',

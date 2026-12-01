@@ -33,6 +33,7 @@ import { LotsArea } from './lots/lots-area';
 import { createInvoicesClient } from '@auction-ng/api-client/invoices';
 import { InvoicesArea } from './invoices/invoices-area';
 import { BuyersArea } from './buyers/buyers-area';
+import { EmailTemplatesSettings } from './buyers/email-templates';
 import { CompanySettings } from './invoices/company-details';
 import { BatchesArea } from './batches/batches-area';
 import { LiveMonitor } from './live-monitor';
@@ -381,11 +382,15 @@ export function AdminDashboard({
   // Finance opens on the first tab this person may see.
   const tab =
     section !== 'finance' ||
-    ['withdrawals', 'settings', 'company'].includes(chosenTab)
+    ['withdrawals', 'settings', 'company', 'email-templates'].includes(
+      chosenTab,
+    )
       ? chosenTab
       : can('finance.read')
         ? 'withdrawals'
-        : 'company';
+        : can('company.manage')
+          ? 'company'
+          : 'email-templates';
   const lastPage = useRef('');
   useEffect(() => {
     if (
@@ -660,9 +665,14 @@ export function AdminDashboard({
     const initialTab = params.get('tab');
     if (
       initialTab &&
-      ['withdrawals', 'settings', 'company', 'roles', ...lotSetupTabs].includes(
-        initialTab,
-      )
+      [
+        'withdrawals',
+        'settings',
+        'company',
+        'email-templates',
+        'roles',
+        ...lotSetupTabs,
+      ].includes(initialTab)
     )
       setTab(initialTab);
     const targetSearch = params.get('search');
@@ -1297,6 +1307,9 @@ export function AdminDashboard({
                 ]
               : []),
             ...(can('company.manage') ? [['company', 'Company details']] : []),
+            ...(can('email.templates')
+              ? [['email-templates', 'Email templates']]
+              : []),
           ].map(([id, label]) => (
             <button
               key={id}
@@ -1312,6 +1325,17 @@ export function AdminDashboard({
           ))}
         </div>
       )}
+      {section === 'finance' &&
+        tab === 'email-templates' &&
+        can('email.templates') && (
+          <EmailTemplatesSettings
+            key={owner}
+            apiUrl={apiUrl}
+            accessToken={session.accessToken}
+            deviceId={deviceId}
+            online={online}
+          />
+        )}
       {section === 'finance' && tab === 'company' && can('company.manage') && (
         <CompanySettings
           key={owner}

@@ -1,5 +1,6 @@
 import * as s from '@auction-ng/shared/buyers-admin';
 import * as d from '@auction-ng/shared/buyer-detail';
+import * as m from '@auction-ng/shared/buyer-messages';
 import { staffMutationResultSchema } from '@auction-ng/shared';
 import { apiErrorFromResponse } from './auth';
 
@@ -74,6 +75,58 @@ export function createBuyersAdminClient(
       ),
     mentionStaff: async (q?: string) =>
       d.buyerMentionStaffSchema.parse(await json('/mention-staff', { q })),
+    // Send email to one buyer (2026-12-01).
+    templates: async () =>
+      m.emailTemplateListSchema.parse(await json('/email-templates')),
+    saveTemplate: async (input: m.EmailTemplateSave) =>
+      staffMutationResultSchema.parse(
+        await json(
+          '/email-templates',
+          {},
+          'POST',
+          m.emailTemplateSaveSchema.parse(input),
+        ),
+      ),
+    removeTemplate: async (input: m.EmailTemplateArchive) =>
+      staffMutationResultSchema.parse(
+        await json(
+          '/email-templates/remove',
+          {},
+          'POST',
+          m.emailTemplateArchiveSchema.parse(input),
+        ),
+      ),
+    emailLinks: async (id: string) =>
+      m.buyerEmailLinkOptionsSchema.parse(
+        await json('/' + encodeURIComponent(id) + '/email-links'),
+      ),
+    previewEmail: async (id: string, draft: m.BuyerEmailDraft) =>
+      m.buyerEmailPreviewSchema.parse(
+        await json(
+          '/' + encodeURIComponent(id) + '/emails/preview',
+          {},
+          'POST',
+          m.buyerEmailDraftSchema.parse(draft),
+        ),
+      ),
+    sendEmail: async (id: string, input: m.BuyerEmailSend) =>
+      m.buyerEmailSentSchema.parse(
+        await json(
+          '/' + encodeURIComponent(id) + '/emails',
+          {},
+          'POST',
+          m.buyerEmailSendSchema.parse(input),
+        ),
+      ),
+    viewEmail: async (id: string, emailId: string) =>
+      m.buyerEmailViewSchema.parse(
+        await json(
+          '/' +
+            encodeURIComponent(id) +
+            '/emails/' +
+            encodeURIComponent(emailId),
+        ),
+      ),
     addNote: async (id: string, input: d.BuyerNoteInput) =>
       staffMutationResultSchema.parse(
         await json(

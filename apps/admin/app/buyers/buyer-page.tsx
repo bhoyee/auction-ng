@@ -32,6 +32,10 @@ import {
 } from '../batches/batch-ui';
 import { openStaffPage } from '../batches/batches-area';
 import { lastActive } from './buyers-list';
+import { EmailViewDialog, SendEmailDialog } from './send-email-dialog';
+
+/** Buyer page data refreshes quietly this often while open (real time). */
+const LIVE_MS = 15_000;
 
 type StaffClient = ReturnType<typeof createStaffAdminClient>;
 
@@ -159,7 +163,11 @@ export function BuyerPage({
   onNotice: (message: string) => void;
 }) {
   const [version, setVersion] = useState(0);
-  const head = useBatchLoad(() => client.detail(id), [client, id, version]);
+  const head = useBatchLoad(
+    () => client.detail(id),
+    [client, id, version],
+    LIVE_MS,
+  );
   const [action, setAction] = useState<
     'strike' | 'suspend' | 'activate' | undefined
   >();
@@ -167,6 +175,8 @@ export function BuyerPage({
   const [revealing, setRevealing] = useState(false);
   const [revealError, setRevealError] = useState('');
   const canManage = permissions.includes('buyers.manage');
+  const canEmail = permissions.includes('buyers.email');
+  const [emailing, setEmailing] = useState(false);
   const canReveal = permissions.includes('buyers.contact');
   const b = head.data;
   const changed = (message: string) => {
@@ -253,6 +263,15 @@ export function BuyerPage({
           )}
         </div>
         <div className="lv-buyer-actions">
+          {canEmail && (
+            <Button
+              variant="secondary"
+              disabled={!online}
+              onClick={() => setEmailing(true)}
+            >
+              Send email
+            </Button>
+          )}
           <Button
             variant="secondary"
             onClick={() => {
@@ -352,10 +371,24 @@ export function BuyerPage({
           tab={tab}
           client={client}
           online={online}
+          canEmail={canEmail}
           onNote={() => setVersion((v) => v + 1)}
         />
       )}
 
+      {canEmail && (
+        <SendEmailDialog
+          open={emailing}
+          b={b}
+          client={client}
+          online={online}
+          onClose={() => setEmailing(false)}
+          onSent={(message) => {
+            setEmailing(false);
+            changed(message);
+          }}
+        />
+      )}
       <ActionDialog
         action={action}
         b={b}
@@ -458,18 +491,21 @@ function Overview({
   onNote: () => void;
 }) {
   const id = b.id;
-  const spend = useBatchLoad(() => client.spend(id), [client, id]);
+  const spend = useBatchLoad(() => client.spend(id), [client, id], LIVE_MS);
   const invoices = useBatchLoad(
     () => client.records(id, 'invoices', { limit: 5 }),
     [client, id],
+    LIVE_MS,
   );
   const wallet = useBatchLoad(
     () => client.records(id, 'wallet', { limit: 5 }),
     [client, id],
+    LIVE_MS,
   );
   const notes = useBatchLoad(
     () => client.records(id, 'notes', { limit: 3 }),
     [client, id, version],
+    LIVE_MS,
   );
   const tickets = useBatchLoad(
     () =>
@@ -477,10 +513,12 @@ function Overview({
         ? client.records(id, 'tickets', { limit: 3 })
         : Promise.resolve({ items: [], nextCursor: null }),
     [client, id, canSupport],
+    LIVE_MS,
   );
   const strikes = useBatchLoad(
     () => client.records(id, 'strikes', { limit: 5 }),
     [client, id, version],
+    LIVE_MS,
   );
   return (
     <div className="lv-buyer-overview">
@@ -1013,18 +1051,22 @@ function RecordTab({
   tab,
   client,
   online,
+  canEmail,
   onNote,
 }: {
   id: string;
   tab: BuyerRecordTab;
   client: BuyersAdminClient;
   online: boolean;
+  canEmail: boolean;
   onNote: () => void;
 }) {
   const pager = useCursor();
+  const [viewing, setViewing] = useState<string>();
   const page = useBatchLoad(
     () => client.records(id, tab, { cursor: pager.cursor, limit: 20 }),
     [client, id, tab, pager.cursor],
+    LIVE_MS,
   );
   const rows = page.data?.items ?? [];
   return (
@@ -1047,7 +1089,19 @@ function RecordTab({
       ) : !rows.length ? (
         <p className="lv-buyer-empty">{tabEmpty[tab]}</p>
       ) : (
-        <TabRows tab={tab} rows={rows} />
+        <TabRows
+          tab={tab}
+          rows={rows}
+          onOpenEmail={canEmail ? setViewing : undefined}
+        />
+      )}
+      {tab === 'emails' && canEmail && (
+        <EmailViewDialog
+          buyerId={id}
+          emailId={viewing}
+          client={client}
+          onClose={() => setViewing(undefined)}
+        />
       )}
       <div className="lv-buyer-pad">
         <Pager
@@ -1062,7 +1116,15 @@ function RecordTab({
   );
 }
 
-function TabRows({ tab, rows }: { tab: BuyerRecordTab; rows: unknown[] }) {
+function TabRows({
+  tab,
+  rows,
+  onOpenEmail,
+}: {
+  tab: BuyerRecordTab;
+  rows: unknown[];
+  onOpenEmail?: (id: string) => void;
+}) {
   switch (tab) {
     case 'invoices':
       return <InvoiceTable rows={rows as BuyerTabRow<'invoices'>[]} />;
@@ -1184,7 +1246,18 @@ function TabRows({ tab, rows }: { tab: BuyerRecordTab; rows: unknown[] }) {
           rows={(rows as BuyerTabRow<'emails'>[]).map((r) => [
             r.id,
             when(r.createdAt),
-            r.subject,
+            onOpenEmail ? (
+              <button
+                key="s"
+                type="button"
+                className="lv-buyer-link lv-buyer-strong"
+                onClick={() => onOpenEmail(r.id)}
+              >
+                {r.subject}
+              </button>
+            ) : (
+              r.subject
+            ),
             r.kind === 'news' ? 'News and offers' : 'Service',
             r.sentBy ?? 'System',
             <Chip key="s" value={r.status} />,

@@ -526,3 +526,173 @@ button.lv-buyer-link.lv-buyer-strong:hover {
     font-size: 10px;
   }
 }
+
+/* Send email to one buyer and Email templates (2026-12-01). Tokens only. */
+.lv-send-email {
+  width: min(1180px, calc(100vw - 32px));
+  max-width: none;
+}
+.lv-send-email-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 24px;
+  align-items: start;
+}
+.lv-send-email-form {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.lv-send-email-to {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.lv-send-email-to small {
+  display: block;
+  color: var(--color-slate-600);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.lv-send-email-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.lv-send-email-chips legend {
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.lv-send-email-chips button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.lv-send-email-chips button[aria-pressed='true'] {
+  border-color: var(--color-indigo-900);
+  background: var(--color-indigo-50);
+  color: var(--color-indigo-900);
+  font-weight: 700;
+}
+.lv-send-email-editor {
+  overflow: hidden;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+}
+.lv-send-email-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--color-line);
+  background: var(--color-canvas);
+}
+.lv-send-email-tools button,
+.lv-send-email-tools select {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-badge);
+  background: none;
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.lv-send-email-tools button:hover,
+.lv-send-email-tools select:hover {
+  background: var(--color-surface);
+}
+.lv-send-email-tools select {
+  color: var(--color-indigo-900);
+  font-weight: 700;
+}
+.lv-send-email-text {
+  border: 0;
+  border-radius: 0;
+}
+.lv-send-email-missing {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: color-mix(
+    in srgb,
+    var(--color-chart-amber) 12%,
+    var(--color-surface)
+  );
+  color: var(--color-ink);
+  font-size: 14px;
+}
+.lv-send-email-ok {
+  margin: 0;
+  color: var(--color-win-600);
+  font-size: 14px;
+  font-weight: 700;
+}
+.lv-send-email-preview {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.lv-send-email-subject {
+  margin: 0;
+  font-weight: 700;
+}
+.lv-send-email-frame {
+  width: 100%;
+  height: 560px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-canvas);
+}
+.lv-send-email-view {
+  display: grid;
+  gap: 12px;
+}
+.lv-template-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lv-template-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 16px;
+  border-top: 1px solid var(--color-line);
+}
+.lv-template-list li:first-child {
+  border-top: 0;
+}
+.lv-template-list small {
+  display: block;
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
+.lv-template-confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+@media (max-width: 960px) {
+  .lv-send-email-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lv-send-email-frame {
+    height: 440px;
+  }
+}
