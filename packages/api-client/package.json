@@ -52,7 +52,8 @@
     "./bid-history": "./src/bid-history.ts",
     "./bid-cancellation": "./src/bid-cancellation.ts",
     "./contact": "./src/contact.ts",
-    "./buyer-email": "./src/buyer-email.ts"
+    "./buyer-email": "./src/buyer-email.ts",
+    "./buyers-admin": "./src/buyers-admin.ts"
   },
   "typesVersions": {
     "*": {
