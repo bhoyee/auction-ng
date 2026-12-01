@@ -938,6 +938,7 @@ export class StaffAdminService {
       where: {
         role: 'buyer',
         status: 'suspended',
+        archivedAt: null,
         suspendedUntil: { lte: new Date() },
       },
       select: { id: true },
@@ -945,72 +946,80 @@ export class StaffAdminService {
       take: limit,
     });
     let reactivated = 0;
+    let failed = 0;
     for (const { id } of due) {
-      const done = await this.ledger.db.$transaction(
-        async (tx) => {
-          // Same order as staff actions: admin lock, then the bid fence.
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(715,1)`;
-          const user = await tx.user.findUnique({
-            where: { id },
-            select: { status: true, suspendedUntil: true, archivedAt: true },
-          });
-          if (
-            !user ||
-            user.status !== 'suspended' ||
-            user.archivedAt ||
-            !user.suspendedUntil ||
-            user.suspendedUntil.getTime() > Date.now()
-          )
-            return false;
-          const strikes = await tx.strike.count({
-            where: { userId: id, revokedAt: null },
-          });
-          const risk = await tx.riskAccountState.findUnique({
-            where: { userId: id },
-            select: { suspendedByRule: true },
-          });
-          const keep = strikes >= 3 || !!risk?.suspendedByRule;
-          if (!keep) await this.bids.fenceEligibility(tx, id);
-          await tx.user.update({
-            where: { id },
-            data: keep
-              ? { suspendedUntil: null }
-              : { status: 'active', suspendedUntil: null },
-          });
-          if (!keep)
-            await tx.authSession.updateMany({
-              where: { userId: id, revokedAt: null },
-              data: { revokedAt: new Date() },
+      // One buyer's failure (e.g. Redis briefly down) never blocks the rest;
+      // they are picked up again on the next run.
+      const done = await this.ledger.db
+        .$transaction(
+          async (tx) => {
+            // Same order as staff actions: admin lock, then the bid fence.
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(715,1)`;
+            const user = await tx.user.findUnique({
+              where: { id },
+              select: { status: true, suspendedUntil: true, archivedAt: true },
             });
-          await tx.auditLog.create({
-            data: {
-              actorId: null,
-              action: keep
-                ? 'buyer.suspension_date_cleared'
-                : 'buyer.reactivated_on_date',
-              entityType: 'user',
-              entityId: id,
-              afterCiphertext: encryptPii(
-                JSON.stringify(
-                  keep
-                    ? {
-                        status: 'suspended',
-                        activeStrikes: strikes,
-                        rule: risk?.suspendedByRule ?? null,
-                      }
-                    : { status: 'active' },
+            if (
+              !user ||
+              user.status !== 'suspended' ||
+              user.archivedAt ||
+              !user.suspendedUntil ||
+              user.suspendedUntil.getTime() > Date.now()
+            )
+              return false;
+            const strikes = await tx.strike.count({
+              where: { userId: id, revokedAt: null },
+            });
+            const risk = await tx.riskAccountState.findUnique({
+              where: { userId: id },
+              select: { suspendedByRule: true },
+            });
+            const keep = strikes >= 3 || !!risk?.suspendedByRule;
+            if (!keep) await this.bids.fenceEligibility(tx, id);
+            await tx.user.update({
+              where: { id },
+              data: keep
+                ? { suspendedUntil: null }
+                : { status: 'active', suspendedUntil: null },
+            });
+            if (!keep)
+              await tx.authSession.updateMany({
+                where: { userId: id, revokedAt: null },
+                data: { revokedAt: new Date() },
+              });
+            await tx.auditLog.create({
+              data: {
+                actorId: null,
+                action: keep
+                  ? 'buyer.suspension_date_cleared'
+                  : 'buyer.reactivated_on_date',
+                entityType: 'user',
+                entityId: id,
+                afterCiphertext: encryptPii(
+                  JSON.stringify(
+                    keep
+                      ? {
+                          status: 'suspended',
+                          activeStrikes: strikes,
+                          rule: risk?.suspendedByRule ?? null,
+                        }
+                      : { status: 'active' },
+                  ),
+                  'audit',
                 ),
-                'audit',
-              ),
-            },
-          });
-          return !keep;
-        },
-        { timeout: 30000 },
-      );
+              },
+            });
+            return !keep;
+          },
+          { timeout: 30000 },
+        )
+        .catch(() => {
+          failed++;
+          return false;
+        });
       if (done) reactivated++;
     }
-    return { reactivated };
+    return { reactivated, reactivationFailed: failed };
   }
   async archive(who: AuthIdentity, input: unknown) {
     const v = staffArchiveSchema.parse(input);
@@ -1133,7 +1142,8 @@ export class StaffAdminService {
           await this.bids.fenceEligibility(tx, r.id);
           await tx.user.update({
             where: { id: r.id },
-            data: { archivedAt, status: 'suspended' },
+            // Archiving or restoring never leaves a timed suspension behind.
+            data: { archivedAt, status: 'suspended', suspendedUntil: null },
           });
           await tx.authSession.updateMany({
             where: { userId: r.id, revokedAt: null },

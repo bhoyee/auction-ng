@@ -272,7 +272,10 @@ export class BuyerStatsController {
     if (expected.length !== actual.length || !timingSafeEqual(expected, actual))
       throw new UnauthorizedException();
     // Suspensions with an end date end on time (owner brief, 2026-12-01).
-    const ended = await this.staff.reactivateDue();
+    // Figures still refresh if ending suspensions fails.
+    const ended = await this.staff
+      .reactivateDue()
+      .catch(() => ({ reactivated: 0, reactivationFailed: -1 }));
     return { ...(await this.stats.run()), ...ended };
   }
 }

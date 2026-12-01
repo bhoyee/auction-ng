@@ -40,9 +40,7 @@ type Tx = Prisma.TransactionClient;
 const sql = Prisma.sql;
 const uuid = z.uuid();
 
-const cursorSchema = z
-  .object({ t: z.string().max(40), id: z.string().max(80) })
-  .strict();
+const cursorSchema = z.object({ t: z.string().max(40), id: z.uuid() }).strict();
 function readCursor(value?: string) {
   if (!value) return null;
   try {
@@ -320,6 +318,12 @@ export class BuyerDetailService {
     const { limit } = q.data;
     const after = readCursor(q.data.cursor);
     return this.db.$transaction(async (tx) => {
+      // Support conversations stay with staff who handle support.
+      await this.access(
+        tx,
+        who,
+        which.data === 'tickets' ? 'support.manage' : 'buyers.read',
+      );
       await this.access(tx, who, 'buyers.read');
       const { id: userId } = await this.buyer(tx, id);
       const result = await this.records(tx, which.data, userId, limit, after);
@@ -798,6 +802,8 @@ export class BuyerDetailService {
     return this.db.$transaction(async (tx) => {
       const access = await this.access(tx, who, 'buyers.read');
       const buyer = await this.buyer(tx, id);
+      // Same-key retries wait for each other instead of racing the unique key.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'buyer-note:' + v.idempotencyKey}))`;
       const prior = await tx.buyerNote.findUnique({
         where: { idempotencyKey: v.idempotencyKey },
         select: { id: true, userId: true, authorId: true },

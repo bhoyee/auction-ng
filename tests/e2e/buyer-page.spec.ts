@@ -276,6 +276,7 @@ test('shows the buyer page with cards, overview and profile, with screenshots', 
     'buyers.read',
     'buyers.manage',
     'buyers.contact',
+    'support.manage',
     'risk.read',
   ]);
   await expect(page.getByText('B-11502')).toBeVisible();

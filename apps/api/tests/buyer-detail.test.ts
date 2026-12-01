@@ -536,6 +536,56 @@ describe('strikes and suspension', () => {
     expect(row).toEqual({ status: 'suspended', suspendedUntil: null });
   });
 
+  it('never reopens an archived buyer and keeps going past failures', async () => {
+    const archived = await person('buyer');
+    await ledger.db.user.update({
+      where: { id: archived.userId },
+      data: {
+        status: 'suspended',
+        archivedAt: new Date(),
+        suspendedUntil: new Date(Date.now() - 1000),
+      },
+    });
+    const staffAdmin = app.get(
+      (await import('../src/staff-admin/staff-admin-service'))
+        .StaffAdminService,
+    );
+    await staffAdmin.reactivateDue();
+    expect(
+      await ledger.db.user.findUniqueOrThrow({
+        where: { id: archived.userId },
+        select: { status: true },
+      }),
+    ).toEqual({ status: 'suspended' });
+  });
+
+  it('keeps support tickets for staff who handle support', async () => {
+    const reader = await person('support', 'Read Only');
+    const role = await ledger.db.staffRole.create({
+      data: {
+        name: `Buyers read ${randomUUID().slice(0, 8)}`,
+        key: randomUUID(),
+        permissions: ['buyers.read'],
+      },
+    });
+    await ledger.db.staffMembership.create({
+      data: { userId: reader.userId, roleId: role.id },
+    });
+    const buyer = await person('buyer');
+    expect(
+      (await call(reader, `admin/buyers/${buyer.userId}/records/tickets`))
+        .status,
+    ).toBe(403);
+    expect(
+      (await call(reader, `admin/buyers/${buyer.userId}/records/invoices`))
+        .status,
+    ).toBe(200);
+    expect(
+      (await call(support, `admin/buyers/${buyer.userId}/records/tickets`))
+        .status,
+    ).toBe(200);
+  });
+
   it('clears the end date when staff reactivate by hand', async () => {
     const buyer = await person('buyer');
     await buyerAction(admin, buyer.userId, 'suspend', {

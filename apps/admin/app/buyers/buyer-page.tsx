@@ -304,31 +304,35 @@ export function BuyerPage({
       <Cards b={b} />
 
       <nav className="lv-setup-tabs lv-buyer-tabs" aria-label="Buyer page">
-        {buyerDetailTabs.map((t) => {
-          const n =
-            t === 'overview' || t === 'wallet' || t === 'activity'
-              ? undefined
-              : b.counts[t];
-          return (
-            <a
-              key={t}
-              href={buyerPagePath(id, t)}
-              aria-current={t === tab ? 'page' : undefined}
-              onClick={(e) => {
-                if (e.metaKey || e.ctrlKey || e.shiftKey) return;
-                e.preventDefault();
-                go(buyerPagePath(id, t));
-              }}
-            >
-              {buyerDetailTabLabels[t]}
-              {n !== undefined && (
-                <span className="lv-setup-tab-count">
-                  {n.toLocaleString('en-NG')}
-                </span>
-              )}
-            </a>
-          );
-        })}
+        {buyerDetailTabs
+          .filter(
+            (t) => t !== 'tickets' || permissions.includes('support.manage'),
+          )
+          .map((t) => {
+            const n =
+              t === 'overview' || t === 'wallet' || t === 'activity'
+                ? undefined
+                : b.counts[t];
+            return (
+              <a
+                key={t}
+                href={buyerPagePath(id, t)}
+                aria-current={t === tab ? 'page' : undefined}
+                onClick={(e) => {
+                  if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+                  e.preventDefault();
+                  go(buyerPagePath(id, t));
+                }}
+              >
+                {buyerDetailTabLabels[t]}
+                {n !== undefined && (
+                  <span className="lv-setup-tab-count">
+                    {n.toLocaleString('en-NG')}
+                  </span>
+                )}
+              </a>
+            );
+          })}
       </nav>
 
       {tab === 'overview' ? (
@@ -338,6 +342,7 @@ export function BuyerPage({
           go={go}
           online={online}
           version={version}
+          canSupport={permissions.includes('support.manage')}
           onNote={() => setVersion((v) => v + 1)}
         />
       ) : (
@@ -441,8 +446,10 @@ function Overview({
   go,
   online,
   version,
+  canSupport,
   onNote,
 }: {
+  canSupport: boolean;
   b: BuyerDetail;
   client: BuyersAdminClient;
   go: (path: string) => void;
@@ -465,8 +472,11 @@ function Overview({
     [client, id, version],
   );
   const tickets = useBatchLoad(
-    () => client.records(id, 'tickets', { limit: 3 }),
-    [client, id],
+    () =>
+      canSupport
+        ? client.records(id, 'tickets', { limit: 3 })
+        : Promise.resolve({ items: [], nextCursor: null }),
+    [client, id, canSupport],
   );
   const strikes = useBatchLoad(
     () => client.records(id, 'strikes', { limit: 5 }),
@@ -591,51 +601,53 @@ function Overview({
           />
         </section>
 
-        <section className="lv-setup-card lv-buyer-panel">
-          <div className="lv-buyer-panel-head lv-buyer-panel-head--tight">
-            <h2>Support</h2>
-            {b.counts.tickets > 0 && (
-              <PanelLink onClick={() => go(buyerPagePath(id, 'tickets'))}>
-                All {b.counts.tickets}
-              </PanelLink>
-            )}
-          </div>
-          {tickets.data ? (
-            tickets.data.items.length ? (
-              <ul className="lv-buyer-list">
-                {tickets.data.items.map((t) => (
-                  <li key={t.id}>
-                    <Chip value={t.status} />
-                    <div>
-                      <button
-                        type="button"
-                        className="lv-buyer-link lv-buyer-strong"
-                        onClick={() =>
-                          openStaffPage(
-                            'support',
-                            '/?section=support&conversation=' + t.id,
-                          )
-                        }
-                      >
-                        {t.subject || t.number}
-                      </button>
-                      <small>
-                        {plain(t.topic)}
-                        {t.assignee
-                          ? ` · assigned to ${t.assignee}`
-                          : ''} · {lastActive(t.updatedAt)}
-                      </small>
-                    </div>
-                  </li>
-                ))}
-              </ul>
+        {canSupport && (
+          <section className="lv-setup-card lv-buyer-panel">
+            <div className="lv-buyer-panel-head lv-buyer-panel-head--tight">
+              <h2>Support</h2>
+              {b.counts.tickets > 0 && (
+                <PanelLink onClick={() => go(buyerPagePath(id, 'tickets'))}>
+                  All {b.counts.tickets}
+                </PanelLink>
+              )}
+            </div>
+            {tickets.data ? (
+              tickets.data.items.length ? (
+                <ul className="lv-buyer-list">
+                  {tickets.data.items.map((t) => (
+                    <li key={t.id}>
+                      <Chip value={t.status} />
+                      <div>
+                        <button
+                          type="button"
+                          className="lv-buyer-link lv-buyer-strong"
+                          onClick={() =>
+                            openStaffPage(
+                              'support',
+                              '/?section=support&conversation=' + t.id,
+                            )
+                          }
+                        >
+                          {t.subject || t.number}
+                        </button>
+                        <small>
+                          {plain(t.topic)}
+                          {t.assignee
+                            ? ` · assigned to ${t.assignee}`
+                            : ''} · {lastActive(t.updatedAt)}
+                        </small>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="lv-buyer-hint">No support tickets.</p>
+              )
             ) : (
-              <p className="lv-buyer-hint">No support tickets.</p>
-            )
-          ) : (
-            <LoadState error={tickets.error} onRetry={tickets.reload} rows />
-          )}
-        </section>
+              <LoadState error={tickets.error} onRetry={tickets.reload} rows />
+            )}
+          </section>
+        )}
 
         <section className="lv-setup-card lv-buyer-panel">
           <h2>Strikes</h2>
