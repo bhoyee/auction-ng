@@ -993,8 +993,11 @@ export class StaffAdminService {
               throw new ConflictException(
                 'Accounts retain security and transaction history and cannot be permanently deleted.',
               );
-            // Its invitation emails go too; any other linked record blocks
-            // the delete below.
+            // Its invitation emails (and their delivery log) go too; any
+            // other linked record blocks the delete below.
+            await tx.email.deleteMany({
+              where: { userId: r.id, templateKey: STAFF_INVITE_TEMPLATE },
+            });
             await tx.notification.deleteMany({
               where: { userId: r.id, template: STAFF_INVITE_TEMPLATE },
             });

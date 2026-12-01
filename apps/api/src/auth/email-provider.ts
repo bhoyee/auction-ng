@@ -91,7 +91,7 @@ export class MailpitEmailProvider implements EmailProvider {
   constructor(baseUrl: string) {
     this.delivery = new MailpitDelivery(baseUrl);
   }
-  sendCode(
+  async sendCode(
     email: string,
     code: string,
     purpose:
@@ -102,6 +102,6 @@ export class MailpitEmailProvider implements EmailProvider {
       | 'bank-change'
       | 'security' = 'login',
   ): Promise<void> {
-    return this.delivery.send(email, signInEmail(code, purpose));
+    await this.delivery.send(email, signInEmail(code, purpose));
   }
 }

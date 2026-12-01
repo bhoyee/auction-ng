@@ -1,3 +1,5 @@
+import { EmailController } from './email/email-controller';
+import { EmailSender } from './email/email-service';
 import { ContactController } from './contact/contact-controller';
 import { ContactService } from './contact/contact-service';
 import { StaffAdminService } from './staff-admin/staff-admin-service';
@@ -265,6 +267,7 @@ export async function createApi(
       PublicBidHistoryController,
       LotSetupController,
       ContactController,
+      EmailController,
     ],
     providers: [
       {
@@ -356,6 +359,7 @@ export async function createApi(
         useValue: new PurchaseUnlockService(auth),
       },
       { provide: LedgerService, useValue: ledger },
+      { provide: EmailSender, useValue: new EmailSender(ledger.db) },
       { provide: BidService, useValue: bids },
       { provide: ClosingService, useValue: closing },
       { provide: PurchaseService, useValue: purchases },
