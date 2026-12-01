@@ -340,6 +340,33 @@ export const supplierLabelSchema = z
   .nullable()
   .default(null)
   .transform((value) => (value ? value.replace(/\s+/g, ' ') : null));
+// Duplicate supplier labels (owner decision 2026-12-01): one code, one item,
+// whatever the supplier or stage. Checked as staff leave the field.
+export const supplierLabelCheckInputSchema = z
+  .object({
+    label: z
+      .string()
+      .trim()
+      .min(1)
+      .max(SUPPLIER_LABEL_MAX)
+      .regex(/^[A-Za-z0-9 ./_-]+$/),
+    lotId: z.uuid().optional(),
+  })
+  .strict();
+export const supplierLabelConflictSchema = z
+  .object({
+    id: z.uuid(),
+    lotNumber: z.string(),
+    title: z.string(),
+    stage: z.enum(lotStages),
+    supplierName: z.string().nullable(),
+    thumbnailUrl: z.string().nullable(),
+  })
+  .strict();
+export type SupplierLabelConflict = z.infer<typeof supplierLabelConflictSchema>;
+export const supplierLabelCheckSchema = z
+  .object({ conflicts: z.array(supplierLabelConflictSchema).max(10) })
+  .strict();
 const runTime = z
   .number()
   .int()

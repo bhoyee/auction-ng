@@ -47,6 +47,8 @@ import {
   type LotCsvField,
   type LotForm,
   type LotStage,
+  supplierLabelCheckInputSchema,
+  supplierLabelCheckSchema,
 } from '@auction-ng/shared';
 import type { Prisma } from '../generated/prisma/client';
 import { staffAccess } from '../auth/staff-access';
@@ -58,7 +60,13 @@ import {
   publishProblems,
 } from '../lot-setup/publish-rules';
 import { decryptPii, encryptPii } from '../security/pii';
-import { pageIds, rowDetails, summary, tabCounts } from './lots-query';
+import {
+  pageIds,
+  rowDetails,
+  STAGE_SQL,
+  summary,
+  tabCounts,
+} from './lots-query';
 
 type Tx = Prisma.TransactionClient;
 const isUniqueViolation = (error: unknown) =>
@@ -181,35 +189,63 @@ async function audit(
   });
 }
 
-const NO_SUPPLIER = '00000000-0000-0000-0000-000000000000';
 /**
- * Supplier labels are unique per supplier among active lots (draft,
- * scheduled, live); see migration 20261128150000_lot_supplier_label.
+ * Other items already using a supplier label (owner decision 2026-12-01):
+ * one code, one item, whatever the supplier or stage. Deleted lots don't
+ * count, and neither do earlier or later relists of the same physical item
+ * (a relist carries the item's sticker onto a new lot).
  */
+export async function supplierLabelConflicts(
+  tx: Tx,
+  label: string,
+  exceptId: string | null,
+) {
+  return tx.$queryRaw<
+    {
+      id: string;
+      lot_number: string;
+      title: string;
+      stage: string;
+      supplier_name: string | null;
+      thumbnail_url: string | null;
+    }[]
+  >`
+    WITH RECURSIVE same_item(id) AS (
+      SELECT ${exceptId}::uuid WHERE ${exceptId}::uuid IS NOT NULL
+      UNION
+      SELECT CASE WHEN r.lot_id = s.id THEN r.relist_lot_id ELSE r.lot_id END
+      FROM unsold_relists r JOIN same_item s
+        ON r.lot_id = s.id OR r.relist_lot_id = s.id
+    )
+    SELECT l.id::text, l.lot_number, l.title, ${STAGE_SQL} AS stage,
+      sp.name AS supplier_name,
+      (SELECT COALESCE(i.thumbnail_url, i.url) FROM lot_images i
+        WHERE i.lot_id = l.id ORDER BY i.sort_order LIMIT 1) AS thumbnail_url
+    FROM lots l
+    LEFT JOIN lot_settlements s ON s.lot_id = l.id
+    LEFT JOIN suppliers sp ON sp.id = l.supplier_id
+    WHERE l.supplier_label IS NOT NULL
+      AND lower(l.supplier_label) = lower(${label})
+      AND l.deleted_at IS NULL
+      AND l.id NOT IN (SELECT id FROM same_item)
+    ORDER BY l.created_at DESC
+    LIMIT 10`;
+}
 async function assertSupplierLabelFree(
   tx: Tx,
   label: string | null,
-  supplierId: string | null,
   exceptId: string | null,
 ) {
   if (!label) return;
-  const [clash] = await tx.$queryRaw<{ lot_number: string }[]>`
-    SELECT lot_number FROM lots
-    WHERE supplier_label IS NOT NULL
-      AND lower(supplier_label) = lower(${label})
-      AND COALESCE(supplier_id, ${NO_SUPPLIER}::uuid) = COALESCE(${supplierId}::uuid, ${NO_SUPPLIER}::uuid)
-      AND deleted_at IS NULL
-      AND status IN ('draft', 'scheduled', 'open', 'closing')
-      AND (${exceptId}::uuid IS NULL OR id <> ${exceptId}::uuid)
-    LIMIT 1`;
+  const [clash] = await supplierLabelConflicts(tx, label, exceptId);
   if (clash) throw supplierLabelTaken(label, clash.lot_number);
 }
 function supplierLabelTaken(label: string, lotNumber?: string) {
   return fieldError(
     'supplierLabel',
     lotNumber
-      ? `Another active lot (${lotNumber}) already uses supplier label ${label}. Check the sticker, or edit that lot first.`
-      : `Another active lot already uses supplier label ${label}. Check the sticker, or edit that lot first.`,
+      ? `Supplier label ${label} is already used on ${lotNumber}. Each code can belong to one item only. Check the sticker, or change the code on that item first.`
+      : `Supplier label ${label} is already used on another item. Each code can belong to one item only.`,
     409,
   );
 }
@@ -338,6 +374,28 @@ export class LotsAdminService {
 
   // ----------------------------------------------------------- list ----
 
+  /** Live duplicate check for the lot form's supplier label field. */
+  async supplierLabelCheck(actorId: string, input: unknown) {
+    const v = parseLotInput(supplierLabelCheckInputSchema, input);
+    return this.db.$transaction(async (tx) => {
+      await this.access(tx, actorId, 'inventory.read');
+      const rows = await supplierLabelConflicts(
+        tx,
+        v.label.replace(/\s+/g, ' '),
+        v.lotId ?? null,
+      );
+      return supplierLabelCheckSchema.parse({
+        conflicts: rows.map((r) => ({
+          id: r.id,
+          lotNumber: r.lot_number,
+          title: r.title,
+          stage: r.stage,
+          supplierName: r.supplier_name,
+          thumbnailUrl: r.thumbnail_url,
+        })),
+      });
+    });
+  }
   async list(actorId: string, input: unknown) {
     const f = parseLotInput(lotListQuerySchema, input);
     return this.db.$transaction(async (tx) => {
@@ -1012,12 +1070,7 @@ export class LotsAdminService {
           if (lot.fixedPriceKobo !== null && !canSetBuyNow)
             throw buyNowDenied();
           await this.checkReferences(tx, lot, null);
-          await assertSupplierLabelFree(
-            tx,
-            lot.supplierLabel,
-            lot.supplierId,
-            null,
-          );
+          await assertSupplierLabelFree(tx, lot.supplierLabel, null);
           const now = new Date();
           const row = await tx.lot
             .create({
@@ -1078,16 +1131,8 @@ export class LotsAdminService {
           if (changed.includes('fixedPriceKobo') && !canSetBuyNow)
             throw buyNowDenied();
           await this.checkReferences(tx, lot, before.binId);
-          if (
-            changed.includes('supplierLabel') ||
-            changed.includes('supplierId')
-          )
-            await assertSupplierLabelFree(
-              tx,
-              lot.supplierLabel,
-              lot.supplierId,
-              id,
-            );
+          if (changed.includes('supplierLabel'))
+            await assertSupplierLabelFree(tx, lot.supplierLabel, id);
           // Only a draft's end follows its run time; scheduled and live lots
           // keep the times the scheduler or bid engine set.
           const timing =
@@ -1685,7 +1730,7 @@ export class LotsAdminService {
     }
     // A deleted scheduled lot had its schedule cancelled; it comes back as
     // a draft to schedule again.
-    await assertSupplierLabelFree(tx, lot.supplierLabel, lot.supplierId, id);
+    await assertSupplierLabelFree(tx, lot.supplierLabel, id);
     await tx.lot.update({
       where: { id },
       data: {

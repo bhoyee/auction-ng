@@ -3,7 +3,10 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { createApi } from '../src/app';
 import { encryptPii, hashPii } from '../src/security/pii';
 import { LedgerService } from '../src/ledger/ledger-service';
-import { LotsAdminService } from '../src/lots/lots-admin-service';
+import {
+  LotsAdminService,
+  supplierLabelConflicts,
+} from '../src/lots/lots-admin-service';
 import {
   lotBulkResultSchema,
   lotCsvCheckSchema,
@@ -695,31 +698,29 @@ describe('supplier label (staff only, 2026-11-28)', () => {
     expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
   });
 
-  it('allows the same label from another supplier, and again once the old lot ends or is deleted', async () => {
-    const code = label();
+  it('refuses a code used on any other item, whatever its supplier or stage, but frees it once that item is deleted', async () => {
+    // One code, one item (owner decision 2026-12-01). Called on the service
+    // with its own staff account, so the shared HTTP rate limit isn't used.
+    const service = new LotsAdminService(ledger);
+    const own = await staff('manager');
+    const save = (lot: Record<string, unknown>) =>
+      service.save(own.userId, null, {
+        lot: form(lot),
+        expectedUpdatedAt: null,
+        idempotencyKey: randomUUID(),
+      });
     const { supplierId } = await ledger.db.batch.findUniqueOrThrow({
       where: { id: batchId },
     });
-    const ended = await seed('unsold', { supplierLabel: code, supplierId });
-    const deleted = await seed('draft', {
-      supplierLabel: code,
+    const endedCode = label();
+    const ended = await seed('unsold', {
+      supplierLabel: endedCode,
       supplierId,
-      deletedAt: new Date(),
-      deleteReason: 'Test',
-      deletedById: people.admin.userId,
     });
-    const fresh = await create(manager, { supplierLabel: code });
-    expect(fresh.lot.supplierLabel).toBe(code);
-    expect(ended.id).not.toBe(deleted.id);
-    // Restoring the deleted one would clash with the new active lot.
-    const restore = await call(
-      people.admin,
-      `lots/${deleted.id}/restore`,
-      'POST',
-      { expectedUpdatedAt: deleted.updatedAt.toISOString() },
+    await expect(save({ supplierLabel: endedCode })).rejects.toThrow(
+      ended.lotNumber,
     );
-    expect(restore.status).toBe(409);
-    // Another supplier's batch may use the same code.
+    // Another supplier may not reuse it either.
     const supplier = await ledger.db.supplier.create({
       data: { name: `Other supplier ${unique()}`, type: 'retailer' },
     });
@@ -735,11 +736,63 @@ describe('supplier label (staff only, 2026-11-28)', () => {
         costSupplierKobo: 100_000n,
       },
     });
-    const elsewhere = await create(manager, {
+    await expect(
+      save({ supplierLabel: endedCode, batchId: otherBatch.id }),
+    ).rejects.toMatchObject({ status: 409 });
+    // A deleted item no longer holds its code; restoring it then clashes.
+    const code = label();
+    const deleted = await seed('draft', {
       supplierLabel: code,
-      batchId: otherBatch.id,
+      supplierId,
+      deletedAt: new Date(),
+      deleteReason: 'Test',
+      deletedById: people.admin.userId,
     });
-    expect(elsewhere.lot.supplierLabel).toBe(code);
+    const fresh = await save({ supplierLabel: code });
+    expect(fresh.lot.supplierLabel).toBe(code);
+    await expect(
+      service.restore(people.admin.userId, deleted.id, {
+        expectedUpdatedAt: deleted.updatedAt.toISOString(),
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('shows staff which items already use a code as they leave the field, ignoring the lot itself and its relists', async () => {
+    const service = new LotsAdminService(ledger);
+    const own = await staff('intake');
+    const code = label();
+    const { supplierId } = await ledger.db.batch.findUniqueOrThrow({
+      where: { id: batchId },
+    });
+    const original = await seed('unsold', { supplierLabel: code, supplierId });
+    const check = await service.supplierLabelCheck(own.userId, {
+      label: code.toLowerCase(),
+    });
+    expect(check.conflicts.map((c) => c.lotNumber)).toEqual([
+      original.lotNumber,
+    ]);
+    expect(check.conflicts[0]?.stage).toBe('unsold');
+    // Its own lot is not a conflict.
+    const self = await service.supplierLabelCheck(own.userId, {
+      label: code,
+      lotId: original.id,
+    });
+    expect(self.conflicts).toEqual([]);
+    // A relist of the same item carries the same sticker.
+    const relisted = await seed('draft', { supplierLabel: code, supplierId });
+    await ledger.db.unsoldRelist.create({
+      data: {
+        lotId: original.id,
+        relistLotId: relisted.id,
+        actorId: people.admin.userId,
+      },
+    });
+    expect(await supplierLabelConflicts(ledger.db, code, relisted.id)).toEqual(
+      [],
+    );
+    expect((await supplierLabelConflicts(ledger.db, code, null)).length).toBe(
+      2,
+    );
   });
 
   it('never copies the label when duplicating, never tells buyers and never shows it publicly', async () => {
