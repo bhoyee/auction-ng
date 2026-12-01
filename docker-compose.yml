@@ -90,7 +90,6 @@ services:
       BREVO_WEBHOOK_TOKEN: ${BREVO_WEBHOOK_TOKEN:-}
       EMAIL_SEND_PER_MINUTE: ${EMAIL_SEND_PER_MINUTE:-300}
       EMAIL_REPLY_TO: ${EMAIL_REPLY_TO:-}
-      COMPANY_ADDRESS: ${COMPANY_ADDRESS:-}
       MAILPIT_URL: http://mailpit:8025
       AUTH_WEB_ORIGINS: ${AUTH_WEB_ORIGINS:-http://localhost:3300,http://localhost:3301}
     depends_on:

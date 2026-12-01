@@ -36,16 +36,30 @@ export const emailTheme: EmailTheme = {
 };
 
 export function renderEmail(input: BuyerEmailInput) {
-  return renderBuyerEmail(
-    { ...input, companyAddress: input.companyAddress ?? companyAddress() },
-    emailTheme,
-  );
+  return renderBuyerEmail(input, emailTheme);
 }
-export function companyAddress() {
-  const value = process.env.COMPANY_ADDRESS?.trim();
-  return value && value.length <= 200 && !/[\r\n]/.test(value)
-    ? value
-    : undefined;
+/**
+ * The footer line "Company name · address", from Settings › Company details
+ * (owner, 2026-12-01), so staff keep it up to date without a deploy.
+ */
+export async function companyFooter(tx: Pick<Tx, 'companyDetails'>) {
+  const row = await tx.companyDetails.findUnique({ where: { id: 1 } });
+  const details = z
+    .object({
+      name: z.string().max(120).optional(),
+      address: z.string().max(240).optional(),
+      rcNumber: z.string().max(40).optional(),
+    })
+    .safeParse(row?.details ?? {});
+  if (!details.success) return undefined;
+  const parts = [
+    details.data.name?.trim(),
+    details.data.rcNumber?.trim() ? 'RC ' + details.data.rcNumber.trim() : '',
+    details.data.address?.trim(),
+  ]
+    .map((part) => part?.replace(/,?\s*[\r\n]+\s*/g, ', ') ?? '')
+    .filter(Boolean);
+  return parts.length ? parts.join(' · ') : undefined;
 }
 /** Replies to buyer emails go to the support inbox (owner, 2026-12-01). */
 export function emailReplyTo() {

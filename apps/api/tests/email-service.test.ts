@@ -11,6 +11,7 @@ import {
 } from '../src/email/mail-delivery';
 import {
   EmailSender,
+  companyFooter,
   emailTag,
   queueEmail,
   renderEmail,
@@ -456,5 +457,40 @@ describe('news and offers at sign-up and in settings', () => {
     } finally {
       await auth.close();
     }
+  });
+});
+
+describe('company footer', () => {
+  it('reads the footer from Settings › Company details', async () => {
+    await ledger.db.companyDetails.upsert({
+      where: { id: 1 },
+      create: {
+        id: 1,
+        details: {
+          name: 'GiddyDeal Ltd',
+          rcNumber: '1234567',
+          address: '14 Oba Akran Avenue,\nIkeja, Lagos',
+        },
+      },
+      update: {
+        details: {
+          name: 'GiddyDeal Ltd',
+          rcNumber: '1234567',
+          address: '14 Oba Akran Avenue,\nIkeja, Lagos',
+        },
+      },
+    });
+    const footer = await companyFooter(ledger.db);
+    expect(footer).toBe(
+      'GiddyDeal Ltd · RC 1234567 · 14 Oba Akran Avenue, Ikeja, Lagos',
+    );
+    const mail = renderEmail({
+      kind: 'service',
+      subject: 'Hello',
+      message: 'Hi',
+      companyAddress: footer,
+    });
+    expect(mail.HTML).toContain('14 Oba Akran Avenue, Ikeja, Lagos');
+    expect(mail.Text).toContain('GiddyDeal Ltd · RC 1234567');
   });
 });

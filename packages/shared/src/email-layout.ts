@@ -59,6 +59,7 @@ export type BuyerEmailInput = {
   lots?: EmailLotCard[];
   button?: { label: string; url: string };
   unsubscribeUrl?: string;
+  /** Footer line from Settings › Company details: name · RC · address. */
   companyAddress?: string;
 };
 
