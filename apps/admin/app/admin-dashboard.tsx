@@ -116,8 +116,14 @@ function useStaffRead<T>(
       } catch (cause) {
         // A "not signed in" answer from any page asks the session watchdog
         // to confirm and, if the session ended, show sign-in straight away.
-        if (cause instanceof ApiError && cause.status === 401)
+        // "Not signed in" usually means the short-lived pass expired a moment
+        // before its silent renewal (owner report 2026-12-01: a red
+        // "session expired" flash). Ask the session watchdog to renew and
+        // show nothing; if renewal truly fails, it opens sign-in itself.
+        if (cause instanceof ApiError && cause.status === 401) {
           window.dispatchEvent(new Event('giddydeal:staff-unauthorized'));
+          return;
+        }
         if (active && transient(cause)) {
           // A background refresh that misses keeps the last good data on
           // screen with no red message (owner request 2026-11-30): after a
