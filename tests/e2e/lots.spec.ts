@@ -1440,6 +1440,8 @@ test('warns as soon as a supplier label is already used and blocks saving until 
   const draft = api.addDraft({ title: 'Binatone blender with grinder' });
   await page.setViewportSize({ width: 1280, height: 1000 });
   await page.goto(staffUrl + `/lots/${draft.id}/edit`);
+  // Bin label scanning is hidden for now; the bin dropdown is enough.
+  await expect(page.getByLabel('Or scan the bin label')).toHaveCount(0);
   const field = page.getByLabel('Supplier label (optional)');
   await field.fill('konga-a1-0042');
   // Leaving the field checks straight away, before the rest of the form.

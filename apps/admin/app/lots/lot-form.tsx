@@ -1684,6 +1684,9 @@ function TagEditor({
   );
 }
 
+// Bin label scanning is hidden until the warehouse scans bins (owner request
+// 2026-12-01); the dropdown lists every bin at the chosen pickup centre.
+const BIN_SCAN_ENABLED = false;
 /** Bin dropdown for the chosen location, or scan its QR label (LVBIN:code:bin). */
 function BinPicker({
   location,
@@ -1727,7 +1730,7 @@ function BinPicker({
           </option>
         ))}
       </Select>
-      {location && !disabled && (
+      {BIN_SCAN_ENABLED && location && !disabled && (
         <Input
           label="Or scan the bin label"
           value={scan}
