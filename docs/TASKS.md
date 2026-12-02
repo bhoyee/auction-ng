@@ -241,7 +241,7 @@ The admin is built in eight smaller tasks. Every one follows `docs/ADMIN_DESIGN.
 **Build:** Lots table + drawer + full page (matching `admin-lots.png`); mobile intake flow (camera, offline queue); bulk CSV import with validation report; label printing; Publish queue (run time per lot, publish now or later, end-time preview, chart of endings per hour with quiet-hours warning, scheduled publishes; run time locked after first bid); Inventory batches (supplier, cost, cost allocation to lots, recovery chart, aging).
 **Done when:** a warehouse user can intake 20 lots in under 15 minutes on a phone; batch margin and recovery figures match hand calculations on fixtures.
 
-### [ ] T15f — Orders, pickup desk and buyers
+### [x] T15f — Orders, pickup desk and buyers
 
 **Depends on:** T12, T15b
 **Build:** Invoices list/detail; Pickup desk tablet screen (matching `admin-pickup.png`) with QR scan, ID check, per-item tick, problem report; Buyers list and 360° detail; strikes, suspension, fraud flags view.
@@ -265,7 +265,7 @@ The admin is built in eight smaller tasks. Every one follows `docs/ADMIN_DESIGN.
 - Sign-up requires an 11-digit Nigerian phone number on web and mobile.
 - Fraud flags view: built earlier in Fraud and risk.
 - Every buyer action needs a reason and is audited.
-- Still open for T15f (checked 2026-12-02): the pickup desk marks only the ticked items collected, and only after the buyer's pass is scanned. There is no separate "ID checked" step, and staff may collect some items and finish the visit. Whether to require an ID-check tick and all items before "collected" is an owner decision.
+- Pickup desk (owner, 2026-12-02): scanning the buyer's pickup pass is the identity check. Staff tick the items handed over, and part-collection is allowed. No separate "ID checked" tick. With this decision, T15f is done.
 
 ### [ ] T15g — Finance: revenue, ledger, refunds, payouts, expenses, P&L, reconciliation (MONEY/BID)
 
