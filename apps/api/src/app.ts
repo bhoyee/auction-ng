@@ -105,6 +105,8 @@ import { RelistController } from './closing/relist-controller';
 import { RiskController } from './risk/risk-controller';
 import { RiskService } from './risk/risk-service';
 import { RiskScanController } from './risk/risk-scan-controller';
+import { DiskCheckController } from './alerts/disk-check-controller';
+import { DiskCheckService } from './alerts/disk-check';
 import { RiskScanService } from './risk/risk-scan';
 import {
   BuyerInvoiceController,
@@ -265,6 +267,7 @@ export async function createApi(
       RelistController,
       RiskController,
       RiskScanController,
+      DiskCheckController,
       LotsAdminController,
       BatchController,
       BatchMaintenanceController,
@@ -425,6 +428,7 @@ export async function createApi(
           bids.fenceEligibility(tx, userId),
         ),
       },
+      { provide: DiskCheckService, useValue: new DiskCheckService(ledger.db) },
       {
         provide: RiskScanService,
         useValue: new RiskScanService(ledger, (tx, userId) =>

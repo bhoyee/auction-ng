@@ -2972,7 +2972,7 @@ Indexes (including those backing primary/unique keys):
 
 Relations and constraints:
 
-- `staff_activity_events_kind_check`: `CHECK (kind::text = ANY (ARRAY['withdrawal.review'::character varying, 'bid-cancellation.review'::character varying, 'support.open'::character varying, 'support.reply'::character varying, 'sale.completed'::character varying, 'workspace.changed'::character varying, 'bidding.paused'::character varying, 'bidding.resumed'::character varying, 'risk.flag'::character varying, 'email-group.review'::character varying]::text[]))`
+- `staff_activity_events_kind_check`: `CHECK (kind::text = ANY (ARRAY['withdrawal.review'::character varying, 'bid-cancellation.review'::character varying, 'support.open'::character varying, 'support.reply'::character varying, 'sale.completed'::character varying, 'workspace.changed'::character varying, 'bidding.paused'::character varying, 'bidding.resumed'::character varying, 'risk.flag'::character varying, 'email-group.review'::character varying, 'system.disk'::character varying]::text[]))`
 - `staff_activity_events_pkey`: `PRIMARY KEY (id)`
 - `staff_activity_events_source_key_key`: `UNIQUE (source_key)`
 
@@ -2983,8 +2983,8 @@ Indexes (including those backing primary/unique keys):
 - `staff_activity_pending_idx`: `CREATE INDEX staff_activity_pending_idx ON public.staff_activity_events USING btree (processed_at, created_at, id)`
 - `staff_activity_priority_idx`: `CREATE INDEX staff_activity_priority_idx ON public.staff_activity_events USING btree ((
 CASE
-WHEN ((kind)::text = 'workspace.changed'::text) THEN 1
-ELSE 0
+  WHEN ((kind)::text = 'workspace.changed'::text) THEN 1
+  ELSE 0
 END), created_at, id) WHERE (processed_at IS NULL)`
 
 ## staff_credentials

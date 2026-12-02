@@ -36,6 +36,7 @@ export const staffActivityKinds = [
   'bidding.resumed',
   'risk.flag',
   'email-group.review',
+  'system.disk',
 ] as const;
 export const staffActivityKindSchema = z.enum(staffActivityKinds);
 export const staffInboxItemSchema = z

@@ -22,6 +22,11 @@ import {
   queueSystemAlert,
 } from '../alerts/admin-alert-service';
 import { encryptPii, decryptPii, hashPii } from '../security/pii';
+import {
+  diskMessage,
+  readServerDisk,
+  type ReadDisk,
+} from '../alerts/disk-check';
 type Tx = Prisma.TransactionClient;
 export const staffNoticeMessageSchema = z
   .object({
@@ -47,7 +52,10 @@ const cursorSchema = z
   .object({ at: z.iso.datetime(), id: z.uuid(), scope: z.string() })
   .strict();
 export class StaffActivityService {
-  constructor(private readonly ledger: LedgerService) {}
+  constructor(
+    private readonly ledger: LedgerService,
+    private readonly readDisk: ReadDisk = readServerDisk,
+  ) {}
   private async access(tx: Tx, who: AuthIdentity) {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(715,1)`;
     const a = await staffAccess(tx, who.user.id);
@@ -216,6 +224,12 @@ export class StaffActivityService {
             'The bid engine restarted, checked its saved data against the database and resumed bidding. No action is needed.',
           href: '/?section=auctions',
         },
+      };
+    // Server disk (2026-12-02): every admin, with the disk as it is now.
+    if (kind === 'system.disk')
+      return {
+        permission: 'staff.manage',
+        message: diskMessage(await this.readDisk()),
       };
     // Fraud and risk (2026-11-30): every admin hears about a high-risk flag
     // straight away, with what the system already did about it.
