@@ -282,6 +282,8 @@ model AuthChallenge {
   passwordHash String? @map("password_hash") @db.Text
   pendingName String? @map("pending_name") @db.VarChar(120)
   pendingMarketingOptIn Boolean @default(false) @map("pending_marketing_opt_in")
+  pendingPhoneCiphertext Bytes? @map("pending_phone_ciphertext")
+  pendingPhoneHash String? @map("pending_phone_hash") @db.VarChar(64)
   id              String    @id @db.Uuid
   emailHash       String    @map("email_hash") @db.VarChar(64)
   emailCiphertext Bytes     @map("email_ciphertext")

@@ -416,6 +416,8 @@ describe('news and offers at sign-up and in settings', () => {
         const challenge = await auth.requestCode(
           {
             purpose: 'signup',
+            phone:
+              '080' + String(30000000 + Math.floor(Math.random() * 9999999)),
             name: 'Chiamaka Obi',
             email,
             password: 'Synthetic buyer password 42',

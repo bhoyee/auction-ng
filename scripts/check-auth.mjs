@@ -26,6 +26,8 @@ try {
     purpose: 'signup',
     password: 'Synthetic smoke password 42',
     name: 'Synthetic buyer',
+    // Sign-up needs a Nigerian mobile number (2026-12-02); unique per run.
+    phone: '0807' + String(Date.now()).slice(-7),
   });
   const search = new URL('/api/v1/search', inboxUrl);
   search.searchParams.set('query', `to:${email}`);

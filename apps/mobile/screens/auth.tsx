@@ -12,6 +12,7 @@ import { safeMobilePath } from '../lib/config';
 import { authStyles as a } from '../components/ui/auth-styles';
 import { verifyLoginStep } from '../lib/login-verification';
 import { ApiError } from '@auction-ng/api-client/auth';
+import { nigerianPhoneSchema } from '@auction-ng/shared/auth-schemas';
 function AuthInput(props: React.ComponentProps<typeof Input>) {
   const reveal = useKeyboardFieldFocus();
   return (
@@ -123,6 +124,7 @@ export default function AuthScreen() {
     [password, setPassword] = useState(''),
     [confirm, setConfirm] = useState(''),
     [name, setName] = useState(''),
+    [phone, setPhone] = useState(''),
     [newsAndOffers, setNewsAndOffers] = useState(false),
     [challenge, setChallenge] = useState(''),
     [code, setCode] = useState(''),
@@ -145,6 +147,15 @@ export default function AuthScreen() {
       if (!challenge) {
         if (mode === 'signup' && password !== confirm)
           throw Error('Passwords must match.');
+        if (mode === 'signup') {
+          // A Nigerian mobile number is required (owner, 2026-12-02).
+          const checked = nigerianPhoneSchema.safeParse(phone);
+          if (!checked.success)
+            throw Error(
+              checked.error.issues[0]?.message ??
+                'Enter a Nigerian mobile number, for example 0803 123 4567.',
+            );
+        }
         const result = await manager.auth.requestCode(
           email,
           password,
@@ -152,6 +163,7 @@ export default function AuthScreen() {
           name,
           '',
           mode === 'signup' && newsAndOffers,
+          mode === 'signup' ? phone : '',
         );
         setChallenge(result.challengeId);
         setPassword('');
@@ -216,13 +228,15 @@ export default function AuthScreen() {
       } else
         setError(
           cause instanceof ApiError
-            ? cause.status === 429
-              ? 'Too many attempts. Wait before trying again.'
-              : cause.status === 401 && !challenge
-                ? 'Invalid email or password.'
-                : challenge
-                  ? 'The code could not be verified. Check it and retry.'
-                  : 'Check your details and connection, then retry.'
+            ? cause.code === 'FIELD_ERROR' && cause.detail
+              ? cause.detail
+              : cause.status === 429
+                ? 'Too many attempts. Wait before trying again.'
+                : cause.status === 401 && !challenge
+                  ? 'Invalid email or password.'
+                  : challenge
+                    ? 'The code could not be verified. Check it and retry.'
+                    : 'Check your details and connection, then retry.'
             : cause instanceof Error
               ? cause.message
               : 'Something went wrong. Retry.',
@@ -298,6 +312,24 @@ export default function AuthScreen() {
                 value={name}
                 onChangeText={setName}
                 autoComplete="name"
+              />
+            )}
+            {mode === 'signup' && (
+              <AuthInput
+                label="Phone number"
+                value={phone}
+                // Numbers only (and a leading + for +234).
+                onChangeText={(value) =>
+                  setPhone(
+                    value
+                      .replace(/[^\d+\s]/g, '')
+                      .replace(/(?!^)\+/g, '')
+                      .slice(0, 17),
+                  )
+                }
+                keyboardType="phone-pad"
+                autoComplete="tel"
+                hint="A Nigerian mobile number, for example 0803 123 4567."
               />
             )}
             <AuthInput

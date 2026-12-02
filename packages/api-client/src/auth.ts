@@ -112,6 +112,7 @@ export function createAuthClient(baseUrl: string, options: AuthClientOptions) {
       name = 'GiddyDeal buyer',
       website = '',
       newsAndOffers = false,
+      phone = '',
     ) {
       const { codeRequestedSchema, requestCodeSchema } =
         await import('@auction-ng/shared/auth-schemas');
@@ -125,7 +126,12 @@ export function createAuthClient(baseUrl: string, options: AuthClientOptions) {
             purpose,
             ...(purpose === 'reset' ? {} : { password }),
             ...(purpose === 'signup'
-              ? { name, website, ...(newsAndOffers ? { newsAndOffers } : {}) }
+              ? {
+                  name,
+                  phone,
+                  website,
+                  ...(newsAndOffers ? { newsAndOffers } : {}),
+                }
               : {}),
           }),
         ),

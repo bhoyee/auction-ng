@@ -7,6 +7,7 @@ import {
 import {
   HttpException,
   BadRequestException,
+  ConflictException,
   UnauthorizedException,
   ForbiddenException,
   ServiceUnavailableException,
@@ -47,7 +48,7 @@ import {
   verifyTotp,
 } from './staff-crypto';
 import { consumeTwoFactor, factorError } from './two-factor-proof';
-import { supportRules } from '@auction-ng/shared';
+import { normalizeNigerianPhone, supportRules } from '@auction-ng/shared';
 import { staffAccess } from './staff-access';
 import type { StaffPermission } from '@auction-ng/shared';
 import { TwoFactorService } from './two-factor-service';
@@ -328,6 +329,21 @@ export class AuthService {
       passwordHash = encoded;
     } else if (input.purpose === 'signup') {
       if (user) return acknowledgement;
+      // One account per phone number (owner, 2026-12-02).
+      if (
+        await this.db.user.findUnique({
+          where: {
+            phoneHash: hashPii(normalizeNigerianPhone(input.phone), 'phone'),
+          },
+          select: { id: true },
+        })
+      )
+        throw new ConflictException({
+          code: 'FIELD_ERROR',
+          field: 'phone',
+          message:
+            'This phone number is already on another account. Sign in, or use a different number.',
+        });
       passwordHash = await hashPassword(input.password);
     } else if (!user || user.role !== 'buyer' || user.status !== 'active')
       throw new BadRequestException(
@@ -365,6 +381,18 @@ export class AuthService {
           pendingName: input.purpose === 'signup' ? input.name : null,
           pendingMarketingOptIn:
             input.purpose === 'signup' && input.newsAndOffers === true,
+          ...(input.purpose === 'signup'
+            ? {
+                pendingPhoneCiphertext: encryptPii(
+                  normalizeNigerianPhone(input.phone),
+                  'phone',
+                ),
+                pendingPhoneHash: hashPii(
+                  normalizeNigerianPhone(input.phone),
+                  'phone',
+                ),
+              }
+            : {}),
           expiresAt: new Date(this.now() + CODE_MS),
         },
       });
@@ -539,9 +567,31 @@ export class AuthService {
       if (challenge.purpose === 'signup') {
         if (user || !challenge.passwordHash || !challenge.pendingName)
           return null;
+        // The number may have been taken since the code was sent.
+        if (
+          challenge.pendingPhoneHash &&
+          (await tx.user.findUnique({
+            where: { phoneHash: challenge.pendingPhoneHash },
+            select: { id: true },
+          }))
+        )
+          throw new ConflictException({
+            code: 'FIELD_ERROR',
+            field: 'phone',
+            message:
+              'This phone number is already on another account. Sign in, or start again with a different number.',
+          });
         user = await tx.user.create({
           data: {
             name: challenge.pendingName,
+            ...(challenge.pendingPhoneHash && challenge.pendingPhoneCiphertext
+              ? {
+                  phoneHash: challenge.pendingPhoneHash,
+                  phoneCiphertext: Buffer.from(
+                    challenge.pendingPhoneCiphertext,
+                  ),
+                }
+              : {}),
             emailHash: challenge.emailHash,
             emailCiphertext: Buffer.from(challenge.emailCiphertext),
             emailVerifiedAt: now,

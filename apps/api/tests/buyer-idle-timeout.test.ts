@@ -47,6 +47,7 @@ async function account(client: 'web' | 'mobile' = 'web') {
   const requested = await auth.requestCode(
     {
       purpose: 'signup',
+      phone: '080' + String(30000000 + Math.floor(Math.random() * 9999999)),
       email,
       name: 'Synthetic buyer',
       password: 'Synthetic buyer session password 42',

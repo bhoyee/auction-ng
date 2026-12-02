@@ -91,6 +91,8 @@ async function main() {
                 password: 'Demo fixture password 42',
                 purpose: 'signup',
                 name: 'Live monitor fixture ' + index,
+                // A unique demo number per fixture buyer.
+                phone: '0809' + String(1_000_000 + index).slice(-7),
                 deviceId,
                 client: 'web',
               },
