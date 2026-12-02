@@ -29,6 +29,9 @@ export const emailTemplateSchema = z
     revision: z.number().int().positive(),
     updatedAt: z.iso.datetime(),
     updatedBy: z.string().nullable(),
+    /** Group email templates (2026-12-02); otherwise for one buyer. */
+    forGroups: z.boolean(),
+    kind: z.enum(['service', 'news']),
   })
   .strict();
 export type EmailTemplate = z.infer<typeof emailTemplateSchema>;
@@ -44,8 +47,15 @@ export const emailTemplateSaveSchema = z
     name: z.string().trim().min(2).max(60),
     subject,
     body,
+    forGroups: z.boolean().default(false),
+    /** One-buyer templates are always service emails. */
+    kind: z.enum(['service', 'news']).default('service'),
   })
   .strict()
+  .refine((v) => v.forGroups || v.kind === 'service', {
+    message: 'Emails to one buyer are always service emails.',
+    path: ['kind'],
+  })
   .refine((v) => !v.id || v.expectedRevision !== undefined, {
     message: 'Reload the template before saving.',
     path: ['expectedRevision'],

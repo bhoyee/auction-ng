@@ -66,6 +66,15 @@ export function createEmailGroupsClient(
       result(
         await json('/test', 'POST', g.groupPreviewInputSchema.parse(input)),
       ),
+    settings: async () => g.groupSettingsSchema.parse(await json('/settings')),
+    saveSettings: async (approvalOver: number, reason: string) =>
+      result(
+        await json(
+          '/settings',
+          'POST',
+          g.groupSettingsSaveSchema.parse({ approvalOver, reason }),
+        ),
+      ),
     saved: async () => g.savedGroupListSchema.parse(await json('/saved')),
     saveGroup: async (input: g.SavedGroupSave) =>
       result(await json('/saved', 'POST', g.savedGroupSaveSchema.parse(input))),

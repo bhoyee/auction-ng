@@ -76,8 +76,31 @@ export function createBuyersAdminClient(
     mentionStaff: async (q?: string) =>
       d.buyerMentionStaffSchema.parse(await json('/mention-staff', { q })),
     // Send email to one buyer (2026-12-01).
-    templates: async () =>
-      m.emailTemplateListSchema.parse(await json('/email-templates')),
+    templates: async (forGroups = false) =>
+      m.emailTemplateListSchema.parse(
+        await json('/email-templates', forGroups ? { for: 'group' } : {}),
+      ),
+    // Strike reasons (2026-12-02).
+    strikeReasons: async (all = false) =>
+      d.strikeReasonListSchema.parse(
+        await json('/strike-reasons', all ? { all: 1 } : {}),
+      ),
+    saveStrikeReason: async (input: d.StrikeReasonSave) =>
+      staffMutationResultSchema.parse(
+        await json(
+          '/strike-reasons',
+          {},
+          'POST',
+          d.strikeReasonSaveSchema.parse(input),
+        ),
+      ),
+    removeStrikeReason: async (code: string) =>
+      staffMutationResultSchema.parse(
+        await json('/strike-reasons/remove', {}, 'POST', {
+          idempotencyKey: crypto.randomUUID(),
+          code,
+        }),
+      ),
     saveTemplate: async (input: m.EmailTemplateSave) =>
       staffMutationResultSchema.parse(
         await json(

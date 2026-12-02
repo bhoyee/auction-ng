@@ -173,7 +173,23 @@ async function open(page: Page, permissions: string[], path: string) {
           theme,
         ).HTML,
       };
-    } else if (p === '/admin/email-groups/saved' && method === 'GET')
+    } else if (p === '/admin/buyers/email-templates' && method === 'GET')
+      body = {
+        items: [
+          {
+            id: randomUUID(),
+            name: 'New phones tonight',
+            subject: 'Phones go live tonight',
+            body: 'Over **200 phones** go live tonight.',
+            revision: 1,
+            updatedAt: ago(1),
+            updatedBy: 'Olumide Sanni',
+            forGroups: true,
+            kind: 'news',
+          },
+        ],
+      };
+    else if (p === '/admin/email-groups/saved' && method === 'GET')
       body = { items: [] };
     else if (p === '/admin/email-groups/campaigns' && method === 'POST') {
       state.drafts.push(groupDraftSchema.parse(route.request().postDataJSON()));
@@ -435,4 +451,27 @@ test('searches recent group emails and who a send went to', async ({
   await expect.poll(() => state.recipientSearches.at(-1)).toBe('aisha');
   await expect(page.getByText('Kelechi Uba')).toBeHidden();
   await expect(page.getByText('Aisha Lawal')).toBeVisible();
+});
+
+test('starts a group email from a saved template', async ({ page }) => {
+  await open(
+    page,
+    ['dashboard.view', 'buyers.read', 'buyers.email_group'],
+    '/buyers/email-group',
+  );
+  await page.getByRole('button', { name: 'Templates' }).click({
+    timeout: 60_000,
+  });
+  await page.getByRole('button', { name: /New phones tonight/ }).click();
+  await expect(page.getByLabel('Subject')).toHaveValue(
+    'Phones go live tonight',
+  );
+  await expect(page.locator('#lv-group-message')).toHaveValue(
+    'Over **200 phones** go live tonight.',
+  );
+  await expect(
+    page.getByRole('radio', { name: /News and offers/ }),
+  ).toBeChecked();
+  // Saving templates needs email.templates.
+  await expect(page.getByText('Save as a template')).toHaveCount(0);
 });

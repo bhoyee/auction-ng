@@ -4,7 +4,11 @@ import { buyerSegments, buyerStatuses } from './buyers-admin';
 // Buyer page (owner decisions 2026-12-01): one buyer's figures, records and
 // staff notes, with strikes, suspension and a logged phone reveal.
 
-/** Strike reasons (owner, 2026-12-01). Missed pickups are covered by storage fees. */
+/**
+ * Starting strike reasons (owner, 2026-12-01; missed pickups are covered by
+ * storage fees). Staff with fees.manage edit the list in Fees and rules
+ * (2026-12-02); "other" always stays.
+ */
 export const strikeReasons = ['abusive_staff', 'fraud', 'other'] as const;
 export type StrikeReason = (typeof strikeReasons)[number];
 export const strikeReasonLabels: Record<StrikeReason, string> = {
@@ -190,10 +194,38 @@ export const buyerTicketRowSchema = z
     updatedAt: iso,
   })
   .strict();
+export const strikeReasonCodeSchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9_]{1,23}$/);
+export const strikeReasonSchema = z
+  .object({
+    code: strikeReasonCodeSchema,
+    label: z.string(),
+    archived: z.boolean(),
+  })
+  .strict();
+export type StrikeReasonOption = z.infer<typeof strikeReasonSchema>;
+export const strikeReasonListSchema = z
+  .object({ items: z.array(strikeReasonSchema).max(100) })
+  .strict();
+export const strikeReasonSaveSchema = z
+  .object({
+    idempotencyKey: z.uuid(),
+    /** Omit to add a new reason. */
+    code: strikeReasonCodeSchema.optional(),
+    label: z.string().trim().min(2).max(60),
+  })
+  .strict();
+export type StrikeReasonSave = z.input<typeof strikeReasonSaveSchema>;
+export const strikeReasonArchiveSchema = z
+  .object({ idempotencyKey: z.uuid(), code: strikeReasonCodeSchema })
+  .strict();
+
 export const buyerStrikeRowSchema = z
   .object({
     id: z.uuid(),
-    reason: z.enum(strikeReasons).nullable(),
+    reason: strikeReasonCodeSchema.nullable(),
+    reasonLabel: z.string().nullable(),
     note: z.string(),
     issuedBy: z.string().nullable(),
     createdAt: iso,

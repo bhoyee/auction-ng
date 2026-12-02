@@ -6,6 +6,7 @@ import { BuyersAdminService } from './buyers/buyers-admin-service';
 import { BuyerStatsService } from './buyers/buyer-stats';
 import { BuyerDetailService } from './buyers/buyer-detail-service';
 import { BuyerEmailService } from './buyers/buyer-email-service';
+import { StrikeReasonService } from './buyers/strike-reason-service';
 import { EmailGroupService } from './buyers/email-group-service';
 import {
   EmailGroupController,
@@ -388,6 +389,10 @@ export async function createApi(
       {
         provide: BuyerEmailService,
         useValue: new BuyerEmailService(ledger),
+      },
+      {
+        provide: StrikeReasonService,
+        useValue: new StrikeReasonService(ledger),
       },
       {
         provide: EmailGroupService,

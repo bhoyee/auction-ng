@@ -10,6 +10,22 @@ export const GROUP_QUIET_FROM_HOUR = 21;
 export const GROUP_QUIET_UNTIL_HOUR = 7;
 export const GROUP_MAX_LOTS = 6;
 
+/** Group email settings (2026-12-02): who needs a second admin's approval. */
+export const groupSettingsSchema = z
+  .object({
+    approvalOver: z.number().int().min(1).max(1_000_000),
+    updatedAt: z.iso.datetime().nullable(),
+    updatedBy: z.string().nullable(),
+  })
+  .strict();
+export type GroupSettings = z.infer<typeof groupSettingsSchema>;
+export const groupSettingsSaveSchema = z
+  .object({
+    approvalOver: z.number().int().min(1).max(1_000_000),
+    reason: z.string().trim().min(5).max(500),
+  })
+  .strict();
+
 /** True between 9pm and 7am Lagos time (UTC+1, no daylight saving). */
 export function isGroupQuietHour(at: Date) {
   const hour = (at.getUTCHours() + 1) % 24;

@@ -208,6 +208,8 @@ async function open(page: Page, permissions: string[], path = '') {
     revision: 1,
     updatedAt: ago(DAY),
     updatedBy: 'Adaeze Okafor',
+    forGroups: false,
+    kind: 'service' as const,
   };
   await page.route(/http:\/\/localhost:(4000|4400)\//, async (route) => {
     const url = new URL(route.request().url());
@@ -265,7 +267,15 @@ async function open(page: Page, permissions: string[], path = '') {
           activeStrikes: state.current.activeStrikes + 1,
         };
       body = { id, message: 'Buyer account updated.' };
-    } else if (p === '/admin/buyers/email-templates' && method === 'GET')
+    } else if (p === '/admin/buyers/strike-reasons')
+      body = {
+        items: [
+          { code: 'abusive_staff', label: 'Abusive to staff', archived: false },
+          { code: 'fraud', label: 'Fraud suspicion', archived: false },
+          { code: 'other', label: 'Other', archived: false },
+        ],
+      };
+    else if (p === '/admin/buyers/email-templates' && method === 'GET')
       body = {
         items: [
           template,

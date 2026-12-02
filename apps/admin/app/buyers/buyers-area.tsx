@@ -129,6 +129,8 @@ export function BuyersArea({
           <EmailGroupPage
             key={route.draft ?? 'new'}
             client={groups}
+            buyers={client}
+            canSaveTemplate={permissions.includes('email.templates')}
             hubs={locations}
             categories={categories}
             online={online}

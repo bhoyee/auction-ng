@@ -581,3 +581,49 @@ describe('sending', () => {
     expect(dup.status).toBe(400);
   });
 });
+
+describe('approval setting (2026-12-02)', () => {
+  let editor: Who;
+  beforeAll(async () => {
+    editor = await person('admin', 'Tunde Bakare');
+  });
+  it('lets admins who approve change the limit, with a reason', async () => {
+    const current = await call(editor, 'admin/email-groups/settings');
+    expect(current.json.approvalOver).toBe(500);
+    expect(
+      (
+        await call(support, 'admin/email-groups/settings', 'POST', {
+          approvalOver: 200,
+          reason: 'Smaller groups need checks',
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await call(editor, 'admin/email-groups/settings', 'POST', {
+          approvalOver: 0,
+          reason: 'Smaller groups need checks',
+        })
+      ).status,
+    ).toBe(400);
+    const saved = await call(editor, 'admin/email-groups/settings', 'POST', {
+      approvalOver: 250,
+      reason: 'Smaller groups need checks',
+    });
+    expect(saved.status).toBe(200);
+    const after = await call(editor, 'admin/email-groups/settings');
+    expect(after.json).toMatchObject({
+      approvalOver: 250,
+      updatedBy: 'Tunde Bakare',
+    });
+    const count = await call(editor, 'admin/email-groups/count', 'POST', {
+      filters: {},
+      kind: 'service',
+    });
+    expect(count.json.approvalOver).toBe(250);
+    await call(editor, 'admin/email-groups/settings', 'POST', {
+      approvalOver: 500,
+      reason: 'Back to the default',
+    });
+  });
+});

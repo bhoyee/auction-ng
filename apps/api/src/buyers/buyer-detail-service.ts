@@ -21,7 +21,6 @@ import {
   maskBvn,
   maskEmail,
   staffPermissionsFor,
-  strikeReasons,
   type BuyerRecordTab,
   type BuyerSegment,
   type StaffPermission,
@@ -564,6 +563,7 @@ export class BuyerDetailService {
             id: true,
             reason: true,
             reasonCode: true,
+            reasonEntry: { select: { label: true } },
             createdAt: true,
             revokedAt: true,
             issuedBy: { select: { name: true } },
@@ -576,7 +576,8 @@ export class BuyerDetailService {
         return {
           items: page.map((r) => ({
             id: r.id,
-            reason: strikeReasons.find((s) => s === r.reasonCode) ?? null,
+            reason: r.reasonCode,
+            reasonLabel: r.reasonEntry?.label ?? null,
             note: strikeNote(r.reason),
             issuedBy: r.issuedBy?.name ?? null,
             createdAt: r.createdAt.toISOString(),

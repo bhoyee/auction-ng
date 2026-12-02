@@ -34,6 +34,7 @@ import { createInvoicesClient } from '@auction-ng/api-client/invoices';
 import { InvoicesArea } from './invoices/invoices-area';
 import { BuyersArea } from './buyers/buyers-area';
 import { EmailTemplatesSettings } from './buyers/email-templates';
+import { StrikeReasonsSettings } from './buyers/strike-reasons-settings';
 import { CompanySettings } from './invoices/company-details';
 import { BatchesArea } from './batches/batches-area';
 import { LiveMonitor } from './live-monitor';
@@ -1342,6 +1343,7 @@ export function AdminDashboard({
             accessToken={session.accessToken}
             deviceId={deviceId}
             online={online}
+            canApprove={can('buyers.email_approve')}
           />
         )}
       {section === 'finance' && tab === 'company' && can('company.manage') && (
@@ -1355,6 +1357,14 @@ export function AdminDashboard({
       )}
       {section === 'finance' && tab === 'settings' && (
         <>
+          {can('fees.manage') && (
+            <StrikeReasonsSettings
+              apiUrl={apiUrl}
+              accessToken={session.accessToken}
+              deviceId={deviceId}
+              online={online}
+            />
+          )}
           {can('fees.manage') && (
             <RelistSettingsCard
               accessToken={session.accessToken}

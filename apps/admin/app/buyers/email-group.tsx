@@ -23,6 +23,8 @@ import {
   type GroupPreviewInput,
 } from '@auction-ng/shared';
 import type { EmailGroupsClient } from '@auction-ng/api-client/email-groups';
+import type { BuyersAdminClient } from '@auction-ng/api-client/buyers-admin';
+import type { EmailTemplate } from '@auction-ng/shared';
 import { Button } from '@auction-ng/ui/web/button';
 import { Dialog } from '@auction-ng/ui/web/dialog';
 import { Input } from '@auction-ng/ui/web/input';
@@ -92,6 +94,8 @@ function StatusChip({ status }: { status: GroupCampaignRow['status'] }) {
 /** Email a group of buyers (owner brief, 2026-12-01): /buyers/email-group. */
 export function EmailGroupPage({
   client,
+  buyers,
+  canSaveTemplate = false,
   hubs,
   categories,
   online,
@@ -100,6 +104,9 @@ export function EmailGroupPage({
   onNotice,
 }: {
   client: EmailGroupsClient;
+  /** Group email templates live with the other email templates. */
+  buyers: BuyersAdminClient;
+  canSaveTemplate?: boolean;
   hubs: Option[];
   categories: Option[];
   online: boolean;
@@ -124,7 +131,9 @@ export function EmailGroupPage({
   const [busy, setBusy] = useState<'draft' | 'send' | 'test'>();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [note, setNote] = useState('');
-  const [picking, setPicking] = useState<'lots' | 'button' | 'members'>();
+  const [picking, setPicking] = useState<
+    'lots' | 'button' | 'members' | 'templates' | 'save-template'
+  >();
   const draftKey = useRef(crypto.randomUUID());
   const savedGroups = useBatchLoad(() => client.saved(), [client]);
   const [recentText, setRecentText] = useState('');
@@ -314,6 +323,9 @@ export function EmailGroupPage({
           </p>
         </div>
         <div className="lv-setup-head-actions">
+          <Button variant="secondary" onClick={() => setPicking('templates')}>
+            Templates
+          </Button>
           <Button
             variant="secondary"
             busy={busy === 'draft'}
@@ -686,6 +698,15 @@ export function EmailGroupPage({
                   </div>
                 )}
               </div>
+              {canSaveTemplate && content && (
+                <button
+                  type="button"
+                  className="lv-buyer-link lv-group-save-template"
+                  onClick={() => setPicking('save-template')}
+                >
+                  Save as a template
+                </button>
+              )}
               {(errors.message || errors.lotIds) && (
                 <p className="agn-field-error" role="alert">
                   {errors.message ?? errors.lotIds}
@@ -859,6 +880,31 @@ export function EmailGroupPage({
           onSave={(next) => {
             setButton(next);
             setPicking(undefined);
+          }}
+        />
+      )}
+      {picking === 'templates' && (
+        <TemplatePicker
+          buyers={buyers}
+          onClose={() => setPicking(undefined)}
+          onChoose={(t) => {
+            setKind(t.kind);
+            setSubject(t.subject);
+            setMessage(t.body);
+            setPicking(undefined);
+          }}
+        />
+      )}
+      {picking === 'save-template' && content && (
+        <SaveTemplateDialog
+          buyers={buyers}
+          kind={kind}
+          subject={subject}
+          message={message}
+          onClose={() => setPicking(undefined)}
+          onSaved={(m) => {
+            setPicking(undefined);
+            onNotice(m);
           }}
         />
       )}
@@ -1674,5 +1720,125 @@ function SearchBox({
         onChange={(e) => onChange(e.target.value)}
       />
     </label>
+  );
+}
+
+/** Group email templates (Settings › Email templates, 2026-12-02). */
+function TemplatePicker({
+  buyers,
+  onClose,
+  onChoose,
+}: {
+  buyers: BuyersAdminClient;
+  onClose: () => void;
+  onChoose: (template: EmailTemplate) => void;
+}) {
+  const list = useBatchLoad(() => buyers.templates(true), [buyers]);
+  return (
+    <Dialog open onClose={onClose} title="Start from a template">
+      <div className="lv-buyer-dialog">
+        {!list.data ? (
+          <LoadState error={list.error} onRetry={list.reload} rows />
+        ) : !list.data.items.length ? (
+          <p className="lv-buyer-hint">
+            No group email templates yet. Write an email and use “Save as a
+            template”, or add one in Settings › Email templates.
+          </p>
+        ) : (
+          <ul className="lv-group-lots">
+            {list.data.items.map((t) => (
+              <li key={t.id}>
+                <button
+                  type="button"
+                  className="lv-group-template"
+                  onClick={() => onChoose(t)}
+                >
+                  <b>{t.name}</b>
+                  <small>
+                    {t.kind === 'news' ? 'News and offers' : 'Service update'} ·{' '}
+                    {t.subject}
+                  </small>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="lv-buyer-hint">
+          Choosing one replaces the subject and message you have written.
+        </p>
+        <div className="lv-buyer-dialog-actions">
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+function SaveTemplateDialog({
+  buyers,
+  kind,
+  subject,
+  message,
+  onClose,
+  onSaved,
+}: {
+  buyers: BuyersAdminClient;
+  kind: GroupKind;
+  subject: string;
+  message: string;
+  onClose: () => void;
+  onSaved: (message: string) => void;
+}) {
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const key = useRef(crypto.randomUUID());
+  return (
+    <Dialog open onClose={onClose} title="Save as a template">
+      <form
+        className="lv-buyer-dialog"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setBusy(true);
+          setError('');
+          buyers
+            .saveTemplate({
+              idempotencyKey: key.current,
+              name,
+              subject,
+              body: message,
+              forGroups: true,
+              kind,
+            })
+            .then(() => onSaved(`Saved “${name.trim()}” as a template.`))
+            .catch((failure: unknown) =>
+              setError(Object.values(fieldErrors(failure))[0] ?? 'Not saved.'),
+            )
+            .finally(() => setBusy(false));
+        }}
+      >
+        <Input
+          label="Template name"
+          placeholder="For example: New phones tonight"
+          value={name}
+          maxLength={60}
+          error={error}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <p className="lv-buyer-hint">
+          Saves the type, subject and message (not the group, lots or button).
+        </p>
+        <div className="lv-buyer-dialog-actions">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" busy={busy} disabled={name.trim().length < 2}>
+            Save template
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }

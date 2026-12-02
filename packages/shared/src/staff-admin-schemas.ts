@@ -7,7 +7,6 @@ import {
 } from './catalogue-schemas';
 import { koboSchema } from './kobo-schema';
 import { staffPasswordSchema } from './staff-auth-schemas';
-import { strikeReasons } from './buyer-detail';
 export const staffPermissionSchema = z.enum(STAFF_PERMISSIONS);
 const knownPermission = (p: string): p is StaffPermission =>
   (STAFF_PERMISSIONS as readonly string[]).includes(p);
@@ -90,7 +89,10 @@ export const staffBuyerActionSchema = z
     expectedUpdatedAt: z.iso.datetime(),
     // Buyer page (2026-12-01): why a strike was given, and an optional date
     // a suspension ends by itself.
-    reasonCode: z.enum(strikeReasons).optional(),
+    reasonCode: z
+      .string()
+      .regex(/^[a-z][a-z0-9_]{1,23}$/)
+      .optional(),
     until: z.iso.datetime().optional(),
   })
   .strict()

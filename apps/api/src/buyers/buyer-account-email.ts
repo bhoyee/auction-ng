@@ -47,7 +47,8 @@ export async function queueSuspensionEmail(
       ? `It is due to open again on **${lagosDate(input.until)}**, unless our review finds a reason to keep it paused.`
       : 'Our team will contact you about what happens next.',
     'While it is paused you can’t bid, use Buy Now or withdraw. The money in your wallet stays safe.',
-    'If you have paid items waiting for collection, or you think this is a mistake, reply to this email and our team will help you.',
+    'You can still sign in to see your orders and pickup pass, and collect items you have already paid for.',
+    'If you think this is a mistake, reply to this email and our team will help you.',
   ].join('\n\n');
   const rendered = renderEmail({
     kind: 'service',
