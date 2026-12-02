@@ -7,6 +7,8 @@ import { createAuthClient } from '../packages/api-client/src/auth';
 import {
   normalizeNigerianPhone,
   emailSchema,
+  nigerianPhoneSchema,
+  requestCodeSchema,
 } from '../packages/shared/src/auth-schemas';
 import { decryptPii, hashPii } from '../apps/api/src/security/pii';
 
@@ -22,10 +24,19 @@ let auth: AuthService;
 let baseUrl: string;
 const deviceId = randomUUID();
 const password = 'Synthetic fixture password 42';
+let phones = 0;
+/** A fresh Nigerian mobile number for each sign-up (one account per number). */
+function phone() {
+  return '0803' + String(1_000_000 + ++phones).slice(-7);
+}
 const signup = {
   purpose: 'signup' as const,
   password,
   name: 'GiddyDeal buyer',
+  // A getter, so every spread of this fixture gets its own number.
+  get phone() {
+    return phone();
+  },
 };
 const device = { client: 'mobile' as const, deviceId };
 let sequence = 0;
@@ -158,15 +169,25 @@ it('normalizes Nigerian phones and email without inventing verification', () => 
 });
 it('signs up and logs in through the mobile typed client with encrypted email and no verified phone', async () => {
   const address = email();
+  const number = phone();
   const client = createAuthClient(baseUrl, device);
-  const challenge = await client.requestCode(address, password, 'signup');
+  const challenge = await client.requestCode(
+    address,
+    password,
+    'signup',
+    'GiddyDeal buyer',
+    '',
+    false,
+    number,
+  );
   expect(challenge).not.toHaveProperty('code');
   const session = await client.verifyCode(challenge.challengeId, code(address));
   expect(session.refreshToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
   expect(session.user).toMatchObject({
     email: address,
     emailVerified: true,
-    phone: null,
+    // The sign-up number is saved; phone verification comes later.
+    phone: normalizeNigerianPhone(number),
     phoneVerified: false,
     role: 'buyer',
   });
@@ -891,7 +912,15 @@ it('stores profile phone and full address encrypted while keeping email and veri
 it('rejects weak passwords and missing password proofs at the public boundary', async () => {
   const client = createAuthClient(baseUrl, device);
   await expect(
-    client.requestCode(email(), 'short', 'signup'),
+    client.requestCode(
+      email(),
+      'short',
+      'signup',
+      'GiddyDeal buyer',
+      '',
+      false,
+      phone(),
+    ),
   ).rejects.toThrow();
   const response = await fetch(`${baseUrl}/auth/request-code`, {
     method: 'POST',
@@ -1022,6 +1051,61 @@ it('limits concurrent recovery requests across addresses without emailing unknow
     ),
   ).rejects.toMatchObject({ status: 429 });
 });
+it('asks for a Nigerian mobile number at sign-up, numbers only', () => {
+  expect(nigerianPhoneSchema.parse('0803 123 4567')).toBe('+2348031234567');
+  expect(nigerianPhoneSchema.parse('+234 803 123 4567')).toBe('+2348031234567');
+  expect(nigerianPhoneSchema.safeParse('0803abc4567').success).toBe(false);
+  expect(nigerianPhoneSchema.safeParse('020 1234 5678').success).toBe(false);
+  expect(nigerianPhoneSchema.safeParse('+44 7700 900123').success).toBe(false);
+  const base = {
+    ...device,
+    email: 'phone-check@example.test',
+    purpose: 'signup' as const,
+    password,
+    name: 'GiddyDeal buyer',
+  };
+  expect(requestCodeSchema.safeParse(base).success).toBe(false);
+});
+it('stores the sign-up phone on the new account and allows one account per number', async () => {
+  const number = phone();
+  const first = email();
+  const request = await auth.requestCode(
+    {
+      ...device,
+      email: first,
+      purpose: 'signup',
+      password,
+      name: 'Chiamaka Obi',
+      phone: number,
+    },
+    randomUUID(),
+  );
+  const session = await auth.verifyCode(
+    { ...device, challengeId: request.challengeId, code: code(first) },
+    randomUUID(),
+  );
+  const user = await auth.db.user.findUniqueOrThrow({
+    where: { id: session.user.id },
+    select: { phoneHash: true, phoneCiphertext: true },
+  });
+  expect(user.phoneHash).toBe(hashPii(normalizeNigerianPhone(number), 'phone'));
+  expect(decryptPii(Buffer.from(user.phoneCiphertext ?? []), 'phone')).toBe(
+    normalizeNigerianPhone(number),
+  );
+  await expect(
+    auth.requestCode(
+      {
+        ...device,
+        email: email(),
+        purpose: 'signup',
+        password,
+        name: 'Someone else',
+        phone: number,
+      },
+      randomUUID(),
+    ),
+  ).rejects.toMatchObject({ status: 409 });
+});
 it('rejects signup honeypot submissions without creating accounts, challenges or mail', async () => {
   const address = email();
   const client = createAuthClient(baseUrl, {
@@ -1035,6 +1119,8 @@ it('rejects signup honeypot submissions without creating accounts, challenges or
       'signup',
       'Synthetic buyer',
       'https://spam.example',
+      false,
+      phone(),
     ),
   ).rejects.toMatchObject({ status: 400 });
   expect(inbox.has(address)).toBe(false);

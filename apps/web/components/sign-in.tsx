@@ -28,6 +28,7 @@ export function SignIn({
     [password, setPassword] = useState(''),
     [confirm, setConfirm] = useState(''),
     [name, setName] = useState(''),
+    [phone, setPhone] = useState(''),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [done, setDone] = useState(false),
@@ -70,6 +71,19 @@ export function SignIn({
       showError('The passwords do not match. Enter them again.');
       return;
     }
+    if (signup && !challenge) {
+      // A Nigerian mobile number is required (owner, 2026-12-02).
+      const { nigerianPhoneSchema } =
+        await import('@auction-ng/shared/auth-schemas');
+      const checked = nigerianPhoneSchema.safeParse(phone);
+      if (!checked.success) {
+        showError(
+          checked.error.issues[0]?.message ??
+            'Enter a Nigerian mobile number, for example 0803 123 4567.',
+        );
+        return;
+      }
+    }
     setBusy(true);
     try {
       if (!challenge) {
@@ -80,6 +94,7 @@ export function SignIn({
           name,
           website,
           signup && newsAndOffers,
+          signup ? phone : '',
         );
         setChallenge(result.challengeId);
         setPassword('');
@@ -117,6 +132,15 @@ export function SignIn({
           showError(
             'Check your authenticator code, or use an unused recovery code.',
           );
+        return;
+      }
+      // A reason the API chose to show, like a phone already in use.
+      if (
+        error instanceof ApiError &&
+        error.code === 'FIELD_ERROR' &&
+        error.detail
+      ) {
+        showError(error.detail);
         return;
       }
       showError(
@@ -223,6 +247,26 @@ export function SignIn({
                     onChange={(event) => setName(event.target.value)}
                     minLength={1}
                     maxLength={120}
+                    required
+                  />
+                )}
+                {signup && (
+                  <Input
+                    label="Phone number"
+                    hint="A Nigerian mobile number, for example 0803 123 4567."
+                    type="tel"
+                    inputMode="numeric"
+                    autoComplete="tel-national"
+                    value={phone}
+                    onChange={(event) =>
+                      // Numbers only (and a leading + for +234).
+                      setPhone(
+                        event.target.value
+                          .replace(/[^\d+\s]/g, '')
+                          .replace(/(?!^)\+/g, '')
+                          .slice(0, 17),
+                      )
+                    }
                     required
                   />
                 )}

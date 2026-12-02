@@ -568,6 +568,10 @@ it('enforces HTTP roles without enabling staff email login, and documents every 
     email,
     'Synthetic fixture password 42',
     'signup',
+    'GiddyDeal buyer',
+    '',
+    false,
+    '080' + String(30000000 + Math.floor(Math.random() * 9999999)),
   );
   const code = codes.get(email);
   if (!code) throw new Error('Missing code');

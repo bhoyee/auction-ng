@@ -75,6 +75,7 @@ async function account(
         deviceId,
         password,
         purpose: 'signup',
+        phone: '080' + String(30000000 + Math.floor(Math.random() * 9999999)),
         name: 'Synthetic buyer',
         client: 'mobile',
       },

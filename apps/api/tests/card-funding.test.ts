@@ -515,6 +515,10 @@ it('funds through authenticated typed clients and a signed webhook, then records
       email,
       'Synthetic fixture password 42',
       'signup',
+      'GiddyDeal buyer',
+      '',
+      false,
+      '080' + String(30000000 + Math.floor(Math.random() * 9999999)),
     );
     if (!code) throw new Error('Missing synthetic code');
     const session = await auth.verifyCode(challenge.challengeId, code);
