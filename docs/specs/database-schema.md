@@ -1187,6 +1187,36 @@ Indexes (including those backing primary/unique keys):
 - `contact_messages_request_key_key`: `CREATE UNIQUE INDEX contact_messages_request_key_key ON public.contact_messages USING btree (request_key)`
 - `contact_messages_status_created_at_id_idx`: `CREATE INDEX contact_messages_status_created_at_id_idx ON public.contact_messages USING btree (status, created_at, id)`
 
+## email_templates
+
+| Column        | PostgreSQL type             | Nullable | Default                      |
+| ------------- | --------------------------- | -------- | ---------------------------- |
+| id            | uuid                        | No       | gen_random_uuid()            |
+| name          | character varying(60)       | No       | —                            |
+| kind          | character varying(8)        | No       | 'service'::character varying |
+| subject       | character varying(150)      | No       | —                            |
+| body          | text                        | No       | —                            |
+| position      | integer                     | No       | 0                            |
+| revision      | integer                     | No       | 1                            |
+| archived_at   | timestamp(3) with time zone | Yes      | —                            |
+| created_at    | timestamp(3) with time zone | No       | now()                        |
+| updated_at    | timestamp(3) with time zone | No       | now()                        |
+| updated_by_id | uuid                        | Yes      | —                            |
+
+Relations and constraints:
+
+- `email_templates_body_check`: `CHECK (char_length(body) >= 1 AND char_length(body) <= 5000)`
+- `email_templates_kind_check`: `CHECK (kind::text = ANY (ARRAY['service'::character varying, 'news'::character varying]::text[]))`
+- `email_templates_pkey`: `PRIMARY KEY (id)`
+- `email_templates_revision_check`: `CHECK (revision > 0)`
+- `email_templates_updated_by_id_fkey`: `FOREIGN KEY (updated_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `email_templates_active_name_idx`: `CREATE UNIQUE INDEX email_templates_active_name_idx ON public.email_templates USING btree (lower((name)::text)) WHERE (archived_at IS NULL)`
+- `email_templates_list_idx`: `CREATE INDEX email_templates_list_idx ON public.email_templates USING btree (kind, archived_at, "position", id)`
+- `email_templates_pkey`: `CREATE UNIQUE INDEX email_templates_pkey ON public.email_templates USING btree (id)`
+
 ## emails
 
 | Column               | PostgreSQL type             | Nullable | Default                     |
@@ -2988,7 +3018,7 @@ Indexes (including those backing primary/unique keys):
 
 Relations and constraints:
 
-- `staff_role_permissions`: `CHECK (permissions <@ ARRAY['dashboard.view'::text, 'inventory.read'::text, 'inventory.write'::text, 'auctions.manage'::text, 'pickup.manage'::text, 'buyers.read'::text, 'buyers.manage'::text, 'support.manage'::text, 'finance.read'::text, 'refunds.manage'::text, 'withdrawals.manage'::text, 'wallet.manage'::text, 'fees.manage'::text, 'bids.cancel'::text, 'audit.read'::text, 'records.archive'::text, 'staff.manage'::text, 'records.purge'::text, 'setup.manage'::text, 'setup.read'::text, 'bids.read'::text, 'storage.manage'::text, 'storage.adjust'::text, 'lots.relist'::text, 'lots.delete'::text, 'batches.read'::text, 'batches.receive'::text, 'batches.manage'::text, 'batches.costs'::text, 'suppliers.read'::text, 'suppliers.bank'::text, 'lots.cost'::text, 'invoices.read'::text, 'invoices.manage'::text, 'refunds.request'::text, 'company.manage'::text, 'risk.read'::text, 'risk.manage'::text, 'buyers.contact'::text, 'buyers.export'::text, 'buyers.email'::text, 'buyers.email_group'::text, 'buyers.email_approve'::text] AND revision > 0)`
+- `staff_role_permissions`: `CHECK (permissions <@ ARRAY['dashboard.view'::text, 'inventory.read'::text, 'inventory.write'::text, 'auctions.manage'::text, 'pickup.manage'::text, 'buyers.read'::text, 'buyers.manage'::text, 'support.manage'::text, 'finance.read'::text, 'refunds.manage'::text, 'withdrawals.manage'::text, 'wallet.manage'::text, 'fees.manage'::text, 'bids.cancel'::text, 'audit.read'::text, 'records.archive'::text, 'staff.manage'::text, 'records.purge'::text, 'setup.manage'::text, 'setup.read'::text, 'bids.read'::text, 'storage.manage'::text, 'storage.adjust'::text, 'lots.relist'::text, 'lots.delete'::text, 'batches.read'::text, 'batches.receive'::text, 'batches.manage'::text, 'batches.costs'::text, 'suppliers.read'::text, 'suppliers.bank'::text, 'lots.cost'::text, 'invoices.read'::text, 'invoices.manage'::text, 'refunds.request'::text, 'company.manage'::text, 'risk.read'::text, 'risk.manage'::text, 'buyers.contact'::text, 'buyers.export'::text, 'buyers.email'::text, 'buyers.email_group'::text, 'buyers.email_approve'::text, 'email.templates'::text] AND revision > 0)`
 - `staff_role_root_permissions`: `CHECK (key::text = 'admin'::text AND built_in OR NOT permissions && ARRAY['staff.manage'::text, 'records.purge'::text])`
 - `staff_roles_created_by_id_fkey`: `FOREIGN KEY (created_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `staff_roles_pkey`: `PRIMARY KEY (id)`

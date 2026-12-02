@@ -1,5 +1,6 @@
 import { holdQueuedWithdrawals } from '../risk/risk-engine';
 import { queueSuspensionEmail } from '../buyers/buyer-account-email';
+import { signalBuyerChanged } from '../buyers/buyer-signal';
 import type { CatalogueService } from '../catalogue/catalogue-service';
 import { buildOverviewDemo, overviewDemoAllowed } from './overview-demo';
 import { readAggregateOverview } from './overview-aggregates';
@@ -923,6 +924,8 @@ export class StaffAdminService {
           where: { userId: user.id, revokedAt: null },
           data: { revokedAt: new Date() },
         });
+        if (user.role === 'buyer')
+          await signalBuyerChanged(tx, user.id, 'action:' + v.idempotencyKey);
         return { id: user.id, message: 'Buyer account updated.' };
       },
     );

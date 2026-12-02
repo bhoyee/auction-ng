@@ -35,6 +35,15 @@ import {
   buyerPhoneRevealSchema,
   buyerPreferencesSchema,
   buyerSpendSchema,
+  buyerEmailDraftSchema,
+  buyerEmailLinkOptionsSchema,
+  buyerEmailPreviewSchema,
+  buyerEmailSendSchema,
+  buyerEmailSentSchema,
+  buyerEmailViewSchema,
+  emailTemplateArchiveSchema,
+  emailTemplateListSchema,
+  emailTemplateSaveSchema,
   staffMutationResultSchema,
 } from '@auction-ng/shared';
 import { Capabilities, Public, type AuthRequest } from '../auth/auth-guard';
@@ -43,6 +52,7 @@ import { clientIp } from '../security/client-ip';
 import { BuyersAdminService } from './buyers-admin-service';
 import { BuyerStatsService } from './buyer-stats';
 import { BuyerDetailService } from './buyer-detail-service';
+import { BuyerEmailService } from './buyer-email-service';
 import { StaffAdminService } from '../staff-admin/staff-admin-service';
 
 const schema = (value: z.ZodType) =>
@@ -57,6 +67,7 @@ export class BuyersAdminController {
   constructor(
     @Inject(BuyersAdminService) private readonly buyers: BuyersAdminService,
     @Inject(BuyerDetailService) private readonly detail: BuyerDetailService,
+    @Inject(BuyerEmailService) private readonly mail: BuyerEmailService,
     @Inject(AuthService) private readonly auth: AuthService,
   ) {}
   private async identity(request: AuthRequest, response: ServerResponse) {
@@ -159,6 +170,53 @@ export class BuyersAdminController {
     );
   }
 
+  @Get('email-templates')
+  @Capabilities('buyers.read')
+  @ApiOperation({
+    summary:
+      'Email templates staff start from (needs buyers.email or email.templates).',
+  })
+  @ApiOkResponse({ schema: schema(emailTemplateListSchema) })
+  async templates(
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    return this.mail.templates(await this.identity(request, response));
+  }
+
+  @Post('email-templates')
+  @HttpCode(200)
+  @Capabilities('email.templates')
+  @ApiOperation({
+    summary: 'Add or change an email template (revision-checked, audited).',
+  })
+  @ApiBody({ schema: schema(emailTemplateSaveSchema) })
+  @ApiOkResponse({ schema: schema(staffMutationResultSchema) })
+  async saveTemplate(
+    @Body() body: unknown,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    return this.mail.saveTemplate(await this.identity(request, response), body);
+  }
+
+  @Post('email-templates/remove')
+  @HttpCode(200)
+  @Capabilities('email.templates')
+  @ApiOperation({ summary: 'Remove an email template (audited).' })
+  @ApiBody({ schema: schema(emailTemplateArchiveSchema) })
+  @ApiOkResponse({ schema: schema(staffMutationResultSchema) })
+  async removeTemplate(
+    @Body() body: unknown,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    return this.mail.archiveTemplate(
+      await this.identity(request, response),
+      body,
+    );
+  }
+
   @Get(':id')
   @Capabilities('buyers.read')
   @ApiOperation({
@@ -207,6 +265,69 @@ export class BuyersAdminController {
       tab,
       query,
     );
+  }
+
+  @Get(':id/email-links')
+  @Capabilities('buyers.email')
+  @ApiOperation({
+    summary: 'The buyer’s recent invoices and lots, for an email link button.',
+  })
+  @ApiOkResponse({ schema: schema(buyerEmailLinkOptionsSchema) })
+  async emailLinks(
+    @Param('id') id: string,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    return this.mail.linkOptions(await this.identity(request, response), id);
+  }
+
+  @Post(':id/emails/preview')
+  @HttpCode(200)
+  @Capabilities('buyers.email')
+  @ApiOperation({
+    summary:
+      'The email exactly as the buyer will get it, with any placeholders still missing.',
+  })
+  @ApiBody({ schema: schema(buyerEmailDraftSchema) })
+  @ApiOkResponse({ schema: schema(buyerEmailPreviewSchema) })
+  async previewEmail(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    return this.mail.preview(await this.identity(request, response), id, body);
+  }
+
+  @Post(':id/emails')
+  @HttpCode(200)
+  @Capabilities('buyers.email')
+  @ApiOperation({
+    summary:
+      'Send a service email to the buyer (or a test to yourself). Up to 20 per staff member per buyer per hour; retries with the same key send once.',
+  })
+  @ApiBody({ schema: schema(buyerEmailSendSchema) })
+  @ApiOkResponse({ schema: schema(buyerEmailSentSchema) })
+  async sendEmail(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    return this.mail.send(await this.identity(request, response), id, body);
+  }
+
+  @Get(':id/emails/:emailId')
+  @Capabilities('buyers.email')
+  @ApiOperation({ summary: 'One email the buyer got, exactly as sent.' })
+  @ApiOkResponse({ schema: schema(buyerEmailViewSchema) })
+  async viewEmail(
+    @Param('id') id: string,
+    @Param('emailId') emailId: string,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    return this.mail.view(await this.identity(request, response), id, emailId);
   }
 
   @Post(':id/reveal-phone')

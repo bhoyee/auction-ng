@@ -1,13 +1,31 @@
 import { test, expect, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import {
   buyerDetailSchema,
   buyerNoteInputSchema,
   buyerTabPageSchemas,
   staffBuyerActionSchema,
+  buyerEmailDraftSchema,
+  buyerEmailSendSchema,
+  emailTemplateSaveSchema,
+  renderBuyerEmail,
   type BuyerDetail,
 } from '../../packages/shared/src/index';
+
+const brand = JSON.parse(
+  readFileSync('apps/api/src/email/brand.generated.json', 'utf8'),
+) as {
+  colors: Parameters<typeof renderBuyerEmail>[1]['colors'];
+  radius: Parameters<typeof renderBuyerEmail>[1]['radius'];
+  logo: { contentType: string; base64: string };
+};
+const theme = {
+  colors: brand.colors,
+  radius: brand.radius,
+  logoSrc: `data:${brand.logo.contentType};base64,${brand.logo.base64}`,
+};
 
 // Buyer page (owner decisions 2026-12-01) against synthetic staff
 // responses only.
@@ -177,6 +195,19 @@ async function open(page: Page, permissions: string[], path = '') {
     notes: [] as unknown[],
     reveals: 0,
     current: { ...buyer },
+    sent: [] as { test: boolean; subject: string; link?: unknown }[],
+    previews: 0,
+    savedTemplates: [] as unknown[],
+  };
+  const invoiceId = randomUUID();
+  const template = {
+    id: randomUUID(),
+    name: 'Ready for pickup',
+    subject: 'Your items are ready at {{hub}}',
+    body: 'Your items from invoice **{{invoiceNumber}}** are waiting at **{{hub}}**.',
+    revision: 1,
+    updatedAt: ago(DAY),
+    updatedBy: 'Adaeze Okafor',
   };
   await page.route(/http:\/\/localhost:(4000|4400)\//, async (route) => {
     const url = new URL(route.request().url());
@@ -234,7 +265,96 @@ async function open(page: Page, permissions: string[], path = '') {
           activeStrikes: state.current.activeStrikes + 1,
         };
       body = { id, message: 'Buyer account updated.' };
-    } else if (p === '/admin/buyers/mention-staff')
+    } else if (p === '/admin/buyers/email-templates' && method === 'GET')
+      body = {
+        items: [
+          template,
+          {
+            ...template,
+            id: randomUUID(),
+            name: 'Bring your ID',
+            subject: 'Bring your ID when you collect',
+            body: 'Please bring a valid ID.',
+          },
+        ],
+      };
+    else if (p === '/admin/buyers/email-templates' && method === 'POST') {
+      state.savedTemplates.push(
+        emailTemplateSaveSchema.parse(route.request().postDataJSON()),
+      );
+      body = { id: randomUUID(), message: 'Template saved.' };
+    } else if (p === `/admin/buyers/${id}/email-links`)
+      body = {
+        invoices: [{ id: invoiceId, label: 'Invoice INV-88213 · ₦31,366.38' }],
+        lots: [],
+      };
+    else if (p === `/admin/buyers/${id}/emails/preview`) {
+      const draft = buyerEmailDraftSchema.parse(route.request().postDataJSON());
+      state.previews++;
+      const linked = draft.link?.id === invoiceId;
+      const fill = (t: string) =>
+        linked
+          ? t
+              .replaceAll('{{hub}}', 'Ikeja hub')
+              .replaceAll('{{invoiceNumber}}', 'INV-88213')
+          : t;
+      body = {
+        subject: fill(draft.subject),
+        html: renderBuyerEmail(
+          {
+            kind: 'service',
+            subject: fill(draft.subject),
+            firstName: 'Chiamaka',
+            message: fill(draft.message),
+            ...(linked
+              ? {
+                  button: {
+                    label: 'View invoice INV-88213',
+                    url: 'https://giddydeal.ng/invoices/1',
+                  },
+                }
+              : {}),
+            companyAddress: 'GiddyDeal Ltd · 14 Oba Akran Avenue, Ikeja, Lagos',
+          },
+          theme,
+        ).HTML,
+        missing: linked
+          ? []
+          : ['hub', 'invoiceNumber'].filter((m) =>
+              (draft.subject + draft.message).includes(`{{${m}}}`),
+            ),
+        to: 'chiamaka.o@example.ng',
+        reachable: true,
+      };
+    } else if (p === `/admin/buyers/${id}/emails` && method === 'POST') {
+      const input = buyerEmailSendSchema.parse(route.request().postDataJSON());
+      state.sent.push({
+        test: input.test,
+        subject: input.subject,
+        link: input.link,
+      });
+      body = {
+        id: randomUUID(),
+        status: 'queued',
+        message: input.test
+          ? 'Test sent to your email.'
+          : 'Email sent. A copy is on the Emails tab.',
+      };
+    } else if (p.startsWith(`/admin/buyers/${id}/emails/`))
+      body = {
+        id: p.split('/').at(-1),
+        subject: 'Your items are ready at Ikeja hub',
+        html: '<html><body><p>Your items are packed and waiting.</p></body></html>',
+        kind: 'service',
+        status: 'opened',
+        sentBy: 'Bisi Adeyemi',
+        createdAt: ago(DAY),
+        deliveredAt: ago(DAY),
+        openedAt: ago(DAY),
+        clickedAt: null,
+        bouncedAt: null,
+      };
+    else if (p === '/admin/buyers/mention-staff')
       body = { items: [{ id: bisi, name: 'Bisi Adeyemi' }] };
     else if (p === `/admin/buyers/${id}`) body = state.current;
     else if (p === `/admin/buyers/${id}/spend`)
@@ -259,10 +379,13 @@ async function open(page: Page, permissions: string[], path = '') {
       body: JSON.stringify(body),
     });
   });
-  await page.goto(`${staffUrl}/buyers/${id}${path}`);
-  await expect(
-    page.getByRole('heading', { name: 'Chiamaka Obi', level: 1 }),
-  ).toBeVisible({ timeout: 60_000 });
+  await page.goto(
+    path.startsWith('/?') ? staffUrl + path : `${staffUrl}/buyers/${id}${path}`,
+  );
+  if (!path.startsWith('/?'))
+    await expect(
+      page.getByRole('heading', { name: 'Chiamaka Obi', level: 1 }),
+    ).toBeVisible({ timeout: 60_000 });
   return state;
 }
 
@@ -398,4 +521,93 @@ test('adds a strike with a reason and suspends until a date', async ({
   });
   await expect(page.getByText(/Suspended until/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Reactivate' })).toBeVisible();
+});
+
+test('sends an email from a template linked to an invoice, with a test first', async ({
+  page,
+}) => {
+  const state = await open(page, [
+    'dashboard.view',
+    'buyers.read',
+    'buyers.email',
+  ]);
+  await page.getByRole('button', { name: 'Send email' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Email Chiamaka Obi' });
+  await dialog.getByRole('button', { name: 'Ready for pickup' }).click();
+  await expect(dialog.getByLabel('Subject')).toHaveValue(
+    'Your items are ready at {{hub}}',
+  );
+  // Not linked yet: the details are missing and sending waits.
+  await expect(dialog.getByText(/Still to fill/)).toBeVisible();
+  await expect(
+    dialog.getByRole('button', { name: 'Send email' }),
+  ).toBeDisabled();
+  await dialog
+    .getByLabel('Link to')
+    .selectOption({ label: 'Invoice INV-88213 · ₦31,366.38' });
+  await expect(dialog.getByText(/Still to fill/)).toBeHidden();
+  const frame = dialog.frameLocator('iframe[title="Email preview"]');
+  await expect(frame.getByText('View invoice INV-88213')).toBeVisible();
+  await expect(
+    dialog.getByText('Your items are ready at Ikeja hub'),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.screenshot({
+    path: 'docs/screenshots/admin-buyer-email-1440.png',
+  });
+  await dialog.getByRole('button', { name: 'Send test to me' }).click();
+  await expect(dialog.getByText('Test sent to your email.')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Send email' }).click();
+  await expect(
+    page.getByText('Email sent. A copy is on the Emails tab.'),
+  ).toBeVisible();
+  expect(state.sent).toEqual([
+    expect.objectContaining({ test: true }),
+    expect.objectContaining({
+      test: false,
+      link: expect.objectContaining({ kind: 'invoice' }),
+    }),
+  ]);
+
+  // The Emails tab opens a sent email exactly as the buyer got it.
+  await page.getByRole('link', { name: /Emails/ }).click();
+  await page
+    .getByRole('button', { name: 'Your items are ready at Ikeja hub' })
+    .click();
+  const view = page.getByRole('dialog', {
+    name: 'Your items are ready at Ikeja hub',
+  });
+  await expect(
+    view
+      .frameLocator('iframe[title="Email as sent"]')
+      .getByText('Your items are packed and waiting.'),
+  ).toBeVisible();
+});
+
+test('hides Send email without the permission', async ({ page }) => {
+  await open(page, ['dashboard.view', 'buyers.read']);
+  await expect(page.getByRole('button', { name: 'Send email' })).toHaveCount(0);
+});
+
+test('edits email templates in Settings', async ({ page }) => {
+  const state = await open(
+    page,
+    ['dashboard.view', 'email.templates'],
+    '/?section=finance&tab=email-templates',
+  );
+  await expect(
+    page.getByRole('heading', { name: 'Email templates' }),
+  ).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText('Ready for pickup')).toBeVisible();
+  await page.getByRole('button', { name: 'Add template' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Late pickup');
+  await page
+    .getByLabel('Subject', { exact: true })
+    .fill('Your items are still at {{hub}}');
+  await page
+    .getByRole('textbox', { name: 'Message', exact: true })
+    .fill('Please collect them this week.');
+  await page.getByRole('button', { name: 'Add template' }).last().click();
+  await expect(page.getByText('Template added.')).toBeVisible();
+  expect(state.savedTemplates[0]).toMatchObject({ name: 'Late pickup' });
 });

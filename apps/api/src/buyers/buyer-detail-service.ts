@@ -32,6 +32,7 @@ import { requireStaffPermission } from '../auth/staff-access';
 import type { LedgerService } from '../ledger/ledger-service';
 import { decryptPii, encryptPii } from '../security/pii';
 import { staffEmailMode } from '../staff-admin/staff-activity-service';
+import { signalBuyerChanged } from './buyer-signal';
 
 // Buyer page (owner decisions 2026-12-01): header, cards, profile, and one
 // cursor-paged list per tab. Every list uses a fixed number of queries.
@@ -871,6 +872,7 @@ export class BuyerDetailService {
           ),
         },
       });
+      await signalBuyerChanged(tx, buyer.id, 'note:' + note.id);
       return { id: note.id, message: 'Note saved.' };
     });
   }

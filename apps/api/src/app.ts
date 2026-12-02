@@ -5,6 +5,7 @@ import {
 import { BuyersAdminService } from './buyers/buyers-admin-service';
 import { BuyerStatsService } from './buyers/buyer-stats';
 import { BuyerDetailService } from './buyers/buyer-detail-service';
+import { BuyerEmailService } from './buyers/buyer-email-service';
 import { EmailController } from './email/email-controller';
 import { EmailSender } from './email/email-service';
 import { ContactController } from './contact/contact-controller';
@@ -376,6 +377,10 @@ export async function createApi(
       {
         provide: BuyerDetailService,
         useValue: new BuyerDetailService(ledger),
+      },
+      {
+        provide: BuyerEmailService,
+        useValue: new BuyerEmailService(ledger),
       },
       {
         provide: BuyerStatsService,

@@ -56,6 +56,8 @@ export const STAFF_PERMISSIONS = [
   'buyers.email',
   'buyers.email_group',
   'buyers.email_approve',
+  // Edit the email templates staff start from (Settings › Email templates).
+  'email.templates',
 ] as const;
 export type StaffPermission = (typeof STAFF_PERMISSIONS)[number];
 const staff = ['admin', 'manager', 'intake', 'warehouse', 'finance', 'support'];
