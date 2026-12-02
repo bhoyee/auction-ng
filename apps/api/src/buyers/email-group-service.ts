@@ -13,6 +13,7 @@ import {
   buyerSpentBands,
   fillPlaceholders,
   formatBuyerNumber,
+  parseBuyerNumber,
   formatNaira,
   groupCampaignPageSchema,
   groupCampaignSchema,
@@ -765,20 +766,31 @@ export class EmailGroupService {
   }
 
   async list(who: AuthIdentity, input: unknown) {
-    const after = readCursor(
-      (input as { cursor?: unknown } | undefined)?.cursor,
-    );
+    const parsed = z
+      .object({
+        cursor: z.string().max(200).optional(),
+        q: z.string().trim().max(80).optional(),
+      })
+      .strict()
+      .safeParse(input ?? {});
+    if (!parsed.success) throw new BadRequestException('Reload the list.');
+    const after = readCursor(parsed.data.cursor);
+    const q = parsed.data.q;
     return this.db.$transaction(async (tx) => {
       await this.access(tx, who, 'buyers.email_group');
       const rows = await tx.emailCampaign.findMany({
-        where: after
-          ? {
-              OR: [
-                { createdAt: { lt: after.at } },
-                { createdAt: after.at, id: { lt: after.id } },
-              ],
-            }
-          : {},
+        where: {
+          // Live search by subject (2026-12-02).
+          ...(q ? { subject: { contains: q, mode: 'insensitive' } } : {}),
+          ...(after
+            ? {
+                OR: [
+                  { createdAt: { lt: after.at } },
+                  { createdAt: after.at, id: { lt: after.id } },
+                ],
+              }
+            : {}),
+        },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: 21,
         include: {
@@ -839,10 +851,15 @@ export class EmailGroupService {
     const parsed = z.uuid().safeParse(id);
     if (!parsed.success) throw new NotFoundException('Group email not found.');
     const cursor = z
-      .object({ cursor: z.uuid().optional() })
+      .object({
+        cursor: z.uuid().optional(),
+        q: z.string().trim().max(80).optional(),
+      })
       .strict()
       .safeParse(input ?? {});
     if (!cursor.success) throw new BadRequestException('Reload the list.');
+    const q = cursor.data.q;
+    const number = q ? parseBuyerNumber(q) : undefined;
     return this.db.$transaction(async (tx) => {
       await this.access(tx, who, 'buyers.email_group');
       await this.campaign(tx, parsed.data);
@@ -850,6 +867,15 @@ export class EmailGroupService {
         where: {
           campaignId: parsed.data,
           ...(cursor.data.cursor ? { userId: { gt: cursor.data.cursor } } : {}),
+          // Live search by name or buyer ID (2026-12-02).
+          ...(q
+            ? {
+                user:
+                  number !== undefined && /^\s*(b-?)?\d+\s*$/i.test(q)
+                    ? { buyerNumber: BigInt(number) }
+                    : { name: { contains: q, mode: 'insensitive' } },
+              }
+            : {}),
         },
         orderBy: { userId: 'asc' },
         take: 51,

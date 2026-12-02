@@ -73,21 +73,21 @@ export function createEmailGroupsClient(
       result(
         await json('/saved/' + encodeURIComponent(id) + '/remove', 'POST', {}),
       ),
-    campaigns: async (cursor?: string) =>
+    campaigns: async (cursor?: string, q?: string) =>
       g.groupCampaignPageSchema.parse(
-        await json('/campaigns', 'GET', undefined, { cursor }),
+        await json('/campaigns', 'GET', undefined, { cursor, q }),
       ),
     campaign: async (id: string) =>
       g.groupCampaignSchema.parse(
         await json('/campaigns/' + encodeURIComponent(id)),
       ),
-    recipients: async (id: string, cursor?: string) =>
+    recipients: async (id: string, cursor?: string, q?: string) =>
       g.groupRecipientsPageSchema.parse(
         await json(
           '/campaigns/' + encodeURIComponent(id) + '/recipients',
           'GET',
           undefined,
-          { cursor },
+          { cursor, q },
         ),
       ),
     saveDraft: async (input: g.GroupDraft) =>

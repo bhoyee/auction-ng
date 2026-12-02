@@ -1013,3 +1013,18 @@ button.lv-buyer-link.lv-buyer-strong:hover {
 .lv-group-step > .lv-buyer-link {
   justify-self: start;
 }
+.lv-group-search {
+  flex: 0 1 260px;
+  min-width: 0;
+}
+.lv-group-search input {
+  width: 100%;
+}
+@media (max-width: 767px) {
+  .lv-buyer-panel-head:has(.lv-group-search) {
+    flex-wrap: wrap;
+  }
+  .lv-group-search {
+    flex-basis: 100%;
+  }
+}

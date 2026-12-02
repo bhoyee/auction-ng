@@ -503,6 +503,65 @@ describe('sending', () => {
     expect(r.status).toBe(409);
   });
 
+  it('searches recent group emails by subject and recipients by name or buyer ID', async () => {
+    const c = await cohort({
+      optedIn: 3,
+      optedOut: 0,
+      suspended: 0,
+      bounced: 0,
+    });
+    const d = await draft(admin, c.filters, 'service');
+    await call(admin, 'admin/email-groups/campaigns/submit', 'POST', {
+      id: d.id,
+      expectedRevision: d.revision,
+    });
+    await drain();
+    const unique = 'Lekki hours ' + randomUUID().slice(0, 6);
+    await ledger.db.emailCampaign.update({
+      where: { id: d.id },
+      data: { subject: unique },
+    });
+    const found = await call(
+      admin,
+      'admin/email-groups/campaigns?q=' +
+        encodeURIComponent(unique.toLowerCase()),
+    );
+    expect((found.json.items as { id: string }[]).map((r) => r.id)).toEqual([
+      d.id,
+    ]);
+    const none = await call(
+      admin,
+      'admin/email-groups/campaigns?q=zzzz-nothing',
+    );
+    expect(none.json.items).toEqual([]);
+    // A letters-only name: a search of digits is read as a buyer ID.
+    const surname =
+      'Okon' +
+      randomUUID()
+        .replace(/[^a-f]/g, '')
+        .slice(0, 6);
+    const target = await ledger.db.user.update({
+      where: { id: c.ids[0] },
+      data: { name: 'Ngozi ' + surname },
+      select: { name: true, buyerNumber: true },
+    });
+    const byName = await call(
+      admin,
+      `admin/email-groups/campaigns/${d.id}/recipients?q=` +
+        encodeURIComponent(surname.toLowerCase()),
+    );
+    expect((byName.json.items as { id: string }[]).map((r) => r.id)).toEqual([
+      c.ids[0],
+    ]);
+    const byNumber = await call(
+      admin,
+      `admin/email-groups/campaigns/${d.id}/recipients?q=B-${String(target.buyerNumber)}`,
+    );
+    expect((byNumber.json.items as { id: string }[]).map((r) => r.id)).toEqual([
+      c.ids[0],
+    ]);
+  });
+
   it('saves a group by name and lists it', async () => {
     const r = await call(admin, 'admin/email-groups/saved', 'POST', {
       idempotencyKey: randomUUID(),

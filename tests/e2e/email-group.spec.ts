@@ -72,6 +72,8 @@ async function open(page: Page, permissions: string[], path: string) {
     drafts: [] as unknown[],
     submits: [] as unknown[],
     decisions: [] as unknown[],
+    searches: [] as string[],
+    recipientSearches: [] as string[],
   };
   await page.route(/http:\/\/localhost:(4000|4400)\//, async (route) => {
     const url = new URL(route.request().url());
@@ -176,7 +178,9 @@ async function open(page: Page, permissions: string[], path: string) {
     else if (p === '/admin/email-groups/campaigns' && method === 'POST') {
       state.drafts.push(groupDraftSchema.parse(route.request().postDataJSON()));
       body = { id: campaignId, revision: 1, message: 'Draft saved.' };
-    } else if (p === '/admin/email-groups/campaigns' && method === 'GET')
+    } else if (p === '/admin/email-groups/campaigns' && method === 'GET') {
+      const q = url.searchParams.get('q') ?? '';
+      if (q) state.searches.push(q);
       body = {
         items: [
           {
@@ -201,9 +205,11 @@ async function open(page: Page, permissions: string[], path: string) {
             ]),
           ),
         ),
-        nextCursor: null,
+        nextCursor: q ? null : 'page-2',
       };
-    else if (p === '/admin/email-groups/campaigns/submit') {
+      if (q && !'new lekki pickup hours'.includes(q.toLowerCase()))
+        body = { items: [], nextCursor: null };
+    } else if (p === '/admin/email-groups/campaigns/submit') {
       state.submits.push(
         groupSubmitSchema.parse(route.request().postDataJSON()),
       );
@@ -220,8 +226,30 @@ async function open(page: Page, permissions: string[], path: string) {
       body = { id: campaignId, revision: 4, message: 'Approved.' };
     } else if (p === `/admin/email-groups/campaigns/${campaignId}`)
       body = campaign();
-    else if (p.endsWith('/recipients')) body = { items: [], nextCursor: null };
-    else if (p === '/admin/buyers/overview')
+    else if (p.endsWith('/recipients')) {
+      const q = url.searchParams.get('q') ?? '';
+      if (q) state.recipientSearches.push(q);
+      const everyone = [
+        {
+          id: randomUUID(),
+          name: 'Kelechi Uba',
+          buyerNumber: 'B-10021',
+          status: 'delivered',
+        },
+        {
+          id: randomUUID(),
+          name: 'Aisha Lawal',
+          buyerNumber: 'B-10022',
+          status: 'opened',
+        },
+      ];
+      body = {
+        items: everyone.filter(
+          (r) => !q || r.name.toLowerCase().includes(q.toLowerCase()),
+        ),
+        nextCursor: null,
+      };
+    } else if (p === '/admin/buyers/overview')
       body = {
         registered: 28412,
         newThisMonth: 612,
@@ -376,4 +404,35 @@ test('hides Email a group without the permission', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Email a group' })).toHaveCount(
     0,
   );
+});
+
+test('searches recent group emails and who a send went to', async ({
+  page,
+}) => {
+  const state = await open(
+    page,
+    ['dashboard.view', 'buyers.read', 'buyers.email_group'],
+    '/buyers/email-group',
+  );
+  await expect(page.getByText('New Lekki pickup hours')).toBeVisible({
+    timeout: 60_000,
+  });
+  // More than one page: Next is offered.
+  await expect(
+    page.getByRole('navigation', { name: 'Recent group email pages' }),
+  ).toBeVisible();
+  await page.getByLabel('Search group emails').fill('black friday');
+  await expect.poll(() => state.searches.at(-1)).toBe('black friday');
+  await expect(
+    page.getByText('No group emails match that search.'),
+  ).toBeVisible();
+  await page.getByLabel('Search group emails').fill('lekki');
+  await expect(page.getByText('New Lekki pickup hours')).toBeVisible();
+
+  await page.goto(staffUrl + `/buyers/email-group/${campaignId}`);
+  await expect(page.getByText('Kelechi Uba')).toBeVisible({ timeout: 60_000 });
+  await page.getByLabel('Search who it went to').fill('aisha');
+  await expect.poll(() => state.recipientSearches.at(-1)).toBe('aisha');
+  await expect(page.getByText('Kelechi Uba')).toBeHidden();
+  await expect(page.getByText('Aisha Lawal')).toBeVisible();
 });
