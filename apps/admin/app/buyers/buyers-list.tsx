@@ -23,10 +23,12 @@ import { Columns3, Search } from '@auction-ng/ui/web/icons';
 import {
   fieldErrors,
   LoadState,
-  shortNaira,
   useBatchLoad,
   useCursor,
 } from '../batches/batch-ui';
+
+/** Exact Naira to the nearest naira, like ₦174,510 (owner, 2026-12-02). */
+const wholeNaira = (kobo: number) => formatNaira(Math.round(kobo / 100) * 100);
 
 const sortLabels: Record<BuyerSort, string> = {
   spent: 'total spent',
@@ -512,7 +514,7 @@ export function BuyersList({
                     )}
                     {show('spent') && (
                       <td className="lv-setup-right lv-buyer-num">
-                        <b>{shortNaira(r.totalSpentKobo)}</b>
+                        <b>{wholeNaira(r.totalSpentKobo)}</b>
                       </td>
                     )}
                     {show('strikes') && (
