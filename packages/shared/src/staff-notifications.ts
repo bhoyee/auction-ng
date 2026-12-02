@@ -9,9 +9,11 @@ export function staffNotificationPermissions(
       ? permissions.includes('finance.read')
       : p === 'bids.cancel'
         ? permissions.includes('support.manage')
-        : p === 'auctions.manage'
-          ? permissions.includes('inventory.read')
-          : true,
+        : p === 'expenses.approve'
+          ? permissions.includes('expenses.read')
+          : p === 'auctions.manage'
+            ? permissions.includes('inventory.read')
+            : true,
   );
 }
 export function staffNotificationHref(
@@ -37,6 +39,7 @@ export const staffActivityKinds = [
   'risk.flag',
   'email-group.review',
   'system.disk',
+  'expense.review',
 ] as const;
 export const staffActivityKindSchema = z.enum(staffActivityKinds);
 export const staffInboxItemSchema = z

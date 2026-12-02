@@ -106,6 +106,8 @@ import { RiskController } from './risk/risk-controller';
 import { RiskService } from './risk/risk-service';
 import { RiskScanController } from './risk/risk-scan-controller';
 import { DiskCheckController } from './alerts/disk-check-controller';
+import { ExpenseController } from './expenses/expense-controller';
+import { ExpenseService } from './expenses/expense-service';
 import { DiskCheckService } from './alerts/disk-check';
 import { RiskScanService } from './risk/risk-scan';
 import {
@@ -268,6 +270,7 @@ export async function createApi(
       RiskController,
       RiskScanController,
       DiskCheckController,
+      ExpenseController,
       LotsAdminController,
       BatchController,
       BatchMaintenanceController,
@@ -325,6 +328,11 @@ export async function createApi(
       {
         provide: BatchService,
         useFactory: (s: StaffAdminService) => new BatchService(s),
+        inject: [StaffAdminService],
+      },
+      {
+        provide: ExpenseService,
+        useFactory: (s: StaffAdminService) => new ExpenseService(s),
         inject: [StaffAdminService],
       },
       {
@@ -479,7 +487,17 @@ export async function createApi(
   }) =>
     /^\/admin\/batches\/[0-9a-f-]{36}\/files(\?|$)/.test(req.url ?? '') &&
     /^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '');
+  // A recorded expense may carry a base64 receipt of up to 5 MB.
+  const expenseJson = (req: {
+    url?: string;
+    method?: string;
+    headers: { 'content-type'?: string };
+  }) =>
+    req.method === 'POST' &&
+    /^\/admin\/expenses(\?|$)/.test(req.url ?? '') &&
+    /^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '');
   app.useBodyParser('json', { limit: '1mb', type: supportJson });
+  app.useBodyParser('json', { limit: '8mb', type: expenseJson });
   app.useBodyParser('json', { limit: '8mb', type: batchFileJson });
   app.useBodyParser('json', { limit: '5mb', type: lotsCsvJson });
   app.useBodyParser('json', {
@@ -488,6 +506,7 @@ export async function createApi(
       !supportJson(req) &&
       !lotsCsvJson(req) &&
       !batchFileJson(req) &&
+      !expenseJson(req) &&
       /^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? ''),
   });
   app.useGlobalFilters(new SafeExceptionFilter());

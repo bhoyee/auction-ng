@@ -59,6 +59,12 @@ export const STAFF_PERMISSIONS = [
   'buyers.email_approve',
   // Edit the email templates staff start from (Settings › Email templates).
   'email.templates',
+  // Expenses (Finance part 2, 2026-12-02): see them; record them; approve
+  // large ones (never your own); set budgets, categories and thresholds.
+  'expenses.read',
+  'expenses.record',
+  'expenses.approve',
+  'expenses.budget',
 ] as const;
 export type StaffPermission = (typeof STAFF_PERMISSIONS)[number];
 const staff = ['admin', 'manager', 'intake', 'warehouse', 'finance', 'support'];
@@ -83,6 +89,7 @@ const defaults: Record<string, readonly StaffPermission[]> = {
     'invoices.manage',
     'refunds.request',
     'refunds.manage',
+    'expenses.read',
   ],
   support: [
     'dashboard.view',
@@ -113,6 +120,8 @@ const defaults: Record<string, readonly StaffPermission[]> = {
     'invoices.read',
     'invoices.manage',
     'refunds.request',
+    'expenses.read',
+    'expenses.record',
   ],
 };
 export function staffPermissionsFor(

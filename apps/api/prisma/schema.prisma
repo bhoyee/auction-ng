@@ -78,6 +78,9 @@ model PreBid {
 }
 
 model User {
+  expensesRecorded Expense[] @relation("ExpenseRecorder")
+  expensesDecided Expense[] @relation("ExpenseDecider")
+  expensesVoided Expense[] @relation("ExpenseVoider")
   refundsRequested RefundRequest[] @relation("RefundRequester")
   refundsDecided RefundRequest[] @relation("RefundDecider")
   refundFirstApprovals RefundRequest[] @relation("RefundFirstApprover")
@@ -546,6 +549,7 @@ model Payment {
 }
 
 model Location {
+  expenses Expense[]
   batches Batch[]
   landmark String? @db.VarChar(160)
   phone String? @db.VarChar(20)
@@ -2332,4 +2336,91 @@ model StrikeReason {
   strikes     Strike[]
 
   @@map("strike_reasons")
+}
+
+// Finance part 2 (2026-12-02): company expenses, kept apart from the wallet
+// ledger. See migration 20261210090000_expenses.
+model ExpenseCategory {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String   @db.VarChar(60)
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0) @map("sort_order")
+  revision  Int      @default(1)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  budgets   ExpenseBudget[]
+  expenses  Expense[]
+
+  @@map("expense_categories")
+}
+
+model ExpenseBudget {
+  categoryId  String          @map("category_id") @db.Uuid
+  category    ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  month       DateTime        @db.Date
+  amountKobo  BigInt          @map("amount_kobo")
+  updatedById String          @map("updated_by_id") @db.Uuid
+  updatedAt   DateTime        @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@id([categoryId, month])
+  @@index([month], map: "expense_budgets_month_idx")
+  @@index([updatedById], map: "expense_budgets_updated_by_idx")
+  @@map("expense_budgets")
+}
+
+model Expense {
+  id             String          @id @db.Uuid
+  amountKobo     BigInt          @map("amount_kobo")
+  expenseDate    DateTime        @map("expense_date") @db.Date
+  categoryId     String          @map("category_id") @db.Uuid
+  category       ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  locationId     String?         @map("location_id") @db.Uuid
+  location       Location?       @relation(fields: [locationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  vendor         String          @db.VarChar(120)
+  description    String          @db.VarChar(300)
+  paidFrom       String          @map("paid_from") @db.VarChar(20)
+  status         String          @db.VarChar(10)
+  neededApproval Boolean         @map("needed_approval")
+  recordedById   String          @map("recorded_by_id") @db.Uuid
+  recordedBy     User            @relation("ExpenseRecorder", fields: [recordedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  decidedById    String?         @map("decided_by_id") @db.Uuid
+  decidedBy      User?           @relation("ExpenseDecider", fields: [decidedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  decidedAt      DateTime?       @map("decided_at") @db.Timestamptz(3)
+  decisionNote   String?         @map("decision_note") @db.VarChar(500)
+  voidedById     String?         @map("voided_by_id") @db.Uuid
+  voidedBy       User?           @relation("ExpenseVoider", fields: [voidedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  voidedAt       DateTime?       @map("voided_at") @db.Timestamptz(3)
+  voidReason     String?         @map("void_reason") @db.VarChar(500)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @default(now()) @map("updated_at") @db.Timestamptz(3)
+  receipt        ExpenseReceipt?
+
+  @@index([expenseDate(sort: Desc), id(sort: Desc)], map: "expenses_date_idx")
+  @@index([status, createdAt, id], map: "expenses_status_idx")
+  @@index([categoryId, expenseDate], map: "expenses_category_date_idx")
+  @@index([recordedById], map: "expenses_recorded_by_idx")
+  @@map("expenses")
+}
+
+model ExpenseReceipt {
+  expenseId         String   @id @map("expense_id") @db.Uuid
+  expense           Expense  @relation(fields: [expenseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  name              String   @db.VarChar(120)
+  contentType       String   @map("content_type") @db.VarChar(100)
+  bytes             Int
+  contentCiphertext Bytes    @map("content_ciphertext")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("expense_receipts")
+}
+
+model ExpenseSettings {
+  id               Int      @id @db.SmallInt
+  approvalOverKobo BigInt   @default(5000000) @map("approval_over_kobo")
+  receiptOverKobo  BigInt   @default(1000000) @map("receipt_over_kobo")
+  revision         Int      @default(1)
+  updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  updatedById      String?  @map("updated_by_id") @db.Uuid
+
+  @@map("expense_settings")
 }
