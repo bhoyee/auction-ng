@@ -29,6 +29,31 @@ export const buyerAuthRateLimits = {
   reset: { ip: 5, device: 3 },
 } as const;
 export const buyerPasswordSchema = z.string().min(12).max(128);
+/**
+ * A Nigerian mobile number, digits only (spaces allowed): 0803 123 4567 or
+ * +234 803 123 4567. Stored as +234… (owner, 2026-12-02).
+ */
+export const nigerianPhoneSchema = z
+  .string()
+  .max(20)
+  .transform((value, ctx) => {
+    if (!/^\+?[\d\s]+$/.test(value.trim())) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Use numbers only, for example 0803 123 4567.',
+      });
+      return z.NEVER;
+    }
+    try {
+      return normalizeNigerianPhone(value.replace(/\s/g, ''));
+    } catch {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Enter a Nigerian mobile number, for example 0803 123 4567.',
+      });
+      return z.NEVER;
+    }
+  });
 export const requestCodeSchema = z.discriminatedUnion('purpose', [
   z
     .object({
@@ -45,6 +70,8 @@ export const requestCodeSchema = z.discriminatedUnion('purpose', [
       purpose: z.literal('signup'),
       password: buyerPasswordSchema,
       name: z.string().trim().min(1).max(120),
+      /** Required at sign-up (owner, 2026-12-02). */
+      phone: nigerianPhoneSchema,
       website: z.string().max(200).optional(),
       /** "Send me news and offers", unticked by default (2026-12-01). */
       newsAndOffers: z.boolean().optional(),

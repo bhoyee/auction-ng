@@ -50,6 +50,10 @@ it('authenticates real buyers, projects actual Lua bids privately and fences log
       email,
       'Synthetic fixture password 42',
       'signup',
+      'GiddyDeal buyer',
+      '',
+      false,
+      '080' + String(30000000 + Math.floor(Math.random() * 9999999)),
     );
     const code = codes.get(email);
     if (!code) throw new Error('No fixture code');

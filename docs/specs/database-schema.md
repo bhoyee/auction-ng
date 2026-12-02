@@ -298,6 +298,8 @@ Indexes (including those backing primary/unique keys):
 | password_hash            | text                        | Yes      | —                           |
 | pending_name             | character varying(120)      | Yes      | —                           |
 | pending_marketing_opt_in | boolean                     | No       | false                       |
+| pending_phone_ciphertext | bytea                       | Yes      | —                           |
+| pending_phone_hash       | character varying(64)       | Yes      | —                           |
 
 Relations and constraints:
 

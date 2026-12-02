@@ -44,6 +44,7 @@ it('disables email sign-in without an explicitly enabled delivery mode', async (
         {
           email: 'buyer@example.test',
           purpose: 'signup',
+          phone: '080' + String(30000000 + Math.floor(Math.random() * 9999999)),
           password: 'Synthetic fixture password 42',
           name: 'Synthetic buyer',
           deviceId: '11111111-1111-4111-8111-111111111111',

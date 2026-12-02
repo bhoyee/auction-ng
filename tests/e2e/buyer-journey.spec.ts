@@ -267,6 +267,9 @@ test('buyer signs up, pays the disclosed fee, bids, is outbid, wins and opens a 
   await page.getByLabel('Email address').fill(email);
   await page.getByLabel('Full name', { exact: true }).fill('Chiamaka Demo');
   await page
+    .getByLabel('Phone number', { exact: true })
+    .fill('0803' + String(1_000_000 + Math.floor(Math.random() * 8_999_999)));
+  await page
     .getByLabel('Password', { exact: true })
     .fill('Synthetic fixture password 42');
   await page
@@ -611,6 +614,9 @@ test('email signup collects the buyer name and safely returns to the requested p
   const email = `${randomUUID()}@example.test`;
   await page.getByLabel('Email address').fill(email);
   await page.getByLabel('Full name', { exact: true }).fill('Chiamaka Demo');
+  await page
+    .getByLabel('Phone number', { exact: true })
+    .fill('0803' + String(1_000_000 + Math.floor(Math.random() * 8_999_999)));
   await page
     .getByLabel('Password', { exact: true })
     .fill('Synthetic fixture password 42');
