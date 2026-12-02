@@ -30,7 +30,14 @@ export function StaffAccountSecurity({
   );
   return (
     <>
-      <TwoFactorSettings client={security} />
+      <TwoFactorSettings
+        client={security}
+        // A QR code to scan, as on the buyer site, so staff don't have to
+        // type the long setup key (it stays shown as a fallback).
+        makeQr={async (uri) =>
+          (await import('qrcode')).toDataURL(uri, { width: 200, margin: 2 })
+        }
+      />
       <StaffPasswordChange
         security={security}
         changePassword={(value) => auth.changePassword(accessToken, value)}
