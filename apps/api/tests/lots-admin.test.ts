@@ -1393,6 +1393,19 @@ describe('coming soon, date to be announced (2026-11-14)', () => {
     const soon = await publicCall('/coming-soon-lots?limit=50');
     const ids = (soon.json.items as { id: string }[]).map((l) => l.id);
     expect(ids).toContain(draft.id);
+    // Paging one at a time gives the same daily order, with no repeats.
+    const paged: string[] = [];
+    let next: string | null = null;
+    for (let i = 0; i < 60; i++) {
+      const page = await publicCall(
+        '/coming-soon-lots?limit=1' +
+          (next ? '&cursor=' + encodeURIComponent(next) : ''),
+      );
+      paged.push(...(page.json.items as { id: string }[]).map((l) => l.id));
+      next = page.json.nextCursor as string | null;
+      if (!next) break;
+    }
+    expect(paged).toEqual(ids);
     const upcoming = await publicCall('/upcoming-lots?limit=50');
     expect(
       (upcoming.json.items as { id: string }[]).map((l) => l.id),
