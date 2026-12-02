@@ -190,6 +190,11 @@ test('one person asks for a refund and someone else approves it once', async ({
   await codes(page).nth(1).click();
   await page.getByRole('button', { name: 'Request refund' }).click();
   const dialog = page.getByRole('dialog');
+  // Full refund is offered first; this buyer gets part of it back.
+  await expect(
+    dialog.getByRole('radio', { name: /Full refund/ }),
+  ).toBeChecked();
+  await dialog.getByRole('radio', { name: /Part refund/ }).check();
   await dialog.getByLabel(/^Amount for/).fill('99999999');
   await dialog.getByLabel('Reason').selectOption('damaged');
   await dialog.getByLabel('Note for the approver').fill('Jug is cracked');

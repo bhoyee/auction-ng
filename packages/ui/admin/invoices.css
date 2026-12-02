@@ -519,6 +519,19 @@ td .lv-inv-menu > summary {
   display: block;
   color: var(--color-slate-600);
 }
+/* Full refund summary: each item and what goes back (2026-12-02). */
+.lv-inv-refund-lines li:not(:has(label)) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--color-line);
+  font-variant-numeric: tabular-nums;
+}
+.lv-inv-refund-mode {
+  margin-top: 4px;
+}
 .lv-inv-company {
   display: grid;
   gap: 16px;

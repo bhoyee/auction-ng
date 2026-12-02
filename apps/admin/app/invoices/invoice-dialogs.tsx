@@ -122,12 +122,21 @@ export function RefundDialog({
         .map((l) => [l.id, String((l.totalKobo - l.refundedKobo) / 100)]),
     ),
   );
+  // Full refund: everything left, in one tap. Part refund: the items and
+  // amounts staff choose, for when the buyer isn't owed everything.
+  const [mode, setMode] = useState<'full' | 'part'>(lineId ? 'part' : 'full');
   const [reason, setReason] = useState<RefundReason | ''>('');
   const [note, setNote] = useState('');
-  const parts = Object.entries(picked).map(([id, text]) => ({
-    id,
-    amountKobo: nairaValue(text) ?? 0,
-  }));
+  const parts =
+    mode === 'full'
+      ? open.map((l) => ({
+          id: l.id,
+          amountKobo: l.totalKobo - l.refundedKobo,
+        }))
+      : Object.entries(picked).map(([id, text]) => ({
+          id,
+          amountKobo: nairaValue(text) ?? 0,
+        }));
   const total = parts.reduce((s, p) => s + p.amountKobo, 0);
   const over = open.find((l) => {
     const part = parts.find((p) => p.id === l.id);
@@ -160,45 +169,91 @@ export function RefundDialog({
         Someone who can approve refunds (not you) approves it. The money then
         goes to the buyer’s wallet.
       </p>
-      <ul className="lv-inv-refund-lines">
-        {open.map((l) => (
-          <li key={l.id}>
-            <label>
-              <input
-                type="checkbox"
-                checked={l.id in picked}
-                onChange={(e) =>
-                  setPicked((old) => {
-                    const next = { ...old };
-                    if (e.target.checked)
-                      next[l.id] = String((l.totalKobo - l.refundedKobo) / 100);
-                    else delete next[l.id];
-                    return next;
-                  })
-                }
-              />
+      <fieldset className="lv-group-kinds lv-inv-refund-mode">
+        <legend>How much should the buyer get back?</legend>
+        {(
+          [
+            [
+              'full',
+              'Full refund',
+              `Everything left on this invoice: ${money(left)}. The pickup is cancelled.`,
+            ],
+            [
+              'part',
+              'Part refund',
+              'Choose the items and how much for each. The buyer keeps the items.',
+            ],
+          ] as const
+        ).map(([value, title, text]) => (
+          <label key={value} data-on={mode === value || undefined}>
+            <input
+              type="radio"
+              name="refund-mode"
+              checked={mode === value}
+              onChange={() => setMode(value)}
+            />
+            <span>
+              <b>{title}</b>
+              <small>{text}</small>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      {mode === 'full' ? (
+        <ul className="lv-inv-refund-lines">
+          {open.map((l) => (
+            <li key={l.id}>
               <span>
                 {l.title}
-                <small>
-                  {l.lotNumber} · {money(l.totalKobo - l.refundedKobo)} left
-                </small>
+                <small>{l.lotNumber}</small>
               </span>
-            </label>
-            {l.id in picked && (
-              <Input
-                label={`Amount for ${l.lotNumber} (₦)`}
-                inputMode="decimal"
-                prefix="₦"
-                value={picked[l.id] ?? ''}
-                onChange={(e) =>
-                  /^[0-9]*(?:\.[0-9]{0,2})?$/.test(e.target.value) &&
-                  setPicked((old) => ({ ...old, [l.id]: e.target.value }))
-                }
-              />
-            )}
-          </li>
-        ))}
-      </ul>
+              <b>{money(l.totalKobo - l.refundedKobo)}</b>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <ul className="lv-inv-refund-lines">
+          {open.map((l) => (
+            <li key={l.id}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={l.id in picked}
+                  onChange={(e) =>
+                    setPicked((old) => {
+                      const next = { ...old };
+                      if (e.target.checked)
+                        next[l.id] = String(
+                          (l.totalKobo - l.refundedKobo) / 100,
+                        );
+                      else delete next[l.id];
+                      return next;
+                    })
+                  }
+                />
+                <span>
+                  {l.title}
+                  <small>
+                    {l.lotNumber} · {money(l.totalKobo - l.refundedKobo)} left
+                  </small>
+                </span>
+              </label>
+              {l.id in picked && (
+                <Input
+                  label={`Amount for ${l.lotNumber} (₦)`}
+                  inputMode="decimal"
+                  prefix="₦"
+                  value={picked[l.id] ?? ''}
+                  onChange={(e) =>
+                    /^[0-9]*(?:\.[0-9]{0,2})?$/.test(e.target.value) &&
+                    setPicked((old) => ({ ...old, [l.id]: e.target.value }))
+                  }
+                />
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       <p>
         {total === left
           ? 'This is a full refund: the pickup will be cancelled.'
