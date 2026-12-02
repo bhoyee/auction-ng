@@ -195,7 +195,7 @@ async function draft(
     idempotencyKey: randomUUID(),
     kind,
     subject: '200+ phones go live tonight',
-    message: 'Hi {{firstName}}, over **200 phones** go live tonight.',
+    message: 'Over **200 phones** go live tonight, {{firstName}}.',
     lotIds: [],
     button: { label: 'See tonight’s phones', path: '/search?q=phones' },
     filters,

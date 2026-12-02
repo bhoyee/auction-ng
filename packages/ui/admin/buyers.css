@@ -720,3 +720,296 @@ button.lv-buyer-link.lv-buyer-strong:hover {
   margin: 0;
   font-size: 14px;
 }
+
+/* Email a group (2026-12-01). Tokens only. */
+.lv-group-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.lv-group-step {
+  display: grid;
+  gap: 14px;
+}
+.lv-group-step h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 18px;
+}
+.lv-group-step h2 span {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--color-indigo-900);
+  color: var(--color-surface);
+  font-size: 14px;
+}
+.lv-group-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lv-group-chips li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  font-size: 14px;
+}
+.lv-group-chips b {
+  padding: 2px 8px;
+  border-radius: var(--radius-badge);
+  background: var(--color-indigo-50);
+  color: var(--color-indigo-900);
+}
+.lv-group-chips button,
+.lv-group-extra button {
+  min-width: 28px;
+  min-height: 28px;
+  border: 0;
+  background: none;
+  color: var(--color-slate-600);
+  font: inherit;
+  cursor: pointer;
+}
+.lv-group-filters summary {
+  display: inline-block;
+  padding: 6px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  font-size: 14px;
+  cursor: pointer;
+}
+.lv-group-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.lv-group-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--spacing-touch);
+  font-size: 14px;
+}
+.lv-group-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+.lv-group-count {
+  display: grid;
+  gap: 4px;
+  padding: 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-canvas);
+}
+.lv-group-count b {
+  color: var(--color-indigo-900);
+  font-size: var(--text-title);
+  line-height: var(--text-title--line-height);
+}
+.lv-group-count small {
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
+.lv-group-count .lv-buyer-link {
+  justify-self: start;
+}
+.lv-group-kinds {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.lv-group-kinds legend {
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.lv-group-kinds label {
+  display: flex;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  cursor: pointer;
+}
+.lv-group-kinds label[data-on] {
+  border: 2px solid var(--color-indigo-900);
+}
+.lv-group-kinds small {
+  display: block;
+  margin-top: 4px;
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
+.lv-send-email-tools .lv-group-tool {
+  color: var(--color-indigo-900);
+  font-weight: 700;
+}
+.lv-group-extras {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--color-line);
+}
+.lv-group-extra {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 4px 10px;
+  border: 1px dashed var(--color-indigo-700);
+  border-radius: var(--radius-control);
+  color: var(--color-indigo-900);
+  font-size: 14px;
+  font-weight: 700;
+}
+.lv-group-extra--button {
+  border-style: solid;
+  background: var(--color-indigo-900);
+  color: var(--color-surface);
+}
+.lv-group-extra--button button {
+  color: var(--color-surface);
+}
+.lv-group-when {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(140px, 1fr));
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  overflow: hidden;
+  justify-self: start;
+}
+.lv-group-when button,
+.lv-group-preview-head button {
+  min-height: var(--spacing-touch);
+  padding: 0 16px;
+  border: 0;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.lv-group-when button[aria-pressed='true'],
+.lv-group-preview-head button[aria-pressed='true'] {
+  background: var(--color-indigo-900);
+  color: var(--color-surface);
+}
+.lv-group-time {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.lv-group-test {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.lv-group-approval {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--color-chart-amber);
+  border-radius: var(--radius-control);
+  background: color-mix(
+    in srgb,
+    var(--color-chart-amber) 10%,
+    var(--color-surface)
+  );
+  font-size: 14px;
+}
+.lv-group-preview {
+  position: sticky;
+  top: 16px;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.lv-group-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.lv-group-preview-head div {
+  display: inline-flex;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  overflow: hidden;
+}
+.lv-group-preview-card {
+  display: grid;
+  gap: 8px;
+}
+.lv-send-email-frame[data-device='phone'] {
+  width: min(375px, 100%);
+  justify-self: center;
+}
+.lv-group-lots,
+.lv-group-members {
+  display: grid;
+  gap: 8px;
+  max-height: 420px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.lv-group-lots label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+}
+.lv-group-lots small,
+.lv-group-members small {
+  display: block;
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
+.lv-group-decision {
+  display: grid;
+  gap: 12px;
+  border: 2px solid var(--color-indigo-900);
+}
+.lv-group-decision h2 {
+  margin: 0;
+  font-size: 18px;
+}
+@media (max-width: 1100px) {
+  .lv-group-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lv-group-preview {
+    position: static;
+  }
+}
+@media (max-width: 767px) {
+  .lv-group-kinds,
+  .lv-group-time {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.lv-group-step > .lv-buyer-link {
+  justify-self: start;
+}

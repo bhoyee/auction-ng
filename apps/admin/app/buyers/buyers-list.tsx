@@ -105,6 +105,7 @@ export function BuyersList({
   initialSearch,
   refresh = 0,
   onOpen,
+  onEmailGroup,
 }: {
   /** Changes when something on another sheet changed a buyer. */
   refresh?: number;
@@ -115,6 +116,8 @@ export function BuyersList({
   initialSearch: string;
   /** Opens the buyer's page. */
   onOpen: (id: string) => void;
+  /** Opens Email a group, when the viewer may write group emails. */
+  onEmailGroup?: () => void;
 }) {
   const [tab, setTab] = useState<BuyerTab>('all');
   const [text, setText] = useState(initialSearch);
@@ -222,16 +225,21 @@ export function BuyersList({
             time (logged).
           </p>
         </div>
-        {canExport && (
+        {(canExport || onEmailGroup) && (
           <div className="lv-setup-head-actions">
-            <Button
-              variant="secondary"
-              busy={exporting}
-              disabled={!online || !rows.length}
-              onClick={() => void exportCsv()}
-            >
-              Export
-            </Button>
+            {canExport && (
+              <Button
+                variant="secondary"
+                busy={exporting}
+                disabled={!online || !rows.length}
+                onClick={() => void exportCsv()}
+              >
+                Export
+              </Button>
+            )}
+            {onEmailGroup && (
+              <Button onClick={onEmailGroup}>Email a group</Button>
+            )}
           </div>
         )}
       </header>

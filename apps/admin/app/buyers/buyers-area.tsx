@@ -3,17 +3,27 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { buyerDetailTabs, type BuyerDetailTab } from '@auction-ng/shared';
 import { createBuyersAdminClient } from '@auction-ng/api-client/buyers-admin';
 import { createStaffAdminClient } from '@auction-ng/api-client/staff-admin';
+import { createEmailGroupsClient } from '@auction-ng/api-client/email-groups';
 import { createLotSetupClient } from '@auction-ng/api-client/lot-setup';
 import { Toast } from '@auction-ng/ui/web/toast';
 import { RiskAccountSheet } from '../fraud-risk';
 import { BuyersList } from './buyers-list';
 import { BuyerPage } from './buyer-page';
+import { EmailGroupPage, GroupEmailReport } from './email-group';
 
 type Route =
-  { kind: 'list' } | { kind: 'buyer'; id: string; tab: BuyerDetailTab };
+  | { kind: 'list' }
+  | { kind: 'buyer'; id: string; tab: BuyerDetailTab }
+  | { kind: 'group'; id?: string; draft?: string };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function buyersRoute(pathname: string): Route {
   const [, , id, tab] = pathname.split('/');
+  // Email a group (2026-12-01): /buyers/email-group and /buyers/email-group/:id.
+  if (id === 'email-group') {
+    if (tab && uuid.test(tab)) return { kind: 'group', id: tab };
+    const draft = new URLSearchParams(window.location.search).get('draft');
+    return { kind: 'group', ...(draft && uuid.test(draft) ? { draft } : {}) };
+  }
   if (!id || !uuid.test(id)) return { kind: 'list' };
   const known = buyerDetailTabs.find((t) => t === tab);
   return { kind: 'buyer', id, tab: known ?? 'overview' };
@@ -48,9 +58,16 @@ export function BuyersArea({
     () => createStaffAdminClient(apiUrl, credentials),
     [apiUrl, credentials],
   );
+  const groups = useMemo(
+    () => createEmailGroupsClient(apiUrl, credentials),
+    [apiUrl, credentials],
+  );
   const setup = useMemo(
     () => createLotSetupClient(apiUrl, credentials),
     [apiUrl, credentials],
+  );
+  const [categories, setCategories] = useState<{ id: string; name: string }[]>(
+    [],
   );
   const [locations, setLocations] = useState<{ id: string; name: string }[]>(
     [],
@@ -73,7 +90,10 @@ export function BuyersArea({
   useEffect(() => {
     void setup
       .options()
-      .then((o) => setLocations(o.locations))
+      .then((o) => {
+        setLocations(o.locations);
+        setCategories(o.categories.map((c) => ({ id: c.id, name: c.path })));
+      })
       .catch(() => undefined);
   }, [setup]);
   useEffect(() => {
@@ -95,7 +115,29 @@ export function BuyersArea({
           {notice}
         </Toast>
       )}
-      {route.kind === 'buyer' ? (
+      {route.kind === 'group' ? (
+        route.id ? (
+          <GroupEmailReport
+            key={route.id}
+            id={route.id}
+            client={groups}
+            online={online}
+            go={go}
+            onNotice={setNotice}
+          />
+        ) : (
+          <EmailGroupPage
+            key={route.draft ?? 'new'}
+            client={groups}
+            hubs={locations}
+            categories={categories}
+            online={online}
+            draftId={route.draft}
+            go={go}
+            onNotice={setNotice}
+          />
+        )
+      ) : route.kind === 'buyer' ? (
         <BuyerPage
           key={route.id + refresh}
           id={route.id}
@@ -116,6 +158,11 @@ export function BuyersArea({
           locations={locations}
           online={online}
           canExport={permissions.includes('buyers.export')}
+          onEmailGroup={
+            permissions.includes('buyers.email_group')
+              ? () => go('/buyers/email-group')
+              : undefined
+          }
           initialSearch={search.slice(0, 120)}
           onOpen={(id) => go('/buyers/' + id)}
         />

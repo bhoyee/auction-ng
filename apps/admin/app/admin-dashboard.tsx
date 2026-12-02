@@ -641,12 +641,15 @@ export function AdminDashboard({
       const old = params.get('search');
       const buyer = params.get('buyer') ?? '';
       const tab = params.get('tab') ?? '';
+      const group = params.get('group') ?? '';
       history.replaceState(
         null,
         '',
-        /^[0-9a-f-]{36}$/i.test(buyer)
-          ? '/buyers/' + buyer + (/^[a-z]{3,10}$/.test(tab) ? '/' + tab : '')
-          : '/buyers' + (old ? '?q=' + encodeURIComponent(old) : ''),
+        /^[0-9a-f-]{36}$/i.test(group)
+          ? '/buyers/email-group/' + group
+          : /^[0-9a-f-]{36}$/i.test(buyer)
+            ? '/buyers/' + buyer + (/^[a-z]{3,10}$/.test(tab) ? '/' + tab : '')
+            : '/buyers' + (old ? '?q=' + encodeURIComponent(old) : ''),
       );
       setSection('buyers');
     } else if (s === 'inventory') {
