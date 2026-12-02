@@ -1,7 +1,6 @@
 'use client';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-const noteFieldId = (buyerId: string) => 'lv-buyer-note-' + buyerId;
 import {
   buyerDetailTabLabels,
   buyerDetailTabs,
@@ -26,13 +25,16 @@ import {
   fieldErrors,
   LoadState,
   Pager,
-  shortNaira,
   useBatchLoad,
   useCursor,
 } from '../batches/batch-ui';
 import { openStaffPage } from '../batches/batches-area';
 import { lastActive } from './buyers-list';
 import { EmailViewDialog, SendEmailDialog } from './send-email-dialog';
+
+/** Exact Naira to the nearest naira, like ₦174,510 (owner, 2026-12-02). */
+const wholeNaira = (kobo: number) => formatNaira(Math.round(kobo / 100) * 100);
+const noteFieldId = (buyerId: string) => 'lv-buyer-note-' + buyerId;
 
 /** Buyer page data refreshes quietly this often while open (real time). */
 const LIVE_MS = 15_000;
@@ -448,7 +450,7 @@ function Cards({ b }: { b: BuyerDetail }) {
       </div>
       <div className="lv-batch-kpi">
         <span>Total spent</span>
-        <b className="lv-buyer-num">{shortNaira(c.totalSpentKobo)}</b>
+        <b className="lv-buyer-num">{wholeNaira(c.totalSpentKobo)}</b>
         <small>
           {c.firstWinAt
             ? `since ${monthName.format(new Date(c.firstWinAt))} ${new Date(c.firstWinAt).getUTCFullYear()}`

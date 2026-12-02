@@ -153,7 +153,7 @@ export default function AuthScreen() {
           if (!checked.success)
             throw Error(
               checked.error.issues[0]?.message ??
-                'Enter a Nigerian mobile number, for example 0803 123 4567.',
+                'Enter your 11-digit Nigerian phone number, for example 08031234567.',
             );
         }
         const result = await manager.auth.requestCode(
@@ -318,18 +318,14 @@ export default function AuthScreen() {
               <AuthInput
                 label="Phone number"
                 value={phone}
-                // Numbers only (and a leading + for +234).
+                // Exactly 11 digits: numbers only, no "+" or spaces.
                 onChangeText={(value) =>
-                  setPhone(
-                    value
-                      .replace(/[^\d+\s]/g, '')
-                      .replace(/(?!^)\+/g, '')
-                      .slice(0, 17),
-                  )
+                  setPhone(value.replace(/\D/g, '').slice(0, 11))
                 }
-                keyboardType="phone-pad"
+                keyboardType="number-pad"
                 autoComplete="tel"
-                hint="A Nigerian mobile number, for example 0803 123 4567."
+                maxLength={11}
+                placeholder="08031234567"
               />
             )}
             <AuthInput

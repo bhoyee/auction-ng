@@ -1051,12 +1051,16 @@ it('limits concurrent recovery requests across addresses without emailing unknow
     ),
   ).rejects.toMatchObject({ status: 429 });
 });
-it('asks for a Nigerian mobile number at sign-up, numbers only', () => {
-  expect(nigerianPhoneSchema.parse('0803 123 4567')).toBe('+2348031234567');
-  expect(nigerianPhoneSchema.parse('+234 803 123 4567')).toBe('+2348031234567');
+it('asks for an 11-digit Nigerian mobile number at sign-up, numbers only', () => {
+  expect(nigerianPhoneSchema.parse('08031234567')).toBe('08031234567');
+  expect(nigerianPhoneSchema.parse('09121234567')).toBe('09121234567');
+  // No "+", spaces or letters; exactly 11 digits; Nigerian mobile prefixes.
+  expect(nigerianPhoneSchema.safeParse('+2348031234567').success).toBe(false);
+  expect(nigerianPhoneSchema.safeParse('0803 123 4567').success).toBe(false);
   expect(nigerianPhoneSchema.safeParse('0803abc4567').success).toBe(false);
-  expect(nigerianPhoneSchema.safeParse('020 1234 5678').success).toBe(false);
-  expect(nigerianPhoneSchema.safeParse('+44 7700 900123').success).toBe(false);
+  expect(nigerianPhoneSchema.safeParse('0803123456').success).toBe(false);
+  expect(nigerianPhoneSchema.safeParse('080312345678').success).toBe(false);
+  expect(nigerianPhoneSchema.safeParse('02012345678').success).toBe(false);
   const base = {
     ...device,
     email: 'phone-check@example.test',

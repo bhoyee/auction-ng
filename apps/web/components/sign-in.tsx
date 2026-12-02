@@ -79,7 +79,7 @@ export function SignIn({
       if (!checked.success) {
         showError(
           checked.error.issues[0]?.message ??
-            'Enter a Nigerian mobile number, for example 0803 123 4567.',
+            'Enter your 11-digit Nigerian phone number, for example 08031234567.',
         );
         return;
       }
@@ -253,20 +253,20 @@ export function SignIn({
                 {signup && (
                   <Input
                     label="Phone number"
-                    hint="A Nigerian mobile number, for example 0803 123 4567."
                     type="tel"
                     inputMode="numeric"
                     autoComplete="tel-national"
+                    placeholder="08031234567"
                     value={phone}
+                    // Exactly 11 digits: numbers only, no "+" or spaces.
                     onChange={(event) =>
-                      // Numbers only (and a leading + for +234).
                       setPhone(
-                        event.target.value
-                          .replace(/[^\d+\s]/g, '')
-                          .replace(/(?!^)\+/g, '')
-                          .slice(0, 17),
+                        event.target.value.replace(/\D/g, '').slice(0, 11),
                       )
                     }
+                    minLength={11}
+                    maxLength={11}
+                    pattern="0[789][01][0-9]{8}"
                     required
                   />
                 )}
