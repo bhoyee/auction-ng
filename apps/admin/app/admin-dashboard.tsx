@@ -65,7 +65,12 @@ import { AuctionFeeSettings } from './auction-fees';
 import { LotSetupWorkspace } from './lot-setup/workspace';
 import { lotSetupTabs, type LotSetupTab } from '@auction-ng/shared';
 import { StaffPersonalSettings } from './staff-personal-settings';
+import { STAFF_VERSION_CHECK } from './staff-version';
 function errorText(cause: unknown) {
+  // Not an answer from the API: no connection, or this page is older than
+  // the server after a deploy. The version check offers a reload.
+  if (!(cause instanceof ApiError))
+    window.dispatchEvent(new Event(STAFF_VERSION_CHECK));
   // A plain-language reason the API chose to show (FIELD_ERROR "form").
   if (cause instanceof ApiError && cause.code === 'FIELD_ERROR' && cause.detail)
     return cause.detail;
@@ -79,7 +84,7 @@ function errorText(cause: unknown) {
         429: 'Too many requests. Please wait before retrying.',
       }[cause.status] ??
         'The server could not confirm the result. Retry this same action.')
-    : 'The request could not be confirmed. Check your connection and retry this same action.';
+    : 'The request could not be confirmed. Check your connection, or reload the page if a new version is ready, then retry.';
 }
 // A dropped connection, a server restart (deploys) or a slow answer.
 const transient = (cause: unknown) =>

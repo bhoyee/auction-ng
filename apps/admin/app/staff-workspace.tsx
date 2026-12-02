@@ -15,6 +15,11 @@ import { Dialog } from '@auction-ng/ui/web/dialog';
 import { StaffMessage } from '@auction-ng/ui/web/staff-dashboard-view';
 import { StaffRecovery } from './staff-recovery';
 import { PickupWorkspace } from './pickup/pickup-workspace';
+import {
+  STAFF_VERSION_CHECK,
+  StaffVersionBanner,
+  useStaffVersion,
+} from './staff-version';
 const AdminDashboard = dynamic(() =>
   import('./admin-dashboard').then((module) => module.AdminDashboard),
 );
@@ -45,11 +50,22 @@ function startupRefresh(device: string) {
   return promise;
 }
 
+/** The staff portal, with a "new version, reload" bar after deploys. */
 export function StaffWorkspace({
   pickupOnly = false,
 }: {
   pickupOnly?: boolean;
 }) {
+  const stale = useStaffVersion();
+  return (
+    <>
+      <StaffVersionBanner stale={stale} />
+      <Workspace pickupOnly={pickupOnly} />
+    </>
+  );
+}
+
+function Workspace({ pickupOnly }: { pickupOnly: boolean }) {
   const [device, setDevice] = useState(''),
     [session, setSession] = useState<TokenResponse | null>(null),
     [ready, setReady] = useState(false),
@@ -330,10 +346,16 @@ export function StaffWorkspace({
                   );
                   return;
                 }
+                // Not an answer from the API: no connection, or this page is
+                // older than the server (after a deploy).
+                if (!(cause instanceof ApiError))
+                  window.dispatchEvent(new Event(STAFF_VERSION_CHECK));
                 setError(
                   cause instanceof ApiError && cause.status === 429
                     ? 'Too many attempts. Wait 15 minutes before trying again.'
-                    : 'Check your staff email and password.',
+                    : cause instanceof ApiError
+                      ? 'Check your staff email and password.'
+                      : 'We couldn’t confirm your sign-in. Check your connection, reload the page and try again.',
                 );
               } finally {
                 setBusy(false);

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { STAFF_PERMISSIONS } from './staff-permissions';
+import { STAFF_PERMISSIONS, type StaffPermission } from './staff-permissions';
 import { emailSchema } from './auth-session-schemas';
 import {
   catalogueImageSchema,
@@ -9,11 +9,22 @@ import { koboSchema } from './kobo-schema';
 import { staffPasswordSchema } from './staff-auth-schemas';
 import { strikeReasons } from './buyer-detail';
 export const staffPermissionSchema = z.enum(STAFF_PERMISSIONS);
+const knownPermission = (p: string): p is StaffPermission =>
+  (STAFF_PERMISSIONS as readonly string[]).includes(p);
+/**
+ * Permissions read from the API. A staff page loaded before a deploy that
+ * added a permission skips the names it doesn't know instead of failing to
+ * sign in (2026-12-02); the version check then offers a reload.
+ */
+export const knownStaffPermissionsSchema = z
+  .array(z.string().max(80))
+  .max(200)
+  .transform((list) => list.filter(knownPermission));
 export const staffAccessSchema = z
   .object({
     name: z.string(),
     roleName: z.string(),
-    permissions: z.array(staffPermissionSchema),
+    permissions: knownStaffPermissionsSchema,
   })
   .strict();
 const reason = z.string().trim().min(5).max(1000);
@@ -147,7 +158,7 @@ export const staffRowSchema = z
     detail: z.string(),
     amountKobo: koboSchema.optional(),
     roleId: z.string().optional(),
-    permissions: z.array(staffPermissionSchema).optional(),
+    permissions: knownStaffPermissionsSchema.optional(),
     revision: z.number().int().optional(),
     imageUrl: z.string().nullable().optional(),
     condition: z.string().optional(),

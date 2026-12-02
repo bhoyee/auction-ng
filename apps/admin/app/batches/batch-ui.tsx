@@ -184,6 +184,9 @@ export function useBatchLoad<T>(
 export function reportExpiry(failure: unknown) {
   if (failure instanceof ApiError && failure.status === 401)
     window.dispatchEvent(new Event('giddydeal:staff-unauthorized'));
+  // An answer this page couldn't read may mean a newer deploy (2026-12-02).
+  if (!(failure instanceof ApiError))
+    window.dispatchEvent(new Event('giddydeal:staff-version-check'));
 }
 /** Messages for a form: next to a field when the server named one. */
 export function fieldErrors(failure: unknown): Record<string, string> {

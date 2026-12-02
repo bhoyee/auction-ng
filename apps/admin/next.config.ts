@@ -1,6 +1,15 @@
 import type { NextConfig } from 'next';
 
+// A label fixed into the code at build time. An open staff tab compares it
+// with /api/version (the deployed build) and offers a reload when they differ
+// (2026-12-02). Values from next.config are inlined during the build, so the
+// page and the version route always carry the same label.
+const build =
+  process.env.NEXT_PUBLIC_STAFF_BUILD ??
+  `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
 const config: NextConfig = {
+  env: { NEXT_PUBLIC_STAFF_BUILD: build },
   transpilePackages: [
     '@auction-ng/ui',
     '@auction-ng/shared',
