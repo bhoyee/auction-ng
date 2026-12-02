@@ -40,7 +40,8 @@ export const STAFF_PERMISSIONS = [
   // What one lot cost.
   'lots.cost',
   // Invoices (T15f): see; resend, note; ask for a refund (refunds.manage
-  // gives the first approval, an admin the second); company details printed on invoices.
+  // approves it, once, and never your own request; 2026-12-02); company
+  // details printed on invoices.
   'invoices.read',
   'invoices.manage',
   'refunds.request',

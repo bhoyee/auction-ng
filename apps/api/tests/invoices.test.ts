@@ -253,14 +253,6 @@ const request = async (who: Who, inv: Invoice, amount: number) => {
   await ok(invoiceResultSchema, who, '/refunds', body);
   return body.idempotencyKey;
 };
-/** The first of the two approvals. */
-const first = (id: string, who = people.manager) =>
-  ok(
-    invoiceResultSchema,
-    who,
-    '/refunds/decide',
-    decision(id, true, 'manager'),
-  );
 
 describe('reading invoices', () => {
   it('lists, searches by number, name and full phone, and counts tabs', async () => {
@@ -387,13 +379,6 @@ describe('refunds', () => {
       (await ok(invoiceViewSchema, people.finance, `/${inv.number}`)).payment,
     ).toBe('refund_pending');
     const approve = decision(body.idempotencyKey);
-    // The admin waits for the manager, and no money moves on the first yes.
-    expect(
-      (await call(people.admin, 'admin/invoices/refunds/decide', approve))
-        .status,
-    ).toBe(403);
-    await first(body.idempotencyKey);
-    expect(await available()).toBe(before);
     await ok(invoiceResultSchema, people.admin, '/refunds/decide', approve);
     await ok(invoiceResultSchema, people.admin, '/refunds/decide', approve);
     expect(await available()).toBe(before + 500_000);
@@ -423,7 +408,6 @@ describe('refunds', () => {
     );
     // The rest makes it a full refund, which cancels the pickup.
     const rest = await request(people.support, inv, inv.total - 500_000);
-    await first(rest);
     await ok(
       invoiceResultSchema,
       people.admin,
@@ -439,75 +423,71 @@ describe('refunds', () => {
     ).not.toContain(inv.number);
   });
 
-  it('need a manager, then an admin, who are never the same person', async () => {
+  it('need one approval, by someone who can approve refunds and did not ask', async () => {
     const inv = await invoice();
-    const decide = async (who: Who, id: string, step: 'manager' | 'admin') =>
+    const decide = async (who: Who, id: string, approve = true) =>
+      (await call(who, 'admin/invoices/refunds/decide', decision(id, approve)))
+        .status;
+    const id = await request(people.support, inv, 1_000);
+    // Support and finance can't approve refunds by default.
+    for (const who of [people.support, people.finance])
+      expect(await decide(who, id)).toBe(403);
+    const view = await ok(invoiceViewSchema, people.manager, `/${inv.number}`);
+    expect(view.refunds[0]).toMatchObject({ step: 'admin', canApprove: true });
+    // An approval for the old first step is refused.
+    expect(
       (
         await call(
-          who,
+          people.manager,
           'admin/invoices/refunds/decide',
-          decision(id, true, step),
+          decision(id, true, 'manager'),
         )
-      ).status;
-    const id = await request(people.support, inv, 1_000);
-    // Not support or finance, and not an admin first.
-    for (const who of [people.support, people.finance, people.admin])
-      for (const step of ['manager', 'admin'] as const)
-        expect(await decide(who, id, step)).toBe(403);
-    const other = await person('manager');
-    const view = await ok(invoiceViewSchema, other, `/${inv.number}`);
-    expect(view.refunds[0]).toMatchObject({
-      step: 'manager',
-      canApprove: true,
-    });
-    // An approval for a step they were not shown is refused.
-    expect(await decide(other, id, 'admin')).toBe(409);
-    expect(await decide(other, id, 'manager')).toBe(200);
-    // The first approver can't also be the second.
-    expect(await decide(other, id, 'admin')).toBe(403);
-    const set = (data: object) =>
-      ledger.db.refundRequest.update({ where: { id }, data });
-    const done = { status: 'approved', decidedAt: new Date() };
-    await expect(set({ ...done, decidedById: other.userId })).rejects.toThrow();
-    await expect(
-      set({ firstApprovedById: people.finance.userId }),
-    ).rejects.toThrow();
-    const waiting = await ok(
-      invoiceListPageSchema,
-      people.finance,
-      '?tab=refund_pending&from=2020-01-01&to=2020-01-02',
-    );
-    expect(waiting.items.map((i) => i.number)).toContain(inv.number);
+      ).status,
+    ).toBe(409);
     const before = await available();
-    expect(await decide(people.admin, id, 'admin')).toBe(200);
+    // One approval pays it.
+    expect(await decide(people.manager, id)).toBe(200);
     expect(await available()).toBe(before + 1_000);
     const after = await ok(invoiceViewSchema, people.admin, `/${inv.number}`);
     expect(after.refunds[0]).toMatchObject({
       status: 'approved',
-      firstApprovedBy: 'Test manager',
-      decidedBy: 'Test admin',
+      firstApprovedBy: null,
+      decidedBy: 'Test manager',
     });
-    // A manager's own request counts as theirs: only an admin is left.
-    const byManager = await request(people.manager, inv, 1_000);
-    expect(await decide(people.manager, byManager, 'admin')).toBe(403);
-    expect(await available()).toBe(before + 1_000);
-    expect(await decide(people.admin, byManager, 'admin')).toBe(200);
-    // An admin may ask and finish, with a manager in between, never alone.
+    // Nobody approves their own request, not even an admin.
     const byAdmin = await request(people.admin, inv, 1_000);
-    expect(await decide(people.admin, byAdmin, 'manager')).toBe(403);
-    expect(await decide(people.admin, byAdmin, 'admin')).toBe(403);
+    expect(await decide(people.admin, byAdmin)).toBe(403);
+    expect(await available()).toBe(before + 1_000);
+    expect(await decide(people.manager, byAdmin)).toBe(200);
     expect(await available()).toBe(before + 2_000);
-    expect(await decide(people.manager, byAdmin, 'manager')).toBe(200);
-    expect(await decide(people.admin, byAdmin, 'admin')).toBe(200);
-    expect(await available()).toBe(before + 3_000);
-    // Either can say no at their turn, and no money moves.
-    const no = await request(people.support, inv, 1_000);
-    await ok(
-      invoiceResultSchema,
-      people.manager,
-      '/refunds/decide',
-      decision(no, false, 'manager'),
-    );
+    // The database refuses it too.
+    const own = await request(people.manager, inv, 1_000);
+    await expect(
+      ledger.db.refundRequest.update({
+        where: { id: own },
+        data: {
+          status: 'approved',
+          decidedById: people.manager.userId,
+          decidedAt: new Date(),
+        },
+      }),
+    ).rejects.toThrow();
+    // Saying no moves no money.
+    expect(await decide(people.admin, own, false)).toBe(200);
+    expect(await available()).toBe(before + 2_000);
+    // A refund given its first approval under the old rule: that person
+    // can't finish it alone; someone else can.
+    const half = await request(people.support, inv, 1_000);
+    await ledger.db.refundRequest.update({
+      where: { id: half },
+      data: {
+        firstApprovedById: people.manager.userId,
+        firstApprovedAt: new Date(),
+      },
+    });
+    expect(await decide(people.manager, half)).toBe(403);
+    expect(await available()).toBe(before + 2_000);
+    expect(await decide(people.admin, half)).toBe(200);
     expect(await available()).toBe(before + 3_000);
   });
 
@@ -559,7 +539,6 @@ describe('refunds', () => {
       kobo: number,
     ) => {
       const id = await request(people.support, m.inv, kobo);
-      await first(id);
       await ok(
         invoiceResultSchema,
         people.admin,
@@ -608,7 +587,6 @@ describe('refunds', () => {
     ).toBe(409);
     const before = await available();
     const admins = [people.admin, await person('admin'), await person('admin')];
-    await first(id);
     const results = await Promise.all(
       admins.map((who) =>
         call(who, 'admin/invoices/refunds/decide', decision(id)),
@@ -624,7 +602,6 @@ describe('refunds', () => {
     const part = Math.ceil(inv.total / 2);
     for (const amount of [part, inv.total - part]) {
       const id = await request(people.support, inv, amount);
-      await first(id);
       const body = decision(id);
       const sent = await Promise.all(
         Array.from({ length: 3 }, () =>
@@ -642,7 +619,6 @@ describe('refunds', () => {
   it('are refused once collected, even if asked for before', async () => {
     const inv = await invoice();
     const id = await request(people.support, inv, 5_000);
-    await first(id);
     await ledger.db.fulfilment.update({
       where: { invoiceId: inv.id },
       data: { status: 'collected', collectedAt: new Date() },
@@ -686,7 +662,6 @@ describe('refunds', () => {
     await ledger.db.staffMembership.create({
       data: { userId: who.userId, roleId: role.id },
     });
-    await first(id, who);
   });
 });
 

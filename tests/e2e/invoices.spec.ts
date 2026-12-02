@@ -178,7 +178,7 @@ test('finds an invoice and reads it beside the list', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
-test('one person asks for a refund, a manager then an admin approve it', async ({
+test('one person asks for a refund and someone else approves it once', async ({
   page,
   browser,
 }) => {
@@ -190,6 +190,11 @@ test('one person asks for a refund, a manager then an admin approve it', async (
   await codes(page).nth(1).click();
   await page.getByRole('button', { name: 'Request refund' }).click();
   const dialog = page.getByRole('dialog');
+  // Full refund is offered first; this buyer gets part of it back.
+  await expect(
+    dialog.getByRole('radio', { name: /Full refund/ }),
+  ).toBeChecked();
+  await dialog.getByRole('radio', { name: /Part refund/ }).check();
   await dialog.getByLabel(/^Amount for/).fill('99999999');
   await dialog.getByLabel('Reason').selectOption('damaged');
   await dialog.getByLabel('Note for the approver').fill('Jug is cracked');
@@ -201,7 +206,9 @@ test('one person asks for a refund, a manager then an admin approve it', async (
     .getByRole('button', { name: 'Request refund of ₦2,500.00' })
     .click();
   await expect(
-    page.getByText('Waiting for a manager to approve'),
+    page.getByText(
+      'You asked for this refund, so someone else must approve it.',
+    ),
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
 
@@ -209,23 +216,9 @@ test('one person asks for a refund, a manager then an admin approve it', async (
     viewport: { width: 1440, height: 1200 },
   });
   const path = `/orders/invoices/${number}`;
-  const boss = await context.newPage();
-  const manager = await open(boss, path, 'manager');
-  await expect(boss.getByText('waiting for a manager (1 of 2)')).toBeVisible({
-    timeout: 60_000,
-  });
-  await boss.getByRole('button', { name: 'Approve' }).click();
-  const yes = boss.getByRole('dialog');
-  await yes.getByLabel('Note').fill('Seen the crack');
-  await yes.getByLabel(/send this to an admin/).fill('APPROVE');
-  await yes.getByRole('button', { name: 'Approve ₦2,500.00' }).click();
-  await expect(boss.getByText('waiting for an admin (2 of 2)')).toBeVisible();
-  await expect(boss.getByRole('button', { name: 'Approve' })).toHaveCount(0);
-  await boss.close();
-
   const other = await context.newPage();
-  const more = await open(other, path);
-  await expect(other.getByText('waiting for an admin (2 of 2)')).toBeVisible({
+  const more = await open(other, path, 'manager');
+  await expect(other.getByText('Refund waiting for approval')).toBeVisible({
     timeout: 60_000,
   });
   await shot(other, 'refund-admin-step-1440');
@@ -244,7 +237,7 @@ test('one person asks for a refund, a manager then an admin approve it', async (
   await expect(
     page.locator('.lv-inv-drawer').getByText('Refunded to wallet'),
   ).toBeVisible({ timeout: 90_000 });
-  expect([...problems, ...manager, ...more]).toEqual([]);
+  expect([...problems, ...more]).toEqual([]);
   await context.close();
 });
 
