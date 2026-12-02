@@ -724,9 +724,7 @@ function Records({
             <b>
               {money(r.amountKobo)} ·{' '}
               {r.status === 'requested'
-                ? r.step === 'admin'
-                  ? 'waiting for an admin'
-                  : 'waiting for a manager'
+                ? 'waiting for approval'
                 : r.status === 'approved'
                   ? 'paid to the wallet'
                   : 'rejected'}

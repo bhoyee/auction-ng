@@ -108,11 +108,7 @@ export function PendingRefund({
   return (
     <section className="lv-inv-pending" aria-label="Refund waiting">
       <p>
-        <b>
-          {refund.step === 'admin'
-            ? 'Refund waiting for an admin (2 of 2)'
-            : 'Refund waiting for a manager (1 of 2)'}
-        </b>
+        <b>Refund waiting for approval</b>
         {refund.requestedBy} asked for{' '}
         {`₦${(refund.amountKobo / 100).toLocaleString('en-NG', { minimumFractionDigits: 2 })}`}
         .{refund.note && ` “${refund.note}”`}

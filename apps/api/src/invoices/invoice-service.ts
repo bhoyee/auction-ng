@@ -197,42 +197,34 @@ const requestInclude = {
   },
 } satisfies Prisma.RefundRequestInclude;
 
-/** Who may act on a refund now: a manager first, then an admin. */
+/**
+ * Who may act on a refund (owner, 2026-12-02): one approval by anyone with
+ * refunds.manage (admins have it; they can give it to others), never the
+ * person who asked for the refund. Replaces the earlier manager-then-admin
+ * steps; "admin" is kept as the name of the single, final step.
+ */
 function refundRule(
   r: {
     status: string;
+    requestedById: string;
     firstApprovedById: string | null;
   },
   me: { userId: string; admin: boolean; first: boolean },
 ) {
-  const step =
-    r.status !== 'requested'
-      ? 'done'
-      : r.firstApprovedById
-        ? 'admin'
-        : 'manager';
+  const step = r.status !== 'requested' ? 'done' : 'admin';
   const waiting =
     step === 'done'
       ? ''
-      : step === 'manager'
-        ? me.admin
-          ? 'A manager approves first. Then an admin can.'
-          : me.first
-            ? ''
-            : 'Waiting for a manager to approve.'
-        : me.userId === r.firstApprovedById
-          ? 'You approved this. Waiting for an admin.'
-          : me.admin
-            ? ''
-            : 'Approved by a manager. Waiting for an admin.';
+      : me.userId === r.requestedById
+        ? 'You asked for this refund, so someone else must approve it.'
+        : me.first
+          ? ''
+          : 'Waiting for someone who can approve refunds.';
   return {
     step,
     waiting,
     canApprove: step !== 'done' && !waiting,
-    canReject:
-      step !== 'done' &&
-      me.userId !== r.firstApprovedById &&
-      (me.admin || (step === 'manager' && me.first)),
+    canReject: step !== 'done' && !waiting,
   } as const;
 }
 
@@ -1231,24 +1223,12 @@ export class InvoiceService extends LotSetupBase {
             },
           },
         });
-        // A manager asking is the manager's approval.
-        const { admin, can } = await this.access(tx, who);
-        const first = !admin && can('refunds.manage');
-        if (first)
-          await tx.refundRequest.update({
-            where: { id: v.idempotencyKey },
-            data: {
-              firstApprovedById: who.user.id,
-              firstApprovedAt: new Date(),
-              firstNoteCiphertext: encryptPii(v.note, notePurpose),
-            },
-          });
         return {
           result: {
             id: row.id,
-            message: first
-              ? 'Refund requested and approved by you. An admin approves it next.'
-              : 'Refund requested. A manager approves it first, then an admin.',
+            // One approval, by someone other than the person asking.
+            message:
+              'Refund requested. Someone who can approve refunds (not you) approves it next.',
           },
           before: null,
           after: { reason: refundReasonLabels[v.reason], amountKobo: total },
@@ -1262,11 +1242,7 @@ export class InvoiceService extends LotSetupBase {
     return this.act(
       who,
       v,
-      !v.approve
-        ? 'refund_rejected'
-        : v.step === 'manager'
-          ? 'refund_first_approved'
-          : 'refund_approved',
+      v.approve ? 'refund_approved' : 'refund_rejected',
       'invoices.read',
       async (tx) => {
         const found = await tx.refundRequest.findUnique({
@@ -1299,28 +1275,6 @@ export class InvoiceService extends LotSetupBase {
         if (v.approve) {
           const problem = this.refundProblem(row);
           if (problem) throw blocked(problem);
-        }
-        if (v.approve && rule.step === 'manager') {
-          await tx.refundRequest.update({
-            where: { id: request.id },
-            data: {
-              firstApprovedById: who.user.id,
-              firstApprovedAt: new Date(),
-              firstNoteCiphertext: encryptPii(v.note, notePurpose),
-            },
-          });
-          return {
-            result: {
-              id: row.id,
-              message: 'Approved. An admin must approve it before it is paid.',
-            },
-            before: { status: 'requested' },
-            after: {
-              requestId: request.id,
-              amountKobo: request.amountKobo.toString(),
-              firstApproval: true,
-            },
-          };
         }
         if (v.approve) await this.pay(tx, who, row, request);
         await tx.refundRequest.update({
