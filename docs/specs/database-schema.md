@@ -2697,12 +2697,12 @@ Indexes (including those backing primary/unique keys):
 Relations and constraints:
 
 - `refund_requests_amount_kobo_check`: `CHECK (amount_kobo >= 1 AND amount_kobo <= '9007199254740991'::bigint)`
-- `refund_requests_both_approved`: `CHECK (status::text <> 'approved'::text OR first_approved_by_id IS NOT NULL) NOT VALID`
 - `refund_requests_decided`: `CHECK ((status::text = 'requested'::text) = (decided_at IS NULL) AND (decided_at IS NULL) = (decided_by_id IS NULL))`
 - `refund_requests_decided_by_id_fkey`: `FOREIGN KEY (decided_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `refund_requests_first_approved_by_id_fkey`: `FOREIGN KEY (first_approved_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `refund_requests_first_pair`: `CHECK ((first_approved_by_id IS NULL) = (first_approved_at IS NULL))`
 - `refund_requests_invoice_id_fkey`: `FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `refund_requests_not_own`: `CHECK (status::text <> 'approved'::text OR decided_by_id IS NULL OR decided_by_id <> requested_by_id) NOT VALID`
 - `refund_requests_pkey`: `PRIMARY KEY (id)`
 - `refund_requests_reason_check`: `CHECK (reason::text = ANY (ARRAY['not_as_described'::character varying, 'damaged'::character varying, 'missing_item'::character varying, 'duplicate_charge'::character varying, 'goodwill'::character varying, 'other'::character varying]::text[]))`
 - `refund_requests_requested_by_id_fkey`: `FOREIGN KEY (requested_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
