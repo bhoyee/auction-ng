@@ -925,17 +925,19 @@ Indexes (including those backing primary/unique keys):
 
 ## buyer_settings
 
-| Column              | PostgreSQL type             | Nullable | Default           |
-| ------------------- | --------------------------- | -------- | ----------------- |
-| id                  | smallint                    | No       | —                 |
-| reseller_wins       | integer                     | No       | 10                |
-| sessions_scanned_to | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
-| full_refresh_on     | date                        | Yes      | —                 |
-| updated_at          | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
-| updated_by_id       | uuid                        | Yes      | —                 |
+| Column                    | PostgreSQL type             | Nullable | Default           |
+| ------------------------- | --------------------------- | -------- | ----------------- |
+| id                        | smallint                    | No       | —                 |
+| reseller_wins             | integer                     | No       | 10                |
+| sessions_scanned_to       | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
+| full_refresh_on           | date                        | Yes      | —                 |
+| updated_at                | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
+| updated_by_id             | uuid                        | Yes      | —                 |
+| group_email_approval_over | integer                     | No       | 500               |
 
 Relations and constraints:
 
+- `buyer_settings_group_email_approval_check`: `CHECK (group_email_approval_over >= 1 AND group_email_approval_over <= 1000000)`
 - `buyer_settings_id_check`: `CHECK (id = 1)`
 - `buyer_settings_pkey`: `PRIMARY KEY (id)`
 - `buyer_settings_reseller_wins_check`: `CHECK (reseller_wins >= 1 AND reseller_wins <= 1000)`
@@ -1187,6 +1189,78 @@ Indexes (including those backing primary/unique keys):
 - `contact_messages_request_key_key`: `CREATE UNIQUE INDEX contact_messages_request_key_key ON public.contact_messages USING btree (request_key)`
 - `contact_messages_status_created_at_id_idx`: `CREATE INDEX contact_messages_status_created_at_id_idx ON public.contact_messages USING btree (status, created_at, id)`
 
+## email_campaign_recipients
+
+| Column      | PostgreSQL type | Nullable | Default |
+| ----------- | --------------- | -------- | ------- |
+| campaign_id | uuid            | No       | —       |
+| user_id     | uuid            | No       | —       |
+| email_id    | uuid            | Yes      | —       |
+
+Relations and constraints:
+
+- `email_campaign_recipients_campaign_id_fkey`: `FOREIGN KEY (campaign_id) REFERENCES email_campaigns(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `email_campaign_recipients_email_id_fkey`: `FOREIGN KEY (email_id) REFERENCES emails(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `email_campaign_recipients_pkey`: `PRIMARY KEY (campaign_id, user_id)`
+- `email_campaign_recipients_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `email_campaign_recipients_pending_idx`: `CREATE INDEX email_campaign_recipients_pending_idx ON public.email_campaign_recipients USING btree (campaign_id, user_id) WHERE (email_id IS NULL)`
+- `email_campaign_recipients_pkey`: `CREATE UNIQUE INDEX email_campaign_recipients_pkey ON public.email_campaign_recipients USING btree (campaign_id, user_id)`
+
+## email_campaigns
+
+| Column          | PostgreSQL type             | Nullable | Default                    |
+| --------------- | --------------------------- | -------- | -------------------------- |
+| id              | uuid                        | No       | gen_random_uuid()          |
+| kind            | character varying(8)        | No       | —                          |
+| subject         | character varying(150)      | No       | —                          |
+| message         | text                        | No       | —                          |
+| lot_ids         | uuid[]                      | No       | '{}'::uuid[]               |
+| button_label    | character varying(40)       | Yes      | —                          |
+| button_url      | text                        | Yes      | —                          |
+| filters         | jsonb                       | No       | —                          |
+| saved_group_id  | uuid                        | Yes      | —                          |
+| status          | character varying(20)       | No       | 'draft'::character varying |
+| scheduled_for   | timestamp(3) with time zone | Yes      | —                          |
+| recipient_count | integer                     | Yes      | —                          |
+| excluded        | jsonb                       | Yes      | —                          |
+| created_by_id   | uuid                        | No       | —                          |
+| submitted_at    | timestamp(3) with time zone | Yes      | —                          |
+| approved_by_id  | uuid                        | Yes      | —                          |
+| approved_at     | timestamp(3) with time zone | Yes      | —                          |
+| approval_note   | text                        | Yes      | —                          |
+| cancelled_by_id | uuid                        | Yes      | —                          |
+| started_at      | timestamp(3) with time zone | Yes      | —                          |
+| finished_at     | timestamp(3) with time zone | Yes      | —                          |
+| revision        | integer                     | No       | 1                          |
+| idempotency_key | uuid                        | No       | —                          |
+| created_at      | timestamp(3) with time zone | No       | now()                      |
+| updated_at      | timestamp(3) with time zone | No       | now()                      |
+
+Relations and constraints:
+
+- `email_campaigns_approved_by_id_fkey`: `FOREIGN KEY (approved_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `email_campaigns_button_check`: `CHECK ((button_label IS NULL) = (button_url IS NULL))`
+- `email_campaigns_cancelled_by_id_fkey`: `FOREIGN KEY (cancelled_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `email_campaigns_created_by_id_fkey`: `FOREIGN KEY (created_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `email_campaigns_idempotency_key_key`: `UNIQUE (idempotency_key)`
+- `email_campaigns_kind_check`: `CHECK (kind::text = ANY (ARRAY['service'::character varying, 'news'::character varying]::text[]))`
+- `email_campaigns_lots_check`: `CHECK (cardinality(lot_ids) <= 6)`
+- `email_campaigns_message_check`: `CHECK (char_length(message) >= 1 AND char_length(message) <= 5000)`
+- `email_campaigns_pkey`: `PRIMARY KEY (id)`
+- `email_campaigns_revision_check`: `CHECK (revision > 0)`
+- `email_campaigns_saved_group_id_fkey`: `FOREIGN KEY (saved_group_id) REFERENCES saved_groups(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `email_campaigns_status_check`: `CHECK (status::text = ANY (ARRAY['draft'::character varying, 'waiting_approval'::character varying, 'scheduled'::character varying, 'sending'::character varying, 'sent'::character varying, 'cancelled'::character varying, 'rejected'::character varying]::text[]))`
+
+Indexes (including those backing primary/unique keys):
+
+- `email_campaigns_due_idx`: `CREATE INDEX email_campaigns_due_idx ON public.email_campaigns USING btree (scheduled_for, id) WHERE ((status)::text = ANY ((ARRAY['scheduled'::character varying, 'sending'::character varying])::text[]))`
+- `email_campaigns_idempotency_key_key`: `CREATE UNIQUE INDEX email_campaigns_idempotency_key_key ON public.email_campaigns USING btree (idempotency_key)`
+- `email_campaigns_pkey`: `CREATE UNIQUE INDEX email_campaigns_pkey ON public.email_campaigns USING btree (id)`
+- `email_campaigns_recent_idx`: `CREATE INDEX email_campaigns_recent_idx ON public.email_campaigns USING btree (created_at DESC, id DESC)`
+
 ## email_templates
 
 | Column        | PostgreSQL type             | Nullable | Default                      |
@@ -1266,6 +1340,7 @@ Relations and constraints:
 Indexes (including those backing primary/unique keys):
 
 - `emails_campaign_idx`: `CREATE INDEX emails_campaign_idx ON public.emails USING btree (campaign_id, id)`
+- `emails_campaign_status_idx`: `CREATE INDEX emails_campaign_status_idx ON public.emails USING btree (campaign_id, status) WHERE (campaign_id IS NOT NULL)`
 - `emails_idempotency_key_key`: `CREATE UNIQUE INDEX emails_idempotency_key_key ON public.emails USING btree (idempotency_key)`
 - `emails_notification_id_key`: `CREATE UNIQUE INDEX emails_notification_id_key ON public.emails USING btree (notification_id)`
 - `emails_pending_idx`: `CREATE INDEX emails_pending_idx ON public.emails USING btree (next_attempt_at, id) WHERE ((status)::text = ANY ((ARRAY['queued'::character varying, 'sending'::character varying])::text[]))`
@@ -1314,6 +1389,7 @@ Indexes (including those backing primary/unique keys):
 - `fulfilments_prepare_queue_idx`: `CREATE INDEX fulfilments_prepare_queue_idx ON public.fulfilments USING btree (created_at, id) WHERE (((type)::text = 'pickup'::text) AND (collected_at IS NULL))`
 - `fulfilments_qr_token_hash_key`: `CREATE UNIQUE INDEX fulfilments_qr_token_hash_key ON public.fulfilments USING btree (qr_token_hash)`
 - `fulfilments_user_id_created_at_id_idx`: `CREATE INDEX fulfilments_user_id_created_at_id_idx ON public.fulfilments USING btree (user_id, created_at, id)`
+- `fulfilments_user_open_idx`: `CREATE INDEX fulfilments_user_open_idx ON public.fulfilments USING btree (user_id) WHERE (((type)::text = 'pickup'::text) AND ((status)::text = ANY ((ARRAY['pending'::character varying, 'booked'::character varying, 'ready'::character varying])::text[])))`
 
 ## idempotency_keys
 
@@ -2775,6 +2851,27 @@ Indexes (including those backing primary/unique keys):
 
 - `risk_scan_cursors_pkey`: `CREATE UNIQUE INDEX risk_scan_cursors_pkey ON public.risk_scan_cursors USING btree (source)`
 
+## saved_groups
+
+| Column        | PostgreSQL type             | Nullable | Default           |
+| ------------- | --------------------------- | -------- | ----------------- |
+| id            | uuid                        | No       | gen_random_uuid() |
+| name          | character varying(60)       | No       | —                 |
+| filters       | jsonb                       | No       | —                 |
+| created_by_id | uuid                        | No       | —                 |
+| archived_at   | timestamp(3) with time zone | Yes      | —                 |
+| created_at    | timestamp(3) with time zone | No       | now()             |
+
+Relations and constraints:
+
+- `saved_groups_created_by_id_fkey`: `FOREIGN KEY (created_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `saved_groups_pkey`: `PRIMARY KEY (id)`
+
+Indexes (including those backing primary/unique keys):
+
+- `saved_groups_active_name_idx`: `CREATE UNIQUE INDEX saved_groups_active_name_idx ON public.saved_groups USING btree (lower((name)::text)) WHERE (archived_at IS NULL)`
+- `saved_groups_pkey`: `CREATE UNIQUE INDEX saved_groups_pkey ON public.saved_groups USING btree (id)`
+
 ## saved_search_matches
 
 | Column          | PostgreSQL type             | Nullable | Default |
@@ -2872,7 +2969,7 @@ Indexes (including those backing primary/unique keys):
 
 Relations and constraints:
 
-- `staff_activity_events_kind_check`: `CHECK (kind::text = ANY (ARRAY['withdrawal.review'::character varying, 'bid-cancellation.review'::character varying, 'support.open'::character varying, 'support.reply'::character varying, 'sale.completed'::character varying, 'workspace.changed'::character varying, 'bidding.paused'::character varying, 'bidding.resumed'::character varying, 'risk.flag'::character varying]::text[]))`
+- `staff_activity_events_kind_check`: `CHECK (kind::text = ANY (ARRAY['withdrawal.review'::character varying, 'bid-cancellation.review'::character varying, 'support.open'::character varying, 'support.reply'::character varying, 'sale.completed'::character varying, 'workspace.changed'::character varying, 'bidding.paused'::character varying, 'bidding.resumed'::character varying, 'risk.flag'::character varying, 'email-group.review'::character varying]::text[]))`
 - `staff_activity_events_pkey`: `PRIMARY KEY (id)`
 - `staff_activity_events_source_key_key`: `UNIQUE (source_key)`
 
