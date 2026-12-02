@@ -394,10 +394,6 @@ export function LiveMonitor({
     !summary.value ||
     now - Date.parse(summary.value.serverTime) >= LIVE_MONITOR_STALE_MS;
   const current = summary.value;
-  const [portal, setPortal] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    setPortal(document.getElementById('staff-overview-live-status'));
-  }, []);
   const actions = useCallback((row: MonitorLot, trigger: HTMLElement) => {
     setTarget(row);
     setAnchor(trigger);
@@ -430,20 +426,6 @@ export function LiveMonitor({
     );
   return (
     <>
-      {portal &&
-        createPortal(
-          <span className="lv-monitor-top-pill">
-            <i />
-            {stale
-              ? 'Reconnecting…'
-              : current?.closing30Count === undefined
-                ? 'Closing count unavailable'
-                : 'Live · ' +
-                  current.closing30Count +
-                  ' lots closing in 30 min'}
-          </span>,
-          portal,
-        )}
       <LiveMonitorHeader
         summary={current}
         live={!stale}

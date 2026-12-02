@@ -430,9 +430,6 @@ test('changes countdown badge colours at 30, 15 and 5 minutes without refreshing
       .evaluate((node) => getComputedStyle(node).backgroundColor),
   );
   const timers = page.locator('.lv-monitor-table .lv-monitor-timer');
-  await expect(
-    page.getByText('Live · 148 lots closing in 30 min', { exact: true }),
-  ).toBeVisible();
   await expect(timers.nth(0)).toHaveClass(/is-closing/);
   await expect(timers.nth(1)).toHaveClass(/is-warning/);
   await expect(timers.nth(2)).toHaveClass(/is-normal/);

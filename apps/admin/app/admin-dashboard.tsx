@@ -66,6 +66,7 @@ import { AuctionFeeSettings } from './auction-fees';
 import { LotSetupWorkspace } from './lot-setup/workspace';
 import { lotSetupTabs, type LotSetupTab } from '@auction-ng/shared';
 import { StaffPersonalSettings } from './staff-personal-settings';
+import { StaffLiveStatus } from './staff-live-status';
 import { STAFF_VERSION_CHECK } from './staff-version';
 function errorText(cause: unknown) {
   // Not an answer from the API: no connection, or this page is older than
@@ -886,6 +887,15 @@ export function AdminDashboard({
   return (
     <StaffShell
       currentTab={tab}
+      overviewStatus={
+        can('auctions.manage') ? (
+          <StaffLiveStatus
+            apiUrl={apiUrl}
+            accessToken={session.accessToken}
+            deviceId={deviceId}
+          />
+        ) : undefined
+      }
       onOverviewSearch={searchOverview}
       onOverviewSelect={(result) => {
         if (!navigation.some((item) => item.id === result.section)) return;
