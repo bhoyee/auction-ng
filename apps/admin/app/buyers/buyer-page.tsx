@@ -6,13 +6,11 @@ import {
   buyerDetailTabs,
   buyerSegmentLabels,
   formatNaira,
-  strikeReasonLabels,
-  strikeReasons,
   type BuyerDetail,
   type BuyerDetailTab,
   type BuyerRecordTab,
   type BuyerTabRow,
-  type StrikeReason,
+  type StrikeReasonOption,
 } from '@auction-ng/shared';
 import type { BuyersAdminClient } from '@auction-ng/api-client/buyers-admin';
 import type { createStaffAdminClient } from '@auction-ng/api-client/staff-admin';
@@ -395,6 +393,7 @@ export function BuyerPage({
         action={action}
         b={b}
         staff={staff}
+        client={client}
         online={online}
         onClose={() => setAction(undefined)}
         onDone={changed}
@@ -700,7 +699,7 @@ function Overview({
                     <li key={s.id}>
                       <div>
                         <span className="lv-buyer-strong">
-                          {s.reason ? strikeReasonLabels[s.reason] : 'Strike'}
+                          {s.reasonLabel ?? 'Strike'}
                         </span>
                         <small>
                           {dayYear.format(new Date(s.createdAt))}
@@ -1229,7 +1228,7 @@ function TabRows({
           head={['Reason', 'Note', 'Given by', 'Date', 'Status']}
           rows={(rows as BuyerTabRow<'strikes'>[]).map((r) => [
             r.id,
-            r.reason ? strikeReasonLabels[r.reason] : 'Not given',
+            r.reasonLabel ?? 'Not given',
             r.note || '–',
             r.issuedBy ?? 'System',
             dayYear.format(new Date(r.createdAt)),
@@ -1341,6 +1340,7 @@ function ActionDialog({
   action,
   b,
   staff,
+  client,
   online,
   onClose,
   onDone,
@@ -1348,11 +1348,29 @@ function ActionDialog({
   action: 'strike' | 'suspend' | 'activate' | undefined;
   b: BuyerDetail;
   staff: StaffClient;
+  client: BuyersAdminClient;
   online: boolean;
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
-  const [reason, setReason] = useState<StrikeReason>('abusive_staff');
+  // The list staff edit in Fees and rules (2026-12-02).
+  const [reasons, setReasons] = useState<StrikeReasonOption[]>([]);
+  const [reason, setReason] = useState('');
+  useEffect(() => {
+    if (action !== 'strike') return;
+    let active = true;
+    client
+      .strikeReasons()
+      .then((r) => {
+        if (!active) return;
+        setReasons(r.items);
+        setReason((current) => current || r.items[0]?.code || '');
+      })
+      .catch(() => active && setReasons([]));
+    return () => {
+      active = false;
+    };
+  }, [action, client]);
   const [note, setNote] = useState('');
   const [until, setUntil] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1412,11 +1430,12 @@ function ActionDialog({
             <Select
               label="Reason"
               value={reason}
-              onChange={(e) => setReason(e.target.value as StrikeReason)}
+              error={errors.reasonCode}
+              onChange={(e) => setReason(e.target.value)}
             >
-              {strikeReasons.map((r) => (
-                <option key={r} value={r}>
-                  {strikeReasonLabels[r]}
+              {reasons.map((r) => (
+                <option key={r.code} value={r.code}>
+                  {r.label}
                 </option>
               ))}
             </Select>
@@ -1477,7 +1496,11 @@ function ActionDialog({
             type="submit"
             variant={action === 'activate' ? 'primary' : 'danger'}
             busy={busy}
-            disabled={!online || note.trim().length < 5}
+            disabled={
+              !online ||
+              note.trim().length < 5 ||
+              (action === 'strike' && !reason)
+            }
           >
             {action === 'strike'
               ? 'Add strike'

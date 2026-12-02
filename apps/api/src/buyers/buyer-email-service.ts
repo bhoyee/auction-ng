@@ -100,18 +100,21 @@ export class BuyerEmailService {
   }
 
   // Templates -------------------------------------------------------------
-  async templates(who: AuthIdentity) {
+  async templates(who: AuthIdentity, query?: unknown) {
+    const forGroups = (query as { for?: unknown } | undefined)?.for === 'group';
     return this.db.$transaction(async (tx) => {
       const access = await this.access(tx, who, 'buyers.read');
       if (
-        !access.permissions.includes('buyers.email') &&
+        !access.permissions.includes(
+          forGroups ? 'buyers.email_group' : 'buyers.email',
+        ) &&
         !access.permissions.includes('email.templates')
       )
         throw new ForbiddenException(
           'Your account does not have permission for this action.',
         );
       const rows = await tx.emailTemplate.findMany({
-        where: { kind: 'service', archivedAt: null },
+        where: { forGroups, archivedAt: null },
         orderBy: [{ position: 'asc' }, { name: 'asc' }, { id: 'asc' }],
         take: 100,
         include: { updatedBy: { select: { name: true } } },
@@ -125,6 +128,8 @@ export class BuyerEmailService {
           revision: r.revision,
           updatedAt: r.updatedAt.toISOString(),
           updatedBy: r.updatedBy?.name ?? null,
+          forGroups: r.forGroups,
+          kind: r.kind === 'news' ? 'news' : 'service',
         })),
       });
     });
@@ -164,6 +169,7 @@ export class BuyerEmailService {
       const clash = await tx.emailTemplate.findFirst({
         where: {
           archivedAt: null,
+          forGroups: v.forGroups,
           name: { equals: v.name, mode: 'insensitive' },
           ...(v.id ? { id: { not: v.id } } : {}),
         },
@@ -178,6 +184,8 @@ export class BuyerEmailService {
         });
         if (!current || current.archivedAt)
           throw new NotFoundException('Template not found.');
+        if (current.forGroups !== v.forGroups)
+          badField('form', 'Reload the template before saving.');
         if (current.revision !== v.expectedRevision)
           throw new ConflictException(
             'Someone else changed this template. Reload it and try again.',
@@ -189,6 +197,7 @@ export class BuyerEmailService {
             name: v.name,
             subject: v.subject,
             body: v.body,
+            kind: v.kind,
             revision: { increment: 1 },
             updatedAt: new Date(),
             updatedById: who.user.id,
@@ -197,7 +206,7 @@ export class BuyerEmailService {
       } else {
         const last = await tx.emailTemplate.aggregate({
           _max: { position: true },
-          where: { archivedAt: null },
+          where: { archivedAt: null, forGroups: v.forGroups },
         });
         id = (
           await tx.emailTemplate.create({
@@ -205,6 +214,8 @@ export class BuyerEmailService {
               name: v.name,
               subject: v.subject,
               body: v.body,
+              kind: v.kind,
+              forGroups: v.forGroups,
               position: (last._max.position ?? 0) + 1,
               updatedById: who.user.id,
             },

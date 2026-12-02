@@ -44,6 +44,9 @@ import {
   emailTemplateArchiveSchema,
   emailTemplateListSchema,
   emailTemplateSaveSchema,
+  strikeReasonArchiveSchema,
+  strikeReasonListSchema,
+  strikeReasonSaveSchema,
   staffMutationResultSchema,
 } from '@auction-ng/shared';
 import { Capabilities, Public, type AuthRequest } from '../auth/auth-guard';
@@ -53,6 +56,7 @@ import { BuyersAdminService } from './buyers-admin-service';
 import { BuyerStatsService } from './buyer-stats';
 import { BuyerDetailService } from './buyer-detail-service';
 import { BuyerEmailService } from './buyer-email-service';
+import { StrikeReasonService } from './strike-reason-service';
 import { StaffAdminService } from '../staff-admin/staff-admin-service';
 
 const schema = (value: z.ZodType) =>
@@ -68,6 +72,7 @@ export class BuyersAdminController {
     @Inject(BuyersAdminService) private readonly buyers: BuyersAdminService,
     @Inject(BuyerDetailService) private readonly detail: BuyerDetailService,
     @Inject(BuyerEmailService) private readonly mail: BuyerEmailService,
+    @Inject(StrikeReasonService) private readonly reasons: StrikeReasonService,
     @Inject(AuthService) private readonly auth: AuthService,
   ) {}
   private async identity(request: AuthRequest, response: ServerResponse) {
@@ -178,10 +183,57 @@ export class BuyersAdminController {
   })
   @ApiOkResponse({ schema: schema(emailTemplateListSchema) })
   async templates(
+    @Query() query: unknown,
     @Req() request: AuthRequest,
     @Res({ passthrough: true }) response: ServerResponse,
   ) {
-    return this.mail.templates(await this.identity(request, response));
+    return this.mail.templates(await this.identity(request, response), query);
+  }
+
+  @Get('strike-reasons')
+  @Capabilities('buyers.read')
+  @ApiOperation({
+    summary:
+      'Strike reasons for the Add strike dialog (?all=1 lists removed ones too, for Fees and rules).',
+  })
+  @ApiOkResponse({ schema: schema(strikeReasonListSchema) })
+  async strikeReasons(
+    @Query('all') all: unknown,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    return this.reasons.list(
+      await this.identity(request, response),
+      all === '1',
+    );
+  }
+
+  @Post('strike-reasons')
+  @HttpCode(200)
+  @Capabilities('fees.manage')
+  @ApiOperation({ summary: 'Add or rename a strike reason (audited).' })
+  @ApiBody({ schema: schema(strikeReasonSaveSchema) })
+  async saveStrikeReason(
+    @Body() body: unknown,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    return this.reasons.save(await this.identity(request, response), body);
+  }
+
+  @Post('strike-reasons/remove')
+  @HttpCode(200)
+  @Capabilities('fees.manage')
+  @ApiOperation({
+    summary: 'Remove a strike reason; strikes already given keep it (audited).',
+  })
+  @ApiBody({ schema: schema(strikeReasonArchiveSchema) })
+  async removeStrikeReason(
+    @Body() body: unknown,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    return this.reasons.archive(await this.identity(request, response), body);
   }
 
   @Post('email-templates')

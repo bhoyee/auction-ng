@@ -39,6 +39,8 @@ import {
   groupRecipientsPageSchema,
   groupSubmitSchema,
   savedGroupListSchema,
+  groupSettingsSchema,
+  groupSettingsSaveSchema,
   savedGroupSaveSchema,
 } from '@auction-ng/shared';
 import { Capabilities, Public, type AuthRequest } from '../auth/auth-guard';
@@ -136,6 +138,35 @@ export class EmailGroupController {
     @Res({ passthrough: true }) s: ServerResponse,
   ) {
     return this.groups.test(await this.who(r, s), body);
+  }
+
+  @Get('settings')
+  @Capabilities('buyers.email_group')
+  @ApiOperation({
+    summary: 'When a group email needs another admin’s approval.',
+  })
+  @ApiOkResponse({ schema: schema(groupSettingsSchema) })
+  async settings(
+    @Req() r: AuthRequest,
+    @Res({ passthrough: true }) s: ServerResponse,
+  ) {
+    return this.groups.settings(await this.who(r, s));
+  }
+
+  @Post('settings')
+  @HttpCode(200)
+  @Capabilities('buyers.email_approve')
+  @ApiOperation({
+    summary:
+      'Change the approval limit (admins who approve group emails; audited).',
+  })
+  @ApiBody({ schema: schema(groupSettingsSaveSchema) })
+  async saveSettings(
+    @Body() body: unknown,
+    @Req() r: AuthRequest,
+    @Res({ passthrough: true }) s: ServerResponse,
+  ) {
+    return this.groups.saveSettings(await this.who(r, s), body);
   }
 
   @Get('saved')

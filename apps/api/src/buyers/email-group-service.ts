@@ -23,6 +23,8 @@ import {
   groupDecisionSchema,
   groupDraftSchema,
   groupFiltersSchema,
+  groupSettingsSaveSchema,
+  groupSettingsSchema,
   groupMembersPageSchema,
   groupLotOptionsSchema,
   groupPreviewInputSchema,
@@ -708,6 +710,85 @@ export class EmailGroupService {
       });
       await this.audit(tx, who, 'cancelled', row.id, { from: row.status });
       return { id: row.id, revision: updated.revision, message: 'Cancelled.' };
+    });
+  }
+
+  // Settings ---------------------------------------------------------------
+  async settings(who: AuthIdentity) {
+    return this.db.$transaction(async (tx) => {
+      await this.access(tx, who, 'buyers.email_group');
+      const row = await tx.buyerSettings.findUnique({
+        where: { id: 1 },
+        select: {
+          groupEmailApprovalOver: true,
+          updatedAt: true,
+          updatedById: true,
+        },
+      });
+      const by = row?.updatedById
+        ? await tx.user.findUnique({
+            where: { id: row.updatedById },
+            select: { name: true },
+          })
+        : null;
+      return groupSettingsSchema.parse({
+        approvalOver:
+          row?.groupEmailApprovalOver ?? DEFAULT_GROUP_APPROVAL_OVER,
+        updatedAt: row?.updatedById ? row.updatedAt.toISOString() : null,
+        updatedBy: by?.name ?? null,
+      });
+    });
+  }
+  /** Admins who approve group emails set when approval is needed. */
+  async saveSettings(who: AuthIdentity, input: unknown) {
+    const parsed = groupSettingsSaveSchema.safeParse(input);
+    if (!parsed.success)
+      badField(
+        String(parsed.error.issues[0]?.path[0] ?? 'form'),
+        'Enter a whole number of buyers from 1 to 1,000,000 and a reason (at least 5 characters).',
+      );
+    const v = parsed.data;
+    return this.db.$transaction(async (tx) => {
+      await this.access(tx, who, 'buyers.email_approve');
+      const before = await tx.buyerSettings.findUnique({
+        where: { id: 1 },
+        select: { groupEmailApprovalOver: true },
+      });
+      await tx.buyerSettings.upsert({
+        where: { id: 1 },
+        update: {
+          groupEmailApprovalOver: v.approvalOver,
+          updatedAt: this.now(),
+          updatedById: who.user.id,
+        },
+        create: {
+          id: 1,
+          groupEmailApprovalOver: v.approvalOver,
+          updatedById: who.user.id,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: who.user.id,
+          action: 'email_group.settings_saved',
+          entityType: 'buyer-settings',
+          entityId: '1',
+          beforeCiphertext: encryptPii(
+            JSON.stringify({
+              approvalOver: before?.groupEmailApprovalOver ?? null,
+            }),
+            'audit',
+          ),
+          afterCiphertext: encryptPii(
+            JSON.stringify({ approvalOver: v.approvalOver, reason: v.reason }),
+            'audit',
+          ),
+        },
+      });
+      return {
+        id: '1',
+        message: `Saved. Group emails to more than ${v.approvalOver.toLocaleString('en-NG')} buyers now need approval.`,
+      };
     });
   }
 

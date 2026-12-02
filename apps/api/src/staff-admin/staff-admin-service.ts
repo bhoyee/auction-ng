@@ -856,6 +856,18 @@ export class StaffAdminService {
               message: `Choose an end date at least an hour from now and within ${MAX_SUSPENSION_DAYS} days, or leave it empty.`,
             });
         }
+        if (
+          v.reasonCode &&
+          !(await tx.strikeReason.findFirst({
+            where: { code: v.reasonCode, archivedAt: null },
+            select: { code: true },
+          }))
+        )
+          throw new BadRequestException({
+            code: 'FIELD_ERROR',
+            field: 'reasonCode',
+            message: 'Pick a reason from the list.',
+          });
         await this.bids.fenceEligibility(tx, user.id);
         if (v.operation === 'strike') {
           await tx.strike.create({

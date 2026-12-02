@@ -832,3 +832,111 @@ describe('send email to one buyer', () => {
     ).toBe(1);
   });
 });
+
+describe('strike reasons and group templates (2026-12-02)', () => {
+  let editor: Who;
+  beforeAll(async () => {
+    editor = await person('admin', 'Tunde Bakare');
+  });
+  it('lets Fees and rules staff add, rename and remove strike reasons', async () => {
+    const save = (body: Record<string, unknown>) =>
+      call(editor, 'admin/buyers/strike-reasons', 'POST', {
+        idempotencyKey: randomUUID(),
+        ...body,
+      });
+    // Support can read the list for the dialog but not change it.
+    expect((await call(support, 'admin/buyers/strike-reasons')).status).toBe(
+      200,
+    );
+    expect(
+      (
+        await call(support, 'admin/buyers/strike-reasons', 'POST', {
+          idempotencyKey: randomUUID(),
+          label: 'Rude on the phone',
+        })
+      ).status,
+    ).toBe(403);
+    const added = await save({ label: 'Threatened another buyer' });
+    expect(added.status).toBe(200);
+    const code = String(added.json.id);
+    expect(code).toBe('threatened_another_b');
+    expect((await save({ label: 'fraud suspicion' })).status).toBe(400);
+    const renamed = await save({ code, label: 'Threatened a buyer' });
+    expect(renamed.status).toBe(200);
+    const buyer = await person('buyer');
+    expect(
+      (await buyerAction(editor, buyer.userId, 'strike', { reasonCode: code }))
+        .status,
+    ).toBe(200);
+    const removed = await call(
+      editor,
+      'admin/buyers/strike-reasons/remove',
+      'POST',
+      {
+        idempotencyKey: randomUUID(),
+        code,
+      },
+    );
+    expect(removed.status).toBe(200);
+    // A removed reason can't be picked again, but old strikes keep it.
+    expect(
+      (await buyerAction(editor, buyer.userId, 'strike', { reasonCode: code }))
+        .status,
+    ).toBe(400);
+    const strikes = buyerTabPageSchemas.strikes.parse(
+      (await call(editor, `admin/buyers/${buyer.userId}/records/strikes`)).json,
+    );
+    expect(strikes.items[0]).toMatchObject({
+      reason: code,
+      reasonLabel: 'Threatened a buyer',
+    });
+    const list = await call(editor, 'admin/buyers/strike-reasons');
+    expect(
+      (list.json.items as { code: string }[]).map((r) => r.code),
+    ).not.toContain(code);
+    expect(
+      (
+        await call(editor, 'admin/buyers/strike-reasons/remove', 'POST', {
+          idempotencyKey: randomUUID(),
+          code: 'other',
+        })
+      ).status,
+    ).toBe(409);
+  });
+
+  it('keeps group email templates apart from one-buyer templates', async () => {
+    const created = await call(editor, 'admin/buyers/email-templates', 'POST', {
+      idempotencyKey: randomUUID(),
+      name: 'New phones tonight',
+      subject: '200+ phones go live tonight',
+      body: 'Over **200 phones** go live tonight.',
+      forGroups: true,
+      kind: 'news',
+    });
+    expect(created.status).toBe(200);
+    const group = await call(editor, 'admin/buyers/email-templates?for=group');
+    expect(group.json.items).toEqual([
+      expect.objectContaining({
+        name: 'New phones tonight',
+        forGroups: true,
+        kind: 'news',
+      }),
+    ]);
+    const single = await call(editor, 'admin/buyers/email-templates');
+    expect(
+      (single.json.items as { name: string }[]).map((t) => t.name),
+    ).not.toContain('New phones tonight');
+    // One-buyer templates are always service emails.
+    expect(
+      (
+        await call(editor, 'admin/buyers/email-templates', 'POST', {
+          idempotencyKey: randomUUID(),
+          name: 'Promo to one buyer',
+          subject: 'Deal',
+          body: 'Deal',
+          kind: 'news',
+        })
+      ).status,
+    ).toBe(400);
+  });
+});

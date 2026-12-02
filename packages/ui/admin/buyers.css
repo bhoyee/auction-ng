@@ -1028,3 +1028,35 @@ button.lv-buyer-link.lv-buyer-strong:hover {
     flex-basis: 100%;
   }
 }
+.lv-group-save-template {
+  margin-top: 6px;
+}
+.lv-group-template {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: var(--spacing-touch);
+  padding: 10px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lv-group-template:hover,
+.lv-group-template:focus-visible {
+  border-color: var(--color-indigo-900);
+}
+.lv-group-template small {
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
+.lv-strike-reasons {
+  display: grid;
+  gap: 12px;
+}
+.lv-strike-reasons h2 {
+  margin: 0;
+  font-size: 18px;
+}

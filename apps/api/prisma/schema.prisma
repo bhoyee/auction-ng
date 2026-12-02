@@ -160,6 +160,7 @@ model User {
   phoneReveals      PhoneReveal[]    @relation("PhoneRevealSubject")
   phoneRevealsMade  PhoneReveal[]    @relation("PhoneRevealStaff")
   emailTemplatesEdited EmailTemplate[]
+  strikeReasonsEdited  StrikeReason[]
   savedGroups          SavedGroup[]
   campaignsCreated     EmailCampaign[] @relation("CampaignCreator")
   campaignsApproved    EmailCampaign[] @relation("CampaignApprover")
@@ -1232,6 +1233,7 @@ model Strike {
   reference  String    @unique @db.VarChar(160)
   reason     String    @db.Text
   reasonCode String?   @map("reason_code") @db.VarChar(24)
+  reasonEntry StrikeReason? @relation(fields: [reasonCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
   user       User      @relation("StrikeSubject", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -2245,6 +2247,7 @@ model EmailTemplate {
   subject     String    @db.VarChar(150)
   body        String    @db.Text
   position    Int       @default(0)
+  forGroups   Boolean   @default(false) @map("for_groups")
   revision    Int       @default(1)
   archivedAt  DateTime? @map("archived_at") @db.Timestamptz(3)
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -2315,4 +2318,18 @@ model EmailCampaignRecipient {
 
   @@id([campaignId, userId])
   @@map("email_campaign_recipients")
+}
+
+model StrikeReason {
+  code        String    @id @db.VarChar(24)
+  label       String    @db.VarChar(60)
+  position    Int       @default(0)
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+  updatedById String?   @map("updated_by_id") @db.Uuid
+  updatedBy   User?     @relation(fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  strikes     Strike[]
+
+  @@map("strike_reasons")
 }

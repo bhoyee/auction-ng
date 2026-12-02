@@ -1278,6 +1278,7 @@ Indexes (including those backing primary/unique keys):
 | created_at    | timestamp(3) with time zone | No       | now()                        |
 | updated_at    | timestamp(3) with time zone | No       | now()                        |
 | updated_by_id | uuid                        | Yes      | —                            |
+| for_groups    | boolean                     | No       | false                        |
 
 Relations and constraints:
 
@@ -1289,7 +1290,7 @@ Relations and constraints:
 
 Indexes (including those backing primary/unique keys):
 
-- `email_templates_active_name_idx`: `CREATE UNIQUE INDEX email_templates_active_name_idx ON public.email_templates USING btree (lower((name)::text)) WHERE (archived_at IS NULL)`
+- `email_templates_active_name_idx`: `CREATE UNIQUE INDEX email_templates_active_name_idx ON public.email_templates USING btree (for_groups, lower((name)::text)) WHERE (archived_at IS NULL)`
 - `email_templates_list_idx`: `CREATE INDEX email_templates_list_idx ON public.email_templates USING btree (kind, archived_at, "position", id)`
 - `email_templates_pkey`: `CREATE UNIQUE INDEX email_templates_pkey ON public.email_templates USING btree (id)`
 
@@ -3128,6 +3129,29 @@ Indexes (including those backing primary/unique keys):
 - `staff_roles_key_key`: `CREATE UNIQUE INDEX staff_roles_key_key ON public.staff_roles USING btree (key)`
 - `staff_roles_pkey`: `CREATE UNIQUE INDEX staff_roles_pkey ON public.staff_roles USING btree (id)`
 
+## strike_reasons
+
+| Column        | PostgreSQL type             | Nullable | Default |
+| ------------- | --------------------------- | -------- | ------- |
+| code          | character varying(24)       | No       | —       |
+| label         | character varying(60)       | No       | —       |
+| position      | integer                     | No       | 0       |
+| archived_at   | timestamp(3) with time zone | Yes      | —       |
+| created_at    | timestamp(3) with time zone | No       | now()   |
+| updated_at    | timestamp(3) with time zone | No       | now()   |
+| updated_by_id | uuid                        | Yes      | —       |
+
+Relations and constraints:
+
+- `strike_reasons_code_check`: `CHECK (code::text ~ '^[a-z][a-z0-9_]{1,23}$'::text)`
+- `strike_reasons_pkey`: `PRIMARY KEY (code)`
+- `strike_reasons_updated_by_id_fkey`: `FOREIGN KEY (updated_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `strike_reasons_active_label_idx`: `CREATE UNIQUE INDEX strike_reasons_active_label_idx ON public.strike_reasons USING btree (lower((label)::text)) WHERE (archived_at IS NULL)`
+- `strike_reasons_pkey`: `CREATE UNIQUE INDEX strike_reasons_pkey ON public.strike_reasons USING btree (code)`
+
 ## strikes
 
 | Column       | PostgreSQL type             | Nullable | Default           |
@@ -3145,7 +3169,7 @@ Relations and constraints:
 
 - `strikes_issued_by_id_fkey`: `FOREIGN KEY (issued_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `strikes_pkey`: `PRIMARY KEY (id)`
-- `strikes_reason_code_check`: `CHECK (reason_code IS NULL OR (reason_code::text = ANY (ARRAY['abusive_staff'::character varying, 'fraud'::character varying, 'other'::character varying]::text[])))`
+- `strikes_reason_code_fkey`: `FOREIGN KEY (reason_code) REFERENCES strike_reasons(code) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `strikes_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 
 Indexes (including those backing primary/unique keys):
