@@ -4,6 +4,7 @@ import { useBuyerActivity } from '../lib/buyer-activity';
 import { PrivateQr } from '../components/ui/private-qr';
 import { AccountSummary } from '../components/ui/account-summary';
 import { NativePreferences } from '../components/ui/preferences';
+import { NewsEmailSwitch } from './records';
 import { useState } from 'react';
 import { View, Pressable, Share } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -104,6 +105,8 @@ export function AccountScreen() {
         </Pressable>
       ))}
       <NativePreferences />
+      {/* Also in App settings; buyers look for it here too (2026-12-02). */}
+      <NewsEmailSwitch />
       <Notice message={error} />
       {session ? (
         <Button
