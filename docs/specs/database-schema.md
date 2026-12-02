@@ -1479,6 +1479,7 @@ Relations and constraints:
 - `expenses_location_id_fkey`: `FOREIGN KEY (location_id) REFERENCES locations(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `expenses_not_own`: `CHECK (decided_by_id IS NULL OR decided_by_id <> recorded_by_id)`
 - `expenses_paid_from_check`: `CHECK (paid_from::text = ANY (ARRAY['bank_transfer'::character varying, 'cash'::character varying, 'company_card'::character varying, 'other'::character varying]::text[]))`
+- `expenses_pending_needs_approval`: `CHECK (status::text <> 'pending'::text OR needed_approval)`
 - `expenses_pkey`: `PRIMARY KEY (id)`
 - `expenses_recorded_by_id_fkey`: `FOREIGN KEY (recorded_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `expenses_status_check`: `CHECK (status::text = ANY (ARRAY['recorded'::character varying, 'pending'::character varying, 'rejected'::character varying, 'voided'::character varying]::text[]))`

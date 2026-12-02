@@ -578,4 +578,57 @@ describe('expenses', () => {
     expect(to).not.toContain(finance.userId);
     expect(to).not.toContain(manager.userId);
   });
+
+  it('keeps approval and history honest in the database too', async () => {
+    const base = {
+      amountKobo: 100_000n,
+      expenseDate: new Date(today + 'T00:00:00Z'),
+      categoryId: utilities,
+      vendor: 'Direct SQL',
+      description: 'Should never be allowed',
+      paidFrom: 'cash',
+      recordedById: finance.userId,
+    };
+    // Waiting without needing approval would skip the approver.
+    await expect(
+      ledger.db.expense.create({
+        data: {
+          ...base,
+          id: randomUUID(),
+          status: 'pending',
+          neededApproval: false,
+        },
+      }),
+    ).rejects.toThrow();
+    // A new row can't arrive already approved.
+    await expect(
+      ledger.db.expense.create({
+        data: {
+          ...base,
+          id: randomUUID(),
+          status: 'recorded',
+          neededApproval: true,
+          decidedById: admin.userId,
+          decidedAt: new Date(),
+        },
+      }),
+    ).rejects.toThrow();
+    const r = await record(finance, {
+      amountKobo: 1_500_000,
+      receipt: { name: 'kept.pdf', content: pdf },
+    });
+    await expect(
+      ledger.db.expenseReceipt.delete({ where: { expenseId: r.id } }),
+    ).rejects.toThrow();
+    await expect(
+      ledger.db.expenseReceipt.update({
+        where: { expenseId: r.id },
+        data: { name: 'swapped.pdf' },
+      }),
+    ).rejects.toThrow();
+    await expect(
+      ledger.db.$executeRawUnsafe('TRUNCATE expense_receipts, expenses'),
+    ).rejects.toThrow();
+    expect(await ledger.db.expense.count({ where: { id: r.id } })).toBe(1);
+  });
 });
