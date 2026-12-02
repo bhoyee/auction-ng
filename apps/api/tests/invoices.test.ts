@@ -253,11 +253,6 @@ const request = async (who: Who, inv: Invoice, amount: number) => {
   await ok(invoiceResultSchema, who, '/refunds', body);
   return body.idempotencyKey;
 };
-/**
- * Refunds need one approval since 2026-12-02; tests that used to give the
- * first of two approvals now go straight to the single approval.
- */
-const first = async (_id: string, _who?: Who) => {};
 
 describe('reading invoices', () => {
   it('lists, searches by number, name and full phone, and counts tabs', async () => {
@@ -413,7 +408,6 @@ describe('refunds', () => {
     );
     // The rest makes it a full refund, which cancels the pickup.
     const rest = await request(people.support, inv, inv.total - 500_000);
-    await first(rest);
     await ok(
       invoiceResultSchema,
       people.admin,
@@ -531,7 +525,6 @@ describe('refunds', () => {
       kobo: number,
     ) => {
       const id = await request(people.support, m.inv, kobo);
-      await first(id);
       await ok(
         invoiceResultSchema,
         people.admin,
@@ -580,7 +573,6 @@ describe('refunds', () => {
     ).toBe(409);
     const before = await available();
     const admins = [people.admin, await person('admin'), await person('admin')];
-    await first(id);
     const results = await Promise.all(
       admins.map((who) =>
         call(who, 'admin/invoices/refunds/decide', decision(id)),
@@ -596,7 +588,6 @@ describe('refunds', () => {
     const part = Math.ceil(inv.total / 2);
     for (const amount of [part, inv.total - part]) {
       const id = await request(people.support, inv, amount);
-      await first(id);
       const body = decision(id);
       const sent = await Promise.all(
         Array.from({ length: 3 }, () =>
@@ -614,7 +605,6 @@ describe('refunds', () => {
   it('are refused once collected, even if asked for before', async () => {
     const inv = await invoice();
     const id = await request(people.support, inv, 5_000);
-    await first(id);
     await ledger.db.fulfilment.update({
       where: { invoiceId: inv.id },
       data: { status: 'collected', collectedAt: new Date() },
@@ -658,7 +648,6 @@ describe('refunds', () => {
     await ledger.db.staffMembership.create({
       data: { userId: who.userId, roleId: role.id },
     });
-    await first(id, who);
   });
 });
 
