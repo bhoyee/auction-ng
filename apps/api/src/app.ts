@@ -6,6 +6,11 @@ import { BuyersAdminService } from './buyers/buyers-admin-service';
 import { BuyerStatsService } from './buyers/buyer-stats';
 import { BuyerDetailService } from './buyers/buyer-detail-service';
 import { BuyerEmailService } from './buyers/buyer-email-service';
+import { EmailGroupService } from './buyers/email-group-service';
+import {
+  EmailGroupController,
+  EmailGroupRunController,
+} from './buyers/email-group-controller';
 import { EmailController } from './email/email-controller';
 import { EmailSender } from './email/email-service';
 import { ContactController } from './contact/contact-controller';
@@ -278,6 +283,8 @@ export async function createApi(
       EmailController,
       BuyersAdminController,
       BuyerStatsController,
+      EmailGroupController,
+      EmailGroupRunController,
     ],
     providers: [
       {
@@ -381,6 +388,10 @@ export async function createApi(
       {
         provide: BuyerEmailService,
         useValue: new BuyerEmailService(ledger),
+      },
+      {
+        provide: EmailGroupService,
+        useValue: new EmailGroupService(ledger),
       },
       {
         provide: BuyerStatsService,

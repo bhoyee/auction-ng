@@ -11,6 +11,7 @@ import { startOverviewWorker } from './overview-worker';
 import { startRiskWorker } from './risk-worker';
 import { startEmailWorker } from './email-worker';
 import { startBuyerStatsWorker } from './buyer-stats-worker';
+import { startEmailGroupWorker } from './email-group-worker';
 import { startLiveMonitorWorker } from './live-monitor-worker';
 
 async function main() {
@@ -116,6 +117,8 @@ async function main() {
   let emailWorker: Awaited<ReturnType<typeof startEmailWorker>> | undefined;
   let buyerStatsWorker:
     Awaited<ReturnType<typeof startBuyerStatsWorker>> | undefined;
+  let emailGroupWorker:
+    Awaited<ReturnType<typeof startEmailGroupWorker>> | undefined;
   let liveMonitorWorker:
     Awaited<ReturnType<typeof startLiveMonitorWorker>> | undefined;
   try {
@@ -149,6 +152,11 @@ async function main() {
       });
     if (process.env.BID_MAINTENANCE_TOKEN)
       buyerStatsWorker = await startBuyerStatsWorker(connection, {
+        token: process.env.BID_MAINTENANCE_TOKEN,
+        apiUrl: process.env.INTERNAL_API_URL ?? 'http://localhost:4000',
+      });
+    if (process.env.BID_MAINTENANCE_TOKEN)
+      emailGroupWorker = await startEmailGroupWorker(connection, {
         token: process.env.BID_MAINTENANCE_TOKEN,
         apiUrl: process.env.INTERNAL_API_URL ?? 'http://localhost:4000',
       });
@@ -207,6 +215,7 @@ async function main() {
     await riskWorker?.close();
     await emailWorker?.close();
     await buyerStatsWorker?.close();
+    await emailGroupWorker?.close();
     await pickupStorageWorker?.close();
     await supportWorker?.close();
     await withdrawalWorker?.close();
@@ -237,6 +246,7 @@ async function main() {
         riskWorker?.close(),
         emailWorker?.close(),
         buyerStatsWorker?.close(),
+        emailGroupWorker?.close(),
         pickupStorageWorker?.close(),
         supportWorker?.close(),
         worker.close(),

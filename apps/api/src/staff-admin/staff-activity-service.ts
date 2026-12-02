@@ -249,6 +249,35 @@ export class StaffActivityService {
         },
       };
     }
+    // Email a group (2026-12-01): admins who can approve hear when a large
+    // group email is waiting for them.
+    if (kind === 'email-group.review') {
+      const c = await tx.emailCampaign.findUnique({
+        where: { id },
+        select: {
+          subject: true,
+          status: true,
+          recipientCount: true,
+          createdBy: { select: { name: true } },
+        },
+      });
+      if (!c || c.status !== 'waiting_approval') return;
+      return {
+        permission: 'buyers.email_approve',
+        message: {
+          title: 'Group email waiting for approval',
+          description: (
+            c.createdBy.name +
+            ' wants to email ' +
+            (c.recipientCount ?? 0).toLocaleString('en-NG') +
+            ' buyers: “' +
+            c.subject +
+            '”.'
+          ).slice(0, 300),
+          href: '/?section=buyers&group=' + id,
+        },
+      };
+    }
     if (kind === 'sale.completed') {
       const r = await tx.invoice.findUnique({
         where: { id },

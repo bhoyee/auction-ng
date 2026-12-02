@@ -160,6 +160,11 @@ model User {
   phoneReveals      PhoneReveal[]    @relation("PhoneRevealSubject")
   phoneRevealsMade  PhoneReveal[]    @relation("PhoneRevealStaff")
   emailTemplatesEdited EmailTemplate[]
+  savedGroups          SavedGroup[]
+  campaignsCreated     EmailCampaign[] @relation("CampaignCreator")
+  campaignsApproved    EmailCampaign[] @relation("CampaignApprover")
+  campaignsCancelled   EmailCampaign[] @relation("CampaignCanceller")
+  campaignRecipients   EmailCampaignRecipient[]
   emails            Email[]          @relation("EmailRecipient")
   emailsSent        Email[]          @relation("EmailSender")
   createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -2153,6 +2158,7 @@ model Email {
   user                User?         @relation("EmailRecipient", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   sentBy              User?         @relation("EmailSender", fields: [sentById], references: [id], onDelete: Restrict, onUpdate: Restrict)
   notification        Notification? @relation(fields: [notificationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  campaignRecipients  EmailCampaignRecipient[]
 
   @@index([userId, createdAt(sort: Desc), id], map: "emails_user_idx")
   @@index([campaignId, id], map: "emails_campaign_idx")
@@ -2194,6 +2200,7 @@ model BuyerSettings {
   resellerWins      Int       @default(10) @map("reseller_wins")
   sessionsScannedTo DateTime  @default(now()) @map("sessions_scanned_to") @db.Timestamptz(3)
   fullRefreshOn     DateTime? @map("full_refresh_on") @db.Date
+  groupEmailApprovalOver Int  @default(500) @map("group_email_approval_over")
   updatedAt         DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
   updatedById       String?   @map("updated_by_id") @db.Uuid
 
@@ -2245,4 +2252,65 @@ model EmailTemplate {
 
   @@index([kind, archivedAt, position, id], map: "email_templates_list_idx")
   @@map("email_templates")
+}
+
+model SavedGroup {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String          @db.VarChar(60)
+  filters     Json            @db.JsonB
+  createdById String          @map("created_by_id") @db.Uuid
+  archivedAt  DateTime?       @map("archived_at") @db.Timestamptz(3)
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy   User            @relation(fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  campaigns   EmailCampaign[]
+
+  @@map("saved_groups")
+}
+
+model EmailCampaign {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kind           String    @db.VarChar(8)
+  subject        String    @db.VarChar(150)
+  message        String    @db.Text
+  lotIds         String[]  @default([]) @map("lot_ids") @db.Uuid
+  buttonLabel    String?   @map("button_label") @db.VarChar(40)
+  buttonUrl      String?   @map("button_url") @db.Text
+  filters        Json      @db.JsonB
+  savedGroupId   String?   @map("saved_group_id") @db.Uuid
+  status         String    @default("draft") @db.VarChar(20)
+  scheduledFor   DateTime? @map("scheduled_for") @db.Timestamptz(3)
+  recipientCount Int?      @map("recipient_count")
+  excluded       Json?     @db.JsonB
+  createdById    String    @map("created_by_id") @db.Uuid
+  submittedAt    DateTime? @map("submitted_at") @db.Timestamptz(3)
+  approvedById   String?   @map("approved_by_id") @db.Uuid
+  approvedAt     DateTime? @map("approved_at") @db.Timestamptz(3)
+  approvalNote   String?   @map("approval_note") @db.Text
+  cancelledById  String?   @map("cancelled_by_id") @db.Uuid
+  startedAt      DateTime? @map("started_at") @db.Timestamptz(3)
+  finishedAt     DateTime? @map("finished_at") @db.Timestamptz(3)
+  revision       Int       @default(1)
+  idempotencyKey String    @unique @map("idempotency_key") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+  savedGroup     SavedGroup? @relation(fields: [savedGroupId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdBy      User      @relation("CampaignCreator", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  approvedBy     User?     @relation("CampaignApprover", fields: [approvedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  cancelledBy    User?     @relation("CampaignCanceller", fields: [cancelledById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  recipients     EmailCampaignRecipient[]
+
+  @@index([createdAt(sort: Desc), id(sort: Desc)], map: "email_campaigns_recent_idx")
+  @@map("email_campaigns")
+}
+
+model EmailCampaignRecipient {
+  campaignId String        @map("campaign_id") @db.Uuid
+  userId     String        @map("user_id") @db.Uuid
+  emailId    String?       @map("email_id") @db.Uuid
+  campaign   EmailCampaign @relation(fields: [campaignId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user       User          @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  email      Email?        @relation(fields: [emailId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([campaignId, userId])
+  @@map("email_campaign_recipients")
 }
