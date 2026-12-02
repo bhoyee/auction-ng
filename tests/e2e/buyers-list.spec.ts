@@ -131,6 +131,18 @@ async function open(page: Page, permissions: string[]) {
         suppliers: [],
         bins: [],
       };
+    else if (path === '/staff/analytics/overview/live')
+      body = {
+        widget: 'live',
+        mode: 'aggregate',
+        updatedAt: new Date().toISOString(),
+        data: {
+          rows: [
+            { label: 'Lots live', value: 3412 },
+            { label: 'End in the next hour', value: 186 },
+          ],
+        },
+      };
     else if (path === '/admin/buyers/overview')
       body = {
         registered: 28_412,
@@ -269,4 +281,19 @@ test('hides Export without the export permission and opens the buyer page from a
       name: 'Buyers',
     }),
   ).toBeVisible();
+});
+
+test('shows the same live status in the top bar as Overview', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, ['dashboard.view', 'buyers.read', 'auctions.manage']);
+  await expect(
+    page.getByText('3,412 lots live · 186 end in the next hour'),
+  ).toBeVisible({ timeout: 20_000 });
+  // Shorter on medium screens; hidden on phones, where there's no room.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.getByText('3,412 live · 186 in 1 h')).toBeVisible();
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect(page.getByText('3,412 live · 186 in 1 h')).toBeHidden();
 });

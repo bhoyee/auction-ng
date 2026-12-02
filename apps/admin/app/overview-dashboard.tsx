@@ -1,8 +1,8 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { Dialog } from '@auction-ng/ui/web/dialog';
 import { Download, ScanLine } from '@auction-ng/ui/admin/overview-widgets';
+import { shareLiveStatus } from './staff-live-status';
 import { ApiError } from '@auction-ng/api-client/auth';
 import { createStaffAdminClient } from '@auction-ng/api-client/staff-admin';
 import {
@@ -265,6 +265,16 @@ export function OverviewDashboard({
   const states = Object.fromEntries(
     overviewWidgets.map((widget) => [widget, state(widget)]),
   ) as Record<OverviewWidget, WidgetState>;
+  const liveData = states.live.value;
+  useEffect(() => {
+    // The top bar shows these on every page (2026-12-02).
+    if (!liveData?.data) return;
+    shareLiveStatus({
+      live: liveData.data.rows[0]?.value ?? 0,
+      hour: liveData.data.rows[1]?.value ?? 0,
+      demo: liveData.mode === 'demo',
+    });
+  }, [liveData]);
   const demo = Object.values(states).some((s) => s.value?.mode === 'demo');
   const previous = comparisonRange(query);
   const period = `${query.from} – ${query.to}`;
@@ -310,10 +320,6 @@ export function OverviewDashboard({
     </button>
   );
   const full = permissions.includes('finance.read');
-  const liveTarget = ready
-    ? document.getElementById('staff-overview-live-status')
-    : null;
-  const live = states.live.value?.data;
   return (
     <div className="lv-admin-overview">
       <Dialog
@@ -386,16 +392,6 @@ export function OverviewDashboard({
           </>
         )}
       </Dialog>
-      {liveTarget &&
-        live &&
-        createPortal(
-          <span className="lv-admin-top-live">
-            {states.live.value?.mode === 'demo' ? 'Demo · ' : ''}
-            {live.rows[0]?.value.toLocaleString('en-NG')} lots live ·{' '}
-            {live.rows[1]?.value.toLocaleString('en-NG')} end in the next hour
-          </span>,
-          liveTarget,
-        )}
       <header className="lv-admin-overview-heading lv-staff-heading">
         <div className="lv-admin-overview-greeting">
           <h1>
