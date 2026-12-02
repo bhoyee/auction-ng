@@ -19,6 +19,7 @@ import { StaffActivityService } from '../src/staff-admin/staff-activity-service'
 import { NotificationService } from '../src/closing/notification-service';
 import { staffActivityEmail } from '../src/staff-admin/staff-activity-email';
 import { encryptPii, hashPii } from '../src/security/pii';
+import { DiskCheckService } from '../src/alerts/disk-check';
 import {
   AdminAlertService,
   ALERT_MAX_ATTEMPTS,
@@ -671,5 +672,38 @@ describe('bid engine health alerts', () => {
     expect(
       await ledger.db.adminAlert.count({ where: { sourceEventId: event.id } }),
     ).toBe(1);
+  });
+  it('tells admins only when the server disk passes 80%', async () => {
+    const admin = await account('admin'),
+      support = await account('support');
+    // A random day keeps the once-a-day key fresh for this run.
+    const day = new Date(
+      Date.UTC(2100, 0, 1) + Math.floor(Math.random() * 3e4) * 86_400_000,
+    );
+    const disk = { usedPercent: 86, freeBytes: 20 * 1024 ** 3 };
+    const svc = new DiskCheckService(
+      ledger.db,
+      async () => disk,
+      () => day,
+    );
+    expect((await svc.run()).alerted).toBe(true);
+    expect((await svc.run()).alerted).toBe(false);
+    const events = await ledger.db.staffActivityEvent.findMany({
+      where: {
+        kind: 'system.disk',
+        sourceKey: { contains: day.toISOString().slice(0, 4) },
+      },
+    });
+    expect(events).toHaveLength(1);
+    await new StaffActivityService(ledger, async () => disk).flush();
+    const notices = await ledger.db.notification.findMany({
+      where: { reference: { startsWith: 'staff:' + events[0]?.id + ':' } },
+    });
+    expect(notices.map((n) => n.userId)).toContain(admin.user.id);
+    expect(notices.map((n) => n.userId)).not.toContain(support.user.id);
+    const inbox = await activity.inbox(admin.who, { limit: 10 });
+    expect(inbox.items.map((i) => i.title)).toContain(
+      'Server disk is getting full (86%)',
+    );
   });
 });
