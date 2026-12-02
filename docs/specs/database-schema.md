@@ -1352,6 +1352,152 @@ Indexes (including those backing primary/unique keys):
 - `emails_sender_rate_idx`: `CREATE INDEX emails_sender_rate_idx ON public.emails USING btree (sent_by_id, user_id, created_at) WHERE (sent_by_id IS NOT NULL)`
 - `emails_user_idx`: `CREATE INDEX emails_user_idx ON public.emails USING btree (user_id, created_at DESC, id)`
 
+## expense_budgets
+
+| Column        | PostgreSQL type             | Nullable | Default |
+| ------------- | --------------------------- | -------- | ------- |
+| category_id   | uuid                        | No       | —       |
+| month         | date                        | No       | —       |
+| amount_kobo   | bigint                      | No       | —       |
+| updated_by_id | uuid                        | No       | —       |
+| updated_at    | timestamp(3) with time zone | No       | now()   |
+
+Relations and constraints:
+
+- `expense_budgets_amount_kobo_check`: `CHECK (amount_kobo >= 0 AND amount_kobo <= '100000000000'::bigint)`
+- `expense_budgets_category_id_fkey`: `FOREIGN KEY (category_id) REFERENCES expense_categories(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `expense_budgets_month_check`: `CHECK (EXTRACT(day FROM month) = 1::numeric)`
+- `expense_budgets_pkey`: `PRIMARY KEY (category_id, month)`
+- `expense_budgets_updated_by_id_fkey`: `FOREIGN KEY (updated_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `expense_budgets_month_idx`: `CREATE INDEX expense_budgets_month_idx ON public.expense_budgets USING btree (month)`
+- `expense_budgets_pkey`: `CREATE UNIQUE INDEX expense_budgets_pkey ON public.expense_budgets USING btree (category_id, month)`
+- `expense_budgets_updated_by_idx`: `CREATE INDEX expense_budgets_updated_by_idx ON public.expense_budgets USING btree (updated_by_id)`
+
+## expense_categories
+
+| Column     | PostgreSQL type             | Nullable | Default           |
+| ---------- | --------------------------- | -------- | ----------------- |
+| id         | uuid                        | No       | gen_random_uuid() |
+| name       | character varying(60)       | No       | —                 |
+| active     | boolean                     | No       | true              |
+| sort_order | integer                     | No       | 0                 |
+| revision   | integer                     | No       | 1                 |
+| created_at | timestamp(3) with time zone | No       | now()             |
+| updated_at | timestamp(3) with time zone | No       | now()             |
+
+Relations and constraints:
+
+- `expense_categories_name_check`: `CHECK (btrim(name::text) <> ''::text)`
+- `expense_categories_pkey`: `PRIMARY KEY (id)`
+- `expense_categories_revision_check`: `CHECK (revision > 0)`
+
+Indexes (including those backing primary/unique keys):
+
+- `expense_categories_name_key`: `CREATE UNIQUE INDEX expense_categories_name_key ON public.expense_categories USING btree (lower((name)::text))`
+- `expense_categories_pkey`: `CREATE UNIQUE INDEX expense_categories_pkey ON public.expense_categories USING btree (id)`
+
+## expense_receipts
+
+| Column             | PostgreSQL type             | Nullable | Default |
+| ------------------ | --------------------------- | -------- | ------- |
+| expense_id         | uuid                        | No       | —       |
+| name               | character varying(120)      | No       | —       |
+| content_type       | character varying(100)      | No       | —       |
+| bytes              | integer                     | No       | —       |
+| content_ciphertext | bytea                       | No       | —       |
+| created_at         | timestamp(3) with time zone | No       | now()   |
+
+Relations and constraints:
+
+- `expense_receipts_bytes_check`: `CHECK (bytes > 0 AND bytes <= 5242880)`
+- `expense_receipts_content_type_check`: `CHECK (content_type::text = ANY (ARRAY['application/pdf'::character varying, 'image/jpeg'::character varying, 'image/png'::character varying, 'image/webp'::character varying]::text[]))`
+- `expense_receipts_expense_id_fkey`: `FOREIGN KEY (expense_id) REFERENCES expenses(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `expense_receipts_pkey`: `PRIMARY KEY (expense_id)`
+
+Indexes (including those backing primary/unique keys):
+
+- `expense_receipts_pkey`: `CREATE UNIQUE INDEX expense_receipts_pkey ON public.expense_receipts USING btree (expense_id)`
+
+## expense_settings
+
+| Column             | PostgreSQL type             | Nullable | Default |
+| ------------------ | --------------------------- | -------- | ------- |
+| id                 | smallint                    | No       | —       |
+| approval_over_kobo | bigint                      | No       | 5000000 |
+| receipt_over_kobo  | bigint                      | No       | 1000000 |
+| revision           | integer                     | No       | 1       |
+| updated_at         | timestamp(3) with time zone | No       | now()   |
+| updated_by_id      | uuid                        | Yes      | —       |
+
+Relations and constraints:
+
+- `expense_settings_approval_over_kobo_check`: `CHECK (approval_over_kobo >= 0 AND approval_over_kobo <= '100000000000'::bigint)`
+- `expense_settings_id_check`: `CHECK (id = 1)`
+- `expense_settings_pkey`: `PRIMARY KEY (id)`
+- `expense_settings_receipt_over_kobo_check`: `CHECK (receipt_over_kobo >= 0 AND receipt_over_kobo <= '100000000000'::bigint)`
+- `expense_settings_revision_check`: `CHECK (revision > 0)`
+- `expense_settings_updated_by_id_fkey`: `FOREIGN KEY (updated_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `expense_settings_pkey`: `CREATE UNIQUE INDEX expense_settings_pkey ON public.expense_settings USING btree (id)`
+
+## expenses
+
+| Column          | PostgreSQL type             | Nullable | Default |
+| --------------- | --------------------------- | -------- | ------- |
+| id              | uuid                        | No       | —       |
+| amount_kobo     | bigint                      | No       | —       |
+| expense_date    | date                        | No       | —       |
+| category_id     | uuid                        | No       | —       |
+| location_id     | uuid                        | Yes      | —       |
+| vendor          | character varying(120)      | No       | —       |
+| description     | character varying(300)      | No       | —       |
+| paid_from       | character varying(20)       | No       | —       |
+| status          | character varying(10)       | No       | —       |
+| needed_approval | boolean                     | No       | —       |
+| recorded_by_id  | uuid                        | No       | —       |
+| decided_by_id   | uuid                        | Yes      | —       |
+| decided_at      | timestamp(3) with time zone | Yes      | —       |
+| decision_note   | character varying(500)      | Yes      | —       |
+| voided_by_id    | uuid                        | Yes      | —       |
+| voided_at       | timestamp(3) with time zone | Yes      | —       |
+| void_reason     | character varying(500)      | Yes      | —       |
+| created_at      | timestamp(3) with time zone | No       | now()   |
+| updated_at      | timestamp(3) with time zone | No       | now()   |
+
+Relations and constraints:
+
+- `expenses_amount_kobo_check`: `CHECK (amount_kobo > 0 AND amount_kobo <= '100000000000'::bigint)`
+- `expenses_category_id_fkey`: `FOREIGN KEY (category_id) REFERENCES expense_categories(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `expenses_decided_by_id_fkey`: `FOREIGN KEY (decided_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `expenses_decision`: `CHECK ((decided_by_id IS NULL) = (decided_at IS NULL) AND (status::text <> 'pending'::text OR decided_by_id IS NULL) AND (status::text <> 'rejected'::text OR decided_by_id IS NOT NULL AND decision_note IS NOT NULL) AND (needed_approval OR decided_by_id IS NULL) AND (status::text <> 'recorded'::text OR NOT needed_approval OR decided_by_id IS NOT NULL))`
+- `expenses_description_check`: `CHECK (btrim(description::text) <> ''::text)`
+- `expenses_location_id_fkey`: `FOREIGN KEY (location_id) REFERENCES locations(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `expenses_not_own`: `CHECK (decided_by_id IS NULL OR decided_by_id <> recorded_by_id)`
+- `expenses_paid_from_check`: `CHECK (paid_from::text = ANY (ARRAY['bank_transfer'::character varying, 'cash'::character varying, 'company_card'::character varying, 'other'::character varying]::text[]))`
+- `expenses_pending_needs_approval`: `CHECK (status::text <> 'pending'::text OR needed_approval)`
+- `expenses_pkey`: `PRIMARY KEY (id)`
+- `expenses_recorded_by_id_fkey`: `FOREIGN KEY (recorded_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `expenses_status_check`: `CHECK (status::text = ANY (ARRAY['recorded'::character varying, 'pending'::character varying, 'rejected'::character varying, 'voided'::character varying]::text[]))`
+- `expenses_vendor_check`: `CHECK (btrim(vendor::text) <> ''::text)`
+- `expenses_void`: `CHECK ((status::text = 'voided'::text) = (voided_by_id IS NOT NULL) AND (voided_by_id IS NULL) = (voided_at IS NULL) AND (voided_by_id IS NULL OR void_reason IS NOT NULL))`
+- `expenses_voided_by_id_fkey`: `FOREIGN KEY (voided_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `expenses_category_date_idx`: `CREATE INDEX expenses_category_date_idx ON public.expenses USING btree (category_id, expense_date)`
+- `expenses_date_idx`: `CREATE INDEX expenses_date_idx ON public.expenses USING btree (expense_date DESC, id DESC)`
+- `expenses_decided_by_idx`: `CREATE INDEX expenses_decided_by_idx ON public.expenses USING btree (decided_by_id) WHERE (decided_by_id IS NOT NULL)`
+- `expenses_location_idx`: `CREATE INDEX expenses_location_idx ON public.expenses USING btree (location_id) WHERE (location_id IS NOT NULL)`
+- `expenses_pkey`: `CREATE UNIQUE INDEX expenses_pkey ON public.expenses USING btree (id)`
+- `expenses_recorded_by_idx`: `CREATE INDEX expenses_recorded_by_idx ON public.expenses USING btree (recorded_by_id)`
+- `expenses_status_idx`: `CREATE INDEX expenses_status_idx ON public.expenses USING btree (status, created_at, id)`
+- `expenses_voided_by_idx`: `CREATE INDEX expenses_voided_by_idx ON public.expenses USING btree (voided_by_id) WHERE (voided_by_id IS NOT NULL)`
+
 ## fulfilments
 
 | Column                      | PostgreSQL type             | Nullable | Default                      |
@@ -2972,7 +3118,7 @@ Indexes (including those backing primary/unique keys):
 
 Relations and constraints:
 
-- `staff_activity_events_kind_check`: `CHECK (kind::text = ANY (ARRAY['withdrawal.review'::character varying, 'bid-cancellation.review'::character varying, 'support.open'::character varying, 'support.reply'::character varying, 'sale.completed'::character varying, 'workspace.changed'::character varying, 'bidding.paused'::character varying, 'bidding.resumed'::character varying, 'risk.flag'::character varying, 'email-group.review'::character varying, 'system.disk'::character varying]::text[]))`
+- `staff_activity_events_kind_check`: `CHECK (kind::text = ANY (ARRAY['withdrawal.review'::character varying, 'bid-cancellation.review'::character varying, 'support.open'::character varying, 'support.reply'::character varying, 'sale.completed'::character varying, 'workspace.changed'::character varying, 'bidding.paused'::character varying, 'bidding.resumed'::character varying, 'risk.flag'::character varying, 'email-group.review'::character varying, 'system.disk'::character varying, 'expense.review'::character varying]::text[]))`
 - `staff_activity_events_pkey`: `PRIMARY KEY (id)`
 - `staff_activity_events_source_key_key`: `UNIQUE (source_key)`
 
@@ -3118,7 +3264,7 @@ Indexes (including those backing primary/unique keys):
 
 Relations and constraints:
 
-- `staff_role_permissions`: `CHECK (permissions <@ ARRAY['dashboard.view'::text, 'inventory.read'::text, 'inventory.write'::text, 'auctions.manage'::text, 'pickup.manage'::text, 'buyers.read'::text, 'buyers.manage'::text, 'support.manage'::text, 'finance.read'::text, 'refunds.manage'::text, 'withdrawals.manage'::text, 'wallet.manage'::text, 'fees.manage'::text, 'bids.cancel'::text, 'audit.read'::text, 'records.archive'::text, 'staff.manage'::text, 'records.purge'::text, 'setup.manage'::text, 'setup.read'::text, 'bids.read'::text, 'storage.manage'::text, 'storage.adjust'::text, 'lots.relist'::text, 'lots.delete'::text, 'batches.read'::text, 'batches.receive'::text, 'batches.manage'::text, 'batches.costs'::text, 'suppliers.read'::text, 'suppliers.bank'::text, 'lots.cost'::text, 'invoices.read'::text, 'invoices.manage'::text, 'refunds.request'::text, 'company.manage'::text, 'risk.read'::text, 'risk.manage'::text, 'buyers.contact'::text, 'buyers.export'::text, 'buyers.email'::text, 'buyers.email_group'::text, 'buyers.email_approve'::text, 'email.templates'::text] AND revision > 0)`
+- `staff_role_permissions`: `CHECK (permissions <@ ARRAY['dashboard.view'::text, 'inventory.read'::text, 'inventory.write'::text, 'auctions.manage'::text, 'pickup.manage'::text, 'buyers.read'::text, 'buyers.manage'::text, 'support.manage'::text, 'finance.read'::text, 'refunds.manage'::text, 'withdrawals.manage'::text, 'wallet.manage'::text, 'fees.manage'::text, 'bids.cancel'::text, 'audit.read'::text, 'records.archive'::text, 'staff.manage'::text, 'records.purge'::text, 'setup.manage'::text, 'setup.read'::text, 'bids.read'::text, 'storage.manage'::text, 'storage.adjust'::text, 'lots.relist'::text, 'lots.delete'::text, 'batches.read'::text, 'batches.receive'::text, 'batches.manage'::text, 'batches.costs'::text, 'suppliers.read'::text, 'suppliers.bank'::text, 'lots.cost'::text, 'invoices.read'::text, 'invoices.manage'::text, 'refunds.request'::text, 'company.manage'::text, 'risk.read'::text, 'risk.manage'::text, 'buyers.contact'::text, 'buyers.export'::text, 'buyers.email'::text, 'buyers.email_group'::text, 'buyers.email_approve'::text, 'email.templates'::text, 'expenses.read'::text, 'expenses.record'::text, 'expenses.approve'::text, 'expenses.budget'::text] AND revision > 0)`
 - `staff_role_root_permissions`: `CHECK (key::text = 'admin'::text AND built_in OR NOT permissions && ARRAY['staff.manage'::text, 'records.purge'::text])`
 - `staff_roles_created_by_id_fkey`: `FOREIGN KEY (created_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `staff_roles_pkey`: `PRIMARY KEY (id)`

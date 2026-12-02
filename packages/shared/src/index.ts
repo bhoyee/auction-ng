@@ -78,3 +78,4 @@ export * from './buyers-admin';
 export * from './buyer-detail';
 export * from './buyer-messages';
 export * from './email-groups';
+export * from './expenses';

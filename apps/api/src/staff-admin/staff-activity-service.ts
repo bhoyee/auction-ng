@@ -3,6 +3,7 @@ import { createClient } from 'redis';
 import { z } from 'zod';
 import {
   BID_STREAM_NAMESPACE,
+  formatNaira,
   RISK_RULE_INFO,
   RISK_RULE_KEYS,
   staffPermissionsFor,
@@ -225,6 +226,37 @@ export class StaffActivityService {
           href: '/?section=auctions',
         },
       };
+    // Expenses (2026-12-02): approvers hear when a large expense waits.
+    if (kind === 'expense.review') {
+      const e = await tx.expense.findUnique({
+        where: { id },
+        select: {
+          status: true,
+          amountKobo: true,
+          vendor: true,
+          category: { select: { name: true } },
+          recordedBy: { select: { name: true } },
+        },
+      });
+      if (!e || e.status !== 'pending') return;
+      return {
+        permission: 'expenses.approve',
+        message: {
+          title: 'Expense waiting for approval',
+          description: (
+            e.recordedBy.name +
+            ' recorded ' +
+            formatNaira(Number(e.amountKobo)) +
+            ' for ' +
+            e.category.name +
+            ' (' +
+            e.vendor +
+            ').'
+          ).slice(0, 300),
+          href: '/?section=finance&tab=expenses&expense=' + id,
+        },
+      };
+    }
     // Server disk (2026-12-02): every admin, with the disk as it is now.
     if (kind === 'system.disk')
       return {

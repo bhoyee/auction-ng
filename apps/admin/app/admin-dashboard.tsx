@@ -34,6 +34,7 @@ import { createInvoicesClient } from '@auction-ng/api-client/invoices';
 import { InvoicesArea } from './invoices/invoices-area';
 import { BuyersArea } from './buyers/buyers-area';
 import { EmailTemplatesSettings } from './buyers/email-templates';
+import { ExpensesArea } from './expenses/expenses-area';
 import { StrikeReasonsSettings } from './buyers/strike-reasons-settings';
 import { CompanySettings } from './invoices/company-details';
 import { BatchesArea } from './batches/batches-area';
@@ -389,15 +390,21 @@ export function AdminDashboard({
   // Finance opens on the first tab this person may see.
   const tab =
     section !== 'finance' ||
-    ['withdrawals', 'settings', 'company', 'email-templates'].includes(
-      chosenTab,
-    )
+    [
+      'withdrawals',
+      'settings',
+      'expenses',
+      'company',
+      'email-templates',
+    ].includes(chosenTab)
       ? chosenTab
       : can('finance.read')
         ? 'withdrawals'
-        : can('company.manage')
-          ? 'company'
-          : 'email-templates';
+        : can('expenses.read')
+          ? 'expenses'
+          : can('company.manage')
+            ? 'company'
+            : 'email-templates';
   const lastPage = useRef('');
   useEffect(() => {
     if (
@@ -678,6 +685,7 @@ export function AdminDashboard({
       [
         'withdrawals',
         'settings',
+        'expenses',
         'company',
         'email-templates',
         'roles',
@@ -1325,6 +1333,7 @@ export function AdminDashboard({
                   ['settings', 'Fee & wallet settings'],
                 ]
               : []),
+            ...(can('expenses.read') ? [['expenses', 'Expenses']] : []),
             ...(can('company.manage') ? [['company', 'Company details']] : []),
             ...(can('email.templates')
               ? [['email-templates', 'Email templates']]
@@ -1343,6 +1352,15 @@ export function AdminDashboard({
             </button>
           ))}
         </div>
+      )}
+      {section === 'finance' && tab === 'expenses' && can('expenses.read') && (
+        <ExpensesArea
+          key={owner}
+          apiUrl={apiUrl}
+          accessToken={session.accessToken}
+          deviceId={deviceId}
+          online={online}
+        />
       )}
       {section === 'finance' &&
         tab === 'email-templates' &&
