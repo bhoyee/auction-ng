@@ -172,7 +172,9 @@ test('finance records expenses; large ones wait for someone else', async ({
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   const problems = await open(page, path, 'finance');
-  await expect(page.getByRole('heading', { name: 'Expenses', exact: true })).toBeVisible({
+  await expect(
+    page.getByRole('heading', { name: 'Expenses', exact: true }),
+  ).toBeVisible({
     timeout: 60_000,
   });
   await expect(page.getByText(/No expenses recorded in/)).toBeVisible();
