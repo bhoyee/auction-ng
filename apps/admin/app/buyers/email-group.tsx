@@ -127,7 +127,22 @@ export function EmailGroupPage({
   const [picking, setPicking] = useState<'lots' | 'button' | 'members'>();
   const draftKey = useRef(crypto.randomUUID());
   const savedGroups = useBatchLoad(() => client.saved(), [client]);
-  const recent = useBatchLoad(() => client.campaigns(), [client], LIVE_MS);
+  const [recentText, setRecentText] = useState('');
+  const [recentQ, setRecentQ] = useState('');
+  const recentPager = useCursor();
+  const recent = useBatchLoad(
+    () => client.campaigns(recentPager.cursor, recentQ || undefined),
+    [client, recentPager.cursor, recentQ],
+    LIVE_MS,
+  );
+  // Live search: a short pause after typing, then back to page 1.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setRecentQ(recentText.trim());
+      recentPager.reset();
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [recentText]);
 
   // Editing a draft (or a rejected email) loads it back in.
   useEffect(() => {
@@ -812,6 +827,18 @@ export function EmailGroupPage({
         error={recent.error}
         onRetry={recent.reload}
         go={go}
+        search={recentText}
+        onSearch={setRecentText}
+        searching={!!recentQ}
+        pager={
+          <Pager
+            page={recentPager.page}
+            next={!!recent.data?.nextCursor}
+            onPrevious={recentPager.previous}
+            onNext={() => recentPager.next(recent.data?.nextCursor)}
+            label="Recent group email pages"
+          />
+        }
       />
 
       {picking === 'lots' && (
@@ -1153,11 +1180,19 @@ function RecentGroupEmails({
   error,
   onRetry,
   go,
+  search,
+  onSearch,
+  searching,
+  pager,
 }: {
   rows: GroupCampaignRow[] | undefined;
   error: string;
   onRetry: () => void;
   go: (path: string) => void;
+  search: string;
+  onSearch: (value: string) => void;
+  searching: boolean;
+  pager: React.ReactNode;
 }) {
   return (
     <section className="lv-setup-card lv-setup-card--flush lv-buyer-panel">
@@ -1168,11 +1203,21 @@ function RecentGroupEmails({
             Opened and clicked are estimates; some email apps hide opens.
           </p>
         </div>
+        <SearchBox
+          label="Search group emails"
+          placeholder="Search by subject"
+          value={search}
+          onChange={onSearch}
+        />
       </div>
       {!rows ? (
         <LoadState error={error} onRetry={onRetry} rows />
       ) : !rows.length ? (
-        <p className="lv-buyer-empty">No group emails yet.</p>
+        <p className="lv-buyer-empty">
+          {searching
+            ? 'No group emails match that search.'
+            : 'No group emails yet.'}
+        </p>
       ) : (
         <div className="lv-setup-table-wrap">
           <table className="lv-setup-table lv-buyer-table">
@@ -1242,6 +1287,7 @@ function RecentGroupEmails({
           </table>
         </div>
       )}
+      <div className="lv-buyer-pad">{pager}</div>
     </section>
   );
 }
@@ -1268,11 +1314,20 @@ export function GroupEmailReport({
   );
   const c = data.data;
   const pager = useCursor();
+  const [peopleText, setPeopleText] = useState('');
+  const [peopleQ, setPeopleQ] = useState('');
   const people = useBatchLoad(
-    () => client.recipients(id, pager.cursor),
-    [client, id, pager.cursor, version],
+    () => client.recipients(id, pager.cursor, peopleQ || undefined),
+    [client, id, pager.cursor, version, peopleQ],
     LIVE_MS,
   );
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setPeopleQ(peopleText.trim());
+      pager.reset();
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [peopleText]);
   const [preview, setPreview] = useState<string>();
   const previewKey = c ? c.id + c.revision : '';
   useEffect(() => {
@@ -1401,14 +1456,22 @@ export function GroupEmailReport({
         <section className="lv-setup-card lv-setup-card--flush lv-buyer-panel">
           <div className="lv-buyer-panel-head">
             <h2>Who it went to</h2>
+            <SearchBox
+              label="Search who it went to"
+              placeholder="Name or buyer ID"
+              value={peopleText}
+              onChange={setPeopleText}
+            />
           </div>
           {!people.data ? (
             <LoadState error={people.error} onRetry={people.reload} rows />
           ) : !people.data.items.length ? (
             <p className="lv-buyer-empty">
-              {c.status === 'sent' || c.status === 'sending'
-                ? 'Nobody yet.'
-                : 'The group is fixed when sending starts.'}
+              {peopleQ
+                ? 'No one in this send matches that search.'
+                : c.status === 'sent' || c.status === 'sending'
+                  ? 'Nobody yet.'
+                  : 'The group is fixed when sending starts.'}
             </p>
           ) : (
             <ul className="lv-group-members lv-buyer-pad">
@@ -1584,5 +1647,32 @@ function CancelButton({
         </span>
       )}
     </span>
+  );
+}
+
+/** A small search box for lists (live search as you type). */
+function SearchBox({
+  label,
+  placeholder,
+  value,
+  onChange,
+}: {
+  label: string;
+  placeholder: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="lv-group-search">
+      <span className="sr-only">{label}</span>
+      <input
+        type="search"
+        className="agn-input"
+        placeholder={placeholder}
+        value={value}
+        maxLength={80}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </label>
   );
 }
