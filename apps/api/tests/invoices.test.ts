@@ -475,6 +475,20 @@ describe('refunds', () => {
     // Saying no moves no money.
     expect(await decide(people.admin, own, false)).toBe(200);
     expect(await available()).toBe(before + 2_000);
+    // A refund given its first approval under the old rule: that person
+    // can't finish it alone; someone else can.
+    const half = await request(people.support, inv, 1_000);
+    await ledger.db.refundRequest.update({
+      where: { id: half },
+      data: {
+        firstApprovedById: people.manager.userId,
+        firstApprovedAt: new Date(),
+      },
+    });
+    expect(await decide(people.manager, half)).toBe(403);
+    expect(await available()).toBe(before + 2_000);
+    expect(await decide(people.admin, half)).toBe(200);
+    expect(await available()).toBe(before + 3_000);
   });
 
   it('stop storage when the whole invoice is refunded', async () => {

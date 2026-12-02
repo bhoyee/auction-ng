@@ -217,9 +217,13 @@ function refundRule(
       ? ''
       : me.userId === r.requestedById
         ? 'You asked for this refund, so someone else must approve it.'
-        : me.first
-          ? ''
-          : 'Waiting for someone who can approve refunds.';
+        : // A first approval given under the old two-step rule: that person
+          // doesn't finish it alone (the database refuses it too).
+          me.userId === r.firstApprovedById
+          ? 'You gave the first approval, so someone else must finish it.'
+          : me.first
+            ? ''
+            : 'Waiting for someone who can approve refunds.';
   return {
     step,
     waiting,
@@ -1174,7 +1178,8 @@ export class InvoiceService extends LotSetupBase {
   }
 
   // --------------------------------------------------------- refunds ----
-  // A manager approves (asking counts), then an admin: two different people. Money moves only on the admin's approval, through the ledger, back
+  // One approval by someone with refunds.manage who didn't ask (owner,
+  // 2026-12-02). Money moves only on that approval, through the ledger, back
   // to the buyer's wallet.
 
   async requestRefund(who: AuthIdentity, input: unknown) {
