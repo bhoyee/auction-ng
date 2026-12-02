@@ -534,14 +534,21 @@ describe('sending', () => {
       'admin/email-groups/campaigns?q=zzzz-nothing',
     );
     expect(none.json.items).toEqual([]);
-    const target = await ledger.db.user.findUniqueOrThrow({
+    // A letters-only name: a search of digits is read as a buyer ID.
+    const surname =
+      'Okon' +
+      randomUUID()
+        .replace(/[^a-f]/g, '')
+        .slice(0, 6);
+    const target = await ledger.db.user.update({
       where: { id: c.ids[0] },
+      data: { name: 'Ngozi ' + surname },
       select: { name: true, buyerNumber: true },
     });
     const byName = await call(
       admin,
       `admin/email-groups/campaigns/${d.id}/recipients?q=` +
-        encodeURIComponent(target.name.split(' ').at(-1) ?? ''),
+        encodeURIComponent(surname.toLowerCase()),
     );
     expect((byName.json.items as { id: string }[]).map((r) => r.id)).toEqual([
       c.ids[0],
