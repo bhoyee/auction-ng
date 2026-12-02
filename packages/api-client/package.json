@@ -54,7 +54,8 @@
     "./contact": "./src/contact.ts",
     "./buyer-email": "./src/buyer-email.ts",
     "./buyers-admin": "./src/buyers-admin.ts",
-    "./email-groups": "./src/email-groups.ts"
+    "./email-groups": "./src/email-groups.ts",
+    "./expenses": "./src/expenses.ts"
   },
   "typesVersions": {
     "*": {

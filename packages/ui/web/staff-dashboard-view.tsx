@@ -131,7 +131,7 @@ export const staffNavigation: {
     id: 'finance',
     label: 'Finance',
     permission: 'finance.read',
-    alsoPermission: ['company.manage', 'email.templates'],
+    alsoPermission: ['company.manage', 'email.templates', 'expenses.read'],
   },
   { id: 'staff', label: 'Staff & roles', permission: 'staff.manage' },
   { id: 'audit', label: 'Audit log', permission: 'audit.read' },
