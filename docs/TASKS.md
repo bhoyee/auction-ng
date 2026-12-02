@@ -247,6 +247,26 @@ The admin is built in eight smaller tasks. Every one follows `docs/ADMIN_DESIGN.
 **Build:** Invoices list/detail; Pickup desk tablet screen (matching `admin-pickup.png`) with QR scan, ID check, per-item tick, problem report; Buyers list and 360° detail; strikes, suspension, fraud flags view.
 **Done when:** an item cannot be marked collected without the ID check and all items ticked; every buyer action requires a reason and is audited.
 
+**Buyers module (2026-12-01 to 2026-12-02, PRs #106–#116):**
+
+- Email service: Brevo in production, Mailpit locally, with delivery webhooks. Includes the news-and-offers choice (sign-up, profile, app settings and Account, one-click unsubscribe) and a footer from Company details.
+- Buyers list at /buyers: cards, tabs, search, filters, saved columns, export (logged). Fast at 500,000 buyers.
+- Buyer page at /buyers/:id, with one link per tab:
+  - header, cards and profile; notes with @mentions; a logged phone reveal
+  - strikes, with reasons edited in Fees and rules
+  - suspension, with an optional end date and an email to the buyer
+  - refreshes itself every 15 seconds and when staff change the buyer
+- Send email to one buyer: editable templates, a live preview, a test to yourself, 20 an hour per staff member per buyer.
+- Email a group:
+  - filters, saved groups, a live count with exclusions, lots and a button
+  - scheduling between 7am and 9pm Lagos time
+  - approval over a limit set in Settings
+  - templates, a report per send, and search with pages
+- Sign-up requires an 11-digit Nigerian phone number on web and mobile.
+- Fraud flags view: built earlier in Fraud and risk.
+- Every buyer action needs a reason and is audited.
+- Still open for T15f (checked 2026-12-02): the pickup desk marks only the ticked items collected, and only after the buyer's pass is scanned. There is no separate "ID checked" step, and staff may collect some items and finish the visit. Whether to require an ID-check tick and all items before "collected" is an owner decision.
+
 ### [ ] T15g — Finance: revenue, ledger, refunds, payouts, expenses, P&L, reconciliation (MONEY/BID)
 
 **Depends on:** T05, T06, T15c
