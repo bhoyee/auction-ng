@@ -11,7 +11,10 @@ import {
 export const WITHDRAWAL_UNREACHABLE =
   'We couldn’t reach GiddyDeal. Nothing was sent twice — check your connection and tap the same button again.';
 export const WITHDRAWAL_SERVER_ERROR =
-  'Something went wrong on our side. Your withdrawal wasn’t sent twice. Try the same button again in a minute, or check your withdrawal history.';
+  'Something went wrong on our side. Nothing was sent twice. Try the same button again in a minute, or check your withdrawal history.';
+// The bank service (Paystack) is busy or limiting checks; nothing was saved.
+export const WITHDRAWAL_BANK_BUSY =
+  'The bank service is busy right now. Nothing was saved or sent. Try again in a few minutes.';
 
 export function withdrawalError(
   error: unknown,
@@ -36,6 +39,7 @@ export function withdrawalError(
       conflictMessage ??
         'Check your available funds, daily limit and verification details before retrying.',
     );
+  if (error.status === 503) return plain(WITHDRAWAL_BANK_BUSY);
   if (error.status >= 500) return plain(WITHDRAWAL_SERVER_ERROR);
   return plain(
     'This couldn’t be completed. Reload the page and check your withdrawal history before trying again.',

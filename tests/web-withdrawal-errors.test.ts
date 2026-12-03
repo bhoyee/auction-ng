@@ -9,8 +9,8 @@ import {
 describe('buyer withdrawal messages', () => {
   it.each([
     [new TypeError('fetch failed'), 'couldn’t reach GiddyDeal', false],
-    [new ApiError(500), 'wasn’t sent twice', false],
-    [new ApiError(503), 'on our side', false],
+    [new ApiError(500), 'Nothing was sent twice', false],
+    [new ApiError(503), 'bank service is busy', false],
     [
       new ApiError(409, 'WITHDRAWAL_IN_PROGRESS'),
       'already have a withdrawal in progress',

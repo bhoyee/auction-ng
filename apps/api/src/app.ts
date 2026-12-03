@@ -210,7 +210,9 @@ export async function createApi(
   const provider =
     options.paymentProvider ??
     (process.env.PAYSTACK_SECRET_KEY
-      ? new PaystackProvider(process.env.PAYSTACK_SECRET_KEY)
+      ? new PaystackProvider(process.env.PAYSTACK_SECRET_KEY, fetch, {
+          testBank: process.env.PAYSTACK_TEST_BANK === 'true',
+        })
       : undefined);
   const payments = new PaymentService(ledger, provider);
   const staffAdmin = new StaffAdminService(ledger, auth, bids, catalogue);

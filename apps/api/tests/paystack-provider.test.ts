@@ -88,6 +88,68 @@ it('preserves two-digit bank codes and cursor pagination from the Nigerian direc
     new URL(String(fetcher.mock.calls[1]?.[0])).searchParams.get('next'),
   ).toBe('YmFuazo4Mjk=');
 });
+it('offers the Paystack test bank on the first page only when enabled', async () => {
+  const bank = {
+    name: 'MINT-FINEX MFB',
+    code: '09',
+    active: true,
+    is_deleted: false,
+    country: 'Nigeria',
+    currency: 'NGN',
+  };
+  const fetcher = async () =>
+    new Response(
+      JSON.stringify({ status: true, data: [bank], meta: { next: 'abc' } }),
+    );
+  const off = await new PaystackProvider(key, fetcher).listBanks({ limit: 50 });
+  expect(off.items.map((b) => b.code)).toEqual(['09']);
+  const on = new PaystackProvider(key, fetcher, { testBank: true });
+  expect((await on.listBanks({ limit: 50 })).items.map((b) => b.code)).toEqual([
+    '001',
+    '09',
+  ]);
+  expect((await on.listBanks({ limit: 1 })).items.map((b) => b.code)).toEqual([
+    '001',
+  ]);
+  const cursor = off.nextCursor ?? undefined;
+  expect(
+    (await on.listBanks({ limit: 50, cursor })).items.map((b) => b.code),
+  ).toEqual(['09']);
+  vi.stubEnv('NODE_ENV', 'production');
+  try {
+    expect(
+      (await on.listBanks({ limit: 50 })).items.map((b) => b.code),
+    ).toEqual(['09']);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+it('tells the buyer to check details when Paystack cannot find the account, and stays unavailable when busy', async () => {
+  for (const status of [400, 422]) {
+    const error = await new PaystackProvider(
+      key,
+      async () =>
+        new Response(
+          JSON.stringify({ status: false, message: 'private resolve detail' }),
+          { status },
+        ),
+    )
+      .resolvePayoutAccount('058', '0123456789')
+      .catch((cause: unknown) => cause);
+    expect(error).toMatchObject({ status: 400 });
+    expect(String((error as Error).message)).toContain('Check the bank');
+    expect(String((error as Error).message)).not.toContain('private');
+  }
+  for (const status of [429, 500]) {
+    const error = await new PaystackProvider(
+      key,
+      async () => new Response(JSON.stringify({ status: false }), { status }),
+    )
+      .resolvePayoutAccount('058', '0123456789')
+      .catch((cause: unknown) => cause);
+    expect(error).toMatchObject({ status: 503 });
+  }
+});
 it('uses separate outbound verification and stable transfer references in test mode', async () => {
   const calls: { path: string; body: unknown }[] = [];
   const fetcher: typeof fetch = async (url, options) => {
