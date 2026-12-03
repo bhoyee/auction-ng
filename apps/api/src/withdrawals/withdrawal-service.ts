@@ -493,12 +493,20 @@ export class WithdrawalService {
     const wallet = await this.ledger.db.wallet.findUniqueOrThrow({
       where: { userId },
     });
+    // Bound to the sign-in chain, not the session row: a page reload
+    // refreshes the session (new row, same family), and the buyer's retry of
+    // the same withdrawal must still match it (2026-12-03).
+    const session = await this.ledger.db.authSession.findFirst({
+      where: { id: sessionId, userId },
+      select: { familyId: true },
+    });
+    if (!session) throw new UnauthorizedException();
     const requestHash = hashPii(
       JSON.stringify([
         value.bankId,
         value.amountKobo,
         value.acceptedTotalKobo,
-        sessionId,
+        session.familyId,
       ]),
       'withdrawal-request',
     );

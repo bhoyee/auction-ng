@@ -210,7 +210,11 @@ export function WalletWithdrawals({
   }
   function received(value: Receipt) {
     if (currentOwner.current !== tokens?.user.id) return;
-    if (value.status !== 'draft')
+    // Once it can't be confirmed any more, the next attempt is a new one.
+    if (
+      !isUnfinishedWithdrawal({ ...value, attempts: 0 }) ||
+      value.status !== 'draft'
+    )
       forgetWithdrawalKey(storage(), tokens?.user.id);
     setReceipt(value);
     setPassword('');

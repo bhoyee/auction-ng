@@ -1256,7 +1256,9 @@ it('requires an enrolled authenticator after withdrawal email verification and p
       id: second.id,
       code: secondCode,
     }),
-  ).rejects.toThrow();
+  ).rejects.toMatchObject({
+    response: { code: 'TWO_FACTOR_INVALID' },
+  });
   // The reused authenticator code holds nothing for the second one.
   expect((await ledger.balances(f.wallet.id)).heldKobo).toBe(0n);
 });
@@ -1649,5 +1651,58 @@ it('never confirms a second withdrawal while another is held, even from an older
     await ledger.db.withdrawal.count({
       where: { userId: f.user.id, status: { not: 'draft' } },
     }),
+  ).toBe(1);
+});
+it('matches a retried start after the session is refreshed on the same device', async () => {
+  const f = await fixture(),
+    key = randomUUID(),
+    first = await start(f, key);
+  // A reload refreshes the session: a new row in the same sign-in family.
+  const refreshed = await ledger.db.authSession.create({
+    data: {
+      userId: f.user.id,
+      buyerMfa: true,
+      familyId: f.session.familyId,
+      deviceHash: f.session.deviceHash,
+      client: 'web',
+      accessHash: randomBytes(32).toString('hex'),
+      refreshHash: randomBytes(32).toString('hex'),
+      accessExpiresAt: new Date(Date.now() + 900000),
+      expiresAt: new Date(Date.now() + 900000),
+    },
+  });
+  const again = await service.start(f.user.id, refreshed.id, {
+    bankId: f.account.id,
+    amountKobo: 100000,
+    acceptedTotalKobo: 101000,
+    password: 'Example-password-384!',
+    idempotencyKey: key,
+  });
+  expect(again.id).toBe(first.id);
+  // Another sign-in (a different family) can't reuse the request.
+  const other = await ledger.db.authSession.create({
+    data: {
+      userId: f.user.id,
+      buyerMfa: true,
+      familyId: randomUUID(),
+      deviceHash: f.session.deviceHash,
+      client: 'web',
+      accessHash: randomBytes(32).toString('hex'),
+      refreshHash: randomBytes(32).toString('hex'),
+      accessExpiresAt: new Date(Date.now() + 900000),
+      expiresAt: new Date(Date.now() + 900000),
+    },
+  });
+  await expect(
+    service.start(f.user.id, other.id, {
+      bankId: f.account.id,
+      amountKobo: 100000,
+      acceptedTotalKobo: 101000,
+      password: 'Example-password-384!',
+      idempotencyKey: key,
+    }),
+  ).rejects.toThrow('Use a new request key');
+  expect(
+    await ledger.db.withdrawal.count({ where: { userId: f.user.id } }),
   ).toBe(1);
 });
