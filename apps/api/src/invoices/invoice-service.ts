@@ -203,7 +203,7 @@ const requestInclude = {
  * person who asked for the refund. Replaces the earlier manager-then-admin
  * steps; "admin" is kept as the name of the single, final step.
  */
-function refundRule(
+export function refundRule(
   r: {
     status: string;
     requestedById: string;

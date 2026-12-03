@@ -235,3 +235,37 @@ export const financeOverviewSchema = z
   })
   .strict();
 export type FinanceOverview = z.infer<typeof financeOverviewSchema>;
+
+/** Items waiting for someone to approve, shown on the Finance overview. */
+export const FINANCE_APPROVALS_SHOWN = 6;
+export const financeApprovalKinds = ['refund', 'payout', 'expense'] as const;
+export type FinanceApprovalKind = (typeof financeApprovalKinds)[number];
+export const financeApprovalKindLabels: Record<FinanceApprovalKind, string> = {
+  refund: 'Refund',
+  payout: 'Payout',
+  expense: 'Expense',
+};
+export const financeApprovalSchema = z
+  .object({
+    kind: z.enum(financeApprovalKinds),
+    id: z.uuid(),
+    title: z.string(),
+    detail: z.string(),
+    amountKobo: amount,
+    requestedBy: z.string(),
+    requestedAt: z.iso.datetime(),
+    /** The viewer asked for it, so someone else must decide. */
+    mine: z.boolean(),
+    canDecide: z.boolean(),
+    /** Why the viewer can't decide, when they can't. */
+    waiting: z.string(),
+  })
+  .strict();
+export type FinanceApproval = z.infer<typeof financeApprovalSchema>;
+export const financeApprovalsSchema = z
+  .object({
+    items: z.array(financeApprovalSchema).max(FINANCE_APPROVALS_SHOWN),
+    total: amount,
+  })
+  .strict();
+export type FinanceApprovals = z.infer<typeof financeApprovalsSchema>;

@@ -15,6 +15,7 @@ import {
 import type { AuthIdentity } from '../auth/auth-service';
 import { staffAccess } from '../auth/staff-access';
 import { LotSetupBase, parseInput, type Tx } from '../lot-setup/lot-setup-base';
+import { readFinanceApprovals } from './finance-approvals';
 
 // Finance overview (Finance part 3, 2026-12-03). Sales, refunds, stock cost
 // and wallet movements come from the finance_monthly read model the
@@ -125,6 +126,17 @@ export class FinanceOverviewService extends LotSetupBase {
             : null,
           canRecordExpense: can('expenses.record'),
         });
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
+  }
+
+  /** What is waiting for approval in the refund, payout and expense queues. */
+  async approvals(who: AuthIdentity) {
+    return this.db.$transaction(
+      async (tx) => {
+        await this.staff.actor(tx, who, 'finance.read');
+        return readFinanceApprovals(tx, who);
       },
       { isolationLevel: 'RepeatableRead' },
     );

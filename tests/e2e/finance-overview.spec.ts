@@ -147,6 +147,7 @@ const kpi = (page: Page, label: string) =>
       `xpath=./span[starts-with(normalize-space(.), "${label}")]`,
     ),
   });
+const approvalRows = (page: Page) => page.locator('.lv-fin-queue li');
 const pnlRow = (page: Page, label: string) =>
   page.locator('.lv-fin-pnl tbody tr').filter({ hasText: label });
 
@@ -232,6 +233,65 @@ test('Finance opens on the overview, and reads well everywhere', async ({
     await shot(page, `overview-${width}-top`);
     await page.locator('.lv-fin-pnl').scrollIntoViewIfNeeded();
     await shot(page, `overview-${width}-pnl`);
+    await expect(approvalRows(page)).toHaveCount(3);
+    await page.locator('.lv-fin-approvals').scrollIntoViewIfNeeded();
+    await shot(page, `overview-${width}-approvals`);
+    await expect(
+      page.getByText('Paystack matching isn’t set up yet. Daily checks'),
+    ).toBeVisible();
+    await page
+      .getByRole('heading', { name: 'Reconciliation with Paystack' })
+      .scrollIntoViewIfNeeded();
+    await shot(page, `overview-${width}-reconciliation`);
   }
+  expect(problems).toEqual([]);
+});
+
+test('the requester can’t approve their own items', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const problems = await open(page, path, 'finance');
+  const rows = approvalRows(page);
+  await expect(rows).toHaveCount(3, { timeout: 60_000 });
+  const refund = rows.filter({ hasText: 'Refund' });
+  await expect(refund).toContainText('Requested by you');
+  await expect(refund).toContainText('₦50');
+  await expect(refund.getByRole('button')).toHaveCount(0);
+  await expect(rows.filter({ hasText: 'Expense' })).toContainText(
+    'Requested by you',
+  );
+  const payout = rows.filter({ hasText: 'Payout' });
+  await expect(payout).toContainText('₦150');
+  await expect(payout.getByRole('button', { name: /^Approve/ })).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+// Last: it changes the fixtures the tests above read.
+test('an admin approves an expense from the card', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const problems = await open(page, path, 'admin');
+  await expect(kpi(page, 'Expenses')).toContainText('₦250', {
+    timeout: 60_000,
+  });
+  const expense = approvalRows(page).filter({ hasText: 'Expense' });
+  await expense.getByRole('button', { name: /^Approve/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Approve this expense?' });
+  await expect(dialog).toContainText('₦700');
+  await dialog.getByRole('button', { name: 'Approve ₦700' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(approvalRows(page)).toHaveCount(2);
+  await expect(kpi(page, 'Expenses')).toContainText('₦950');
+  // A refund needs the typed confirmation, as on the invoice.
+  await approvalRows(page)
+    .filter({ hasText: 'Refund' })
+    .getByRole('button', { name: /^Approve/ })
+    .click();
+  const refund = page.getByRole('dialog', { name: 'Approve this refund?' });
+  await refund.getByLabel('Note').fill('Checked the photos');
+  await expect(
+    refund.getByRole('button', { name: 'Approve ₦50' }),
+  ).toBeDisabled();
+  await refund.getByRole('button', { name: 'Cancel' }).click();
   expect(problems).toEqual([]);
 });

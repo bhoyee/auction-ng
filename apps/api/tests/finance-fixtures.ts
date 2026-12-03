@@ -1,7 +1,7 @@
 // Finance overview fixtures shared by the API test and the browser test
 // server: sales this month and last, refunds, batch costs, wallet movements
 // and expenses in every status. Synthetic data on isolated databases only.
-import { randomInt, randomUUID } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { shiftMonth } from '@auction-ng/shared';
 import { LedgerService } from '../src/ledger/ledger-service';
 import { encryptPii, hashPii } from '../src/security/pii';
@@ -349,6 +349,75 @@ export async function seedFinanceFixtures(
       month: new Date(`${month}-01T00:00:00Z`),
       amountKobo: 100_000n,
       updatedById: o.adminId,
+    },
+  });
+  // Waiting for approval: a refund the finance user asked for, and a
+  // withdrawal held for review (its hold moves ₦150 from available to held;
+  // the float total stays the same).
+  // The pending diesel expense above is the third queue.
+  await db.refundRequest.create({
+    data: {
+      id: randomUUID(),
+      invoiceId: auction.id,
+      requestedById: o.financeId,
+      reason: 'not_as_described',
+      amountKobo: 5_000n,
+      createdAt: new Date(Date.now() - 2 * 3_600_000),
+    },
+  });
+  const session = await db.authSession.create({
+    data: {
+      userId: buyer.id,
+      buyerMfa: true,
+      client: 'web',
+      familyId: randomUUID(),
+      deviceHash: '0'.repeat(64),
+      accessHash: randomBytes(32).toString('hex'),
+      refreshHash: randomBytes(32).toString('hex'),
+      accessExpiresAt: new Date(Date.now() + 900_000),
+      expiresAt: new Date(Date.now() + 900_000),
+    },
+  });
+  const bank = await db.withdrawalBank.create({
+    data: {
+      userId: buyer.id,
+      accountHash: randomBytes(32).toString('hex'),
+      detailsCiphertext: encryptPii('Synthetic bank', 'withdrawal-bank'),
+      status: 'verified',
+      verifiedAt: new Date(),
+    },
+  });
+  const holdId = randomUUID();
+  await ledger.hold({
+    walletId: wallet.id,
+    holdId,
+    amountKobo: 15_000n,
+    idempotencyKey: randomUUID(),
+    reference: randomUUID(),
+  });
+  await db.withdrawal.create({
+    data: {
+      id: randomUUID(),
+      holdId,
+      userId: buyer.id,
+      walletId: wallet.id,
+      bankId: bank.id,
+      sessionId: session.id,
+      requestKey: randomUUID(),
+      requestHash: '0'.repeat(64),
+      reference: 'finance-test-' + randomUUID(),
+      amountKobo: 15_000n,
+      feeKobo: 0n,
+      levyKobo: 0n,
+      totalKobo: 15_000n,
+      status: 'review',
+      reviewRequired: true,
+      passwordSnapshot: 'synthetic',
+      codeHash: '0'.repeat(64),
+      codeCiphertext: encryptPii('synthetic', 'withdrawal-code'),
+      expiresAt: new Date(Date.now() + 300_000),
+      confirmedAt: new Date(),
+      createdAt: new Date(Date.now() - 3_600_000),
     },
   });
 }

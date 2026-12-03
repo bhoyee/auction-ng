@@ -25,6 +25,7 @@ import { openStaffPage } from '../batches/batches-area';
 import { RecordExpenseDialog } from '../expenses/expense-dialogs';
 import { monthLabel } from '../expenses/expense-ui';
 import { FinanceRevenueChart } from '@auction-ng/ui/admin/finance-revenue-chart';
+import { Approvals, Reconciliation } from './finance-approvals';
 
 const shortMonth = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'UTC',
@@ -254,6 +255,18 @@ export function FinanceOverview({
           onExpenses={() =>
             openStaffPage('finance', '/?section=finance&tab=expenses')
           }
+          approvals={
+            <Approvals
+              apiUrl={apiUrl}
+              accessToken={accessToken}
+              deviceId={deviceId}
+              online={online}
+              onDecided={(message) => {
+                setNotice(message);
+                load.reload();
+              }}
+            />
+          }
         />
       )}
       {recording && (
@@ -276,10 +289,12 @@ function OverviewBody({
   d,
   against,
   onExpenses,
+  approvals,
 }: {
   d: Overview;
   against: string;
   onExpenses: () => void;
+  approvals: React.ReactNode;
 }) {
   const c = d.current;
   const p = d.previous;
@@ -355,8 +370,11 @@ function OverviewBody({
         </section>
         <Wallets d={d} />
       </div>
-      <div className="lv-fin-row">
+      <div className="lv-fin-row lv-fin-row--even">
         <Pnl d={d} against={against} />
+        {approvals}
+      </div>
+      <div className="lv-fin-row lv-fin-row--even">
         {d.budget && (
           <Budget
             budget={d.budget}
@@ -364,6 +382,7 @@ function OverviewBody({
             onAll={onExpenses}
           />
         )}
+        <Reconciliation />
       </div>
     </>
   );

@@ -20,6 +20,7 @@ import type { ServerResponse } from 'node:http';
 import { z } from 'zod';
 import * as shapes from '@auction-ng/shared';
 import { Capabilities, Roles, type AuthRequest } from '../auth/auth-guard';
+import { parseInput } from '../lot-setup/lot-setup-base';
 import { FinanceOverviewService } from './finance-overview-service';
 
 // Finance overview (Finance part 3, 2026-12-03). Read-only.
@@ -55,5 +56,26 @@ export class FinanceOverviewController {
     res.setHeader('Cache-Control', 'no-store');
     if (!req.identity) throw new UnauthorizedException();
     return this.finance.overview(req.identity, query);
+  }
+
+  @Get('approvals')
+  @ApiOperation({
+    summary:
+      'Refunds, held withdrawals and expenses waiting for approval, oldest first. Each is decided through its own endpoint.',
+  })
+  @ApiOkResponse({
+    schema: z.toJSONSchema(shapes.financeApprovalsSchema, {
+      target: 'openapi-3.0',
+    }) as SchemaObject,
+  })
+  async approvals(
+    @Req() req: AuthRequest,
+    @Res({ passthrough: true }) res: ServerResponse,
+    @Query() query: Record<string, unknown>,
+  ) {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!req.identity) throw new UnauthorizedException();
+    parseInput(z.object({}).strict(), query);
+    return this.finance.approvals(req.identity);
   }
 }

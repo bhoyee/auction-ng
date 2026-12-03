@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import {
+  financeApprovalsSchema,
   financeOverviewSchema,
   financeRange,
   lagosMonth,
@@ -191,8 +192,8 @@ describe('finance overview', () => {
   it('shows wallet flows and a float equal to the wallet balances', async () => {
     const r = await read(admin);
     expect(r.wallets).toEqual({
-      available: 301_625,
-      held: 0,
+      available: 286_625,
+      held: 15_000,
       topups: 500_000,
       paidItems: 148_375,
       withdrawn: 70_000,
@@ -201,6 +202,7 @@ describe('finance overview', () => {
     const wallet = await ledger.db.wallet.findFirstOrThrow();
     const balance = await ledger.balances(wallet.id);
     expect(BigInt(r.wallets.available)).toBe(balance.availableKobo);
+    expect(BigInt(r.wallets.held)).toBe(balance.heldKobo);
   });
 
   it('adds up budgets for staff who may read expenses, only', async () => {
@@ -260,5 +262,82 @@ describe('finance periods', () => {
       from: '2025-10',
       to: '2025-12',
     });
+  });
+});
+
+async function approvals(who: Who) {
+  const response = await fetch(`${base}/admin/finance/approvals`, {
+    headers: {
+      Authorization: `Bearer ${who.token}`,
+      'X-Device-Id': who.device,
+    },
+  });
+  return { status: response.status, json: (await response.json()) as unknown };
+}
+const queue = async (who: Who) => {
+  const r = await approvals(who);
+  expect(r.status).toBe(200);
+  return financeApprovalsSchema.parse(r.json);
+};
+
+describe('waiting for approval', () => {
+  it('lists the three queues oldest first, and never lets the requester decide', async () => {
+    const forAdmin = await queue(admin);
+    expect(forAdmin.items.map((i) => i.kind)).toEqual([
+      'refund',
+      'payout',
+      'expense',
+    ]);
+    expect(forAdmin.total).toBe(3);
+    expect(forAdmin.items.every((i) => i.canDecide && !i.mine)).toBe(true);
+    const refund = forAdmin.items[0];
+    expect(refund?.amountKobo).toBe(5_000);
+    expect(refund?.detail).toBe('Not as described');
+
+    // The finance user asked for the refund and recorded the expense.
+    const forFinance = await queue(finance);
+    const byKind = Object.fromEntries(forFinance.items.map((i) => [i.kind, i]));
+    expect(byKind.refund).toMatchObject({ mine: true, canDecide: false });
+    expect(byKind.refund?.waiting).toMatch(/someone else must approve/);
+    expect(byKind.expense).toMatchObject({ mine: true, canDecide: false });
+    expect(byKind.payout).toMatchObject({
+      mine: false,
+      canDecide: true,
+      amountKobo: 15_000,
+    });
+  });
+
+  it('leaves out queues the viewer cannot read', async () => {
+    const r = await queue(ledgerOnly);
+    expect(r).toEqual({ items: [], total: 0 });
+    expect((await approvals(support)).status).toBe(403);
+  });
+
+  it('shows six and counts the rest', async () => {
+    const category = await ledger.db.expenseCategory.findFirstOrThrow();
+    for (let i = 0; i < 6; i++)
+      await ledger.db.expense.create({
+        data: {
+          id: randomUUID(),
+          amountKobo: 1_000n,
+          expenseDate: new Date(),
+          categoryId: category.id,
+          vendor: 'Synthetic vendor',
+          description: 'Waiting ' + i,
+          paidFrom: 'cash',
+          status: 'pending',
+          neededApproval: true,
+          recordedById: admin.userId,
+        },
+      });
+    const r = await queue(finance);
+    expect(r.total).toBe(9);
+    expect(r.items).toHaveLength(6);
+    // The oldest three still lead.
+    expect(r.items.slice(0, 3).map((i) => i.kind)).toEqual([
+      'refund',
+      'payout',
+      'expense',
+    ]);
   });
 });

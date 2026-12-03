@@ -1,4 +1,5 @@
 import {
+  financeApprovalsSchema,
   financeOverviewSchema,
   type FinanceOverviewQuery,
 } from '@auction-ng/shared/finance-overview';
@@ -24,6 +25,21 @@ export function createFinanceClient(
       });
       if (!response.ok) throw await apiErrorFromResponse(response);
       return financeOverviewSchema.parse(await response.json());
+    },
+    approvals: async () => {
+      const response = await fetch(
+        new URL('/admin/finance/approvals', baseUrl),
+        {
+          headers: {
+            Authorization: `Bearer ${credentials.accessToken}`,
+            'X-Device-Id': credentials.deviceId,
+          },
+          signal: AbortSignal.timeout(30_000),
+          cache: 'no-store',
+        },
+      );
+      if (!response.ok) throw await apiErrorFromResponse(response);
+      return financeApprovalsSchema.parse(await response.json());
     },
   };
 }
