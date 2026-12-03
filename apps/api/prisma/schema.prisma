@@ -1703,6 +1703,7 @@ model StaffRefund {
  actorId String @map("actor_id") @db.Uuid
  amountKobo BigInt @map("amount_kobo")
  feeKobo BigInt @default(0) @map("fee_kobo")
+ hammerKobo BigInt? @map("hammer_kobo")
  requestId String? @unique @map("request_id") @db.Uuid
  request RefundRequest? @relation(fields:[requestId],references:[id],onDelete:Restrict,onUpdate:Restrict)
  @@index([invoiceId,createdAt],map:"staff_refunds_invoice_idx")

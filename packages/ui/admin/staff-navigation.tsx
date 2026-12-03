@@ -126,7 +126,13 @@ const groups: { label: string; items: Entry[] }[] = [
         permission: 'finance.read',
         icon: Wallet,
       },
-      { label: 'Expenses', permission: 'finance.read', icon: ClipboardList },
+      {
+        label: 'Expenses',
+        section: 'finance',
+        tab: 'expenses',
+        permission: 'expenses.read',
+        icon: ClipboardList,
+      },
       {
         label: 'Reconciliation',
         permission: 'finance.read',
@@ -177,6 +183,7 @@ const groups: { label: string; items: Entry[] }[] = [
         section: 'finance',
         tab: 'settings',
         permission: 'fees.manage',
+        alsoPermission: 'wallet.manage',
         icon: Settings,
       },
       {
@@ -249,7 +256,11 @@ export function StaffNavigation({
                           (candidate) =>
                             candidate.section === 'finance' &&
                             candidate.tab === currentTab &&
-                            permissions.includes(candidate.permission),
+                            (permissions.includes(candidate.permission) ||
+                              (!!candidate.alsoPermission &&
+                                permissions.includes(
+                                  candidate.alsoPermission,
+                                ))),
                         ),
                       ))
                     ? 'page'

@@ -108,6 +108,8 @@ import { RiskScanController } from './risk/risk-scan-controller';
 import { DiskCheckController } from './alerts/disk-check-controller';
 import { ExpenseController } from './expenses/expense-controller';
 import { ExpenseService } from './expenses/expense-service';
+import { FinanceOverviewController } from './finance/finance-overview-controller';
+import { FinanceOverviewService } from './finance/finance-overview-service';
 import { DiskCheckService } from './alerts/disk-check';
 import { RiskScanService } from './risk/risk-scan';
 import {
@@ -271,6 +273,7 @@ export async function createApi(
       RiskScanController,
       DiskCheckController,
       ExpenseController,
+      FinanceOverviewController,
       LotsAdminController,
       BatchController,
       BatchMaintenanceController,
@@ -333,6 +336,11 @@ export async function createApi(
       {
         provide: ExpenseService,
         useFactory: (s: StaffAdminService) => new ExpenseService(s),
+        inject: [StaffAdminService],
+      },
+      {
+        provide: FinanceOverviewService,
+        useFactory: (s: StaffAdminService) => new FinanceOverviewService(s),
         inject: [StaffAdminService],
       },
       {

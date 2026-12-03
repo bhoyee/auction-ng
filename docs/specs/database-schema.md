@@ -1498,6 +1498,51 @@ Indexes (including those backing primary/unique keys):
 - `expenses_status_idx`: `CREATE INDEX expenses_status_idx ON public.expenses USING btree (status, created_at, id)`
 - `expenses_voided_by_idx`: `CREATE INDEX expenses_voided_by_idx ON public.expenses USING btree (voided_by_id) WHERE (voided_by_id IS NOT NULL)`
 
+## finance_monthly
+
+Materialised analytics read model; derived data only. Unique indexes support atomic concurrent refresh. No source records are changed.
+
+| Column            | PostgreSQL type | Nullable | Default |
+| ----------------- | --------------- | -------- | ------- |
+| month             | date            | Yes      | —       |
+| auction_hammer    | bigint          | Yes      | —       |
+| fixed_price_sales | bigint          | Yes      | —       |
+| premium           | bigint          | Yes      | —       |
+| lot_fees          | bigint          | Yes      | —       |
+| storage_fees      | bigint          | Yes      | —       |
+| fee_refunds       | bigint          | Yes      | —       |
+| item_refunds      | bigint          | Yes      | —       |
+| stock_cost        | bigint          | Yes      | —       |
+| lots_sold         | bigint          | Yes      | —       |
+| lots_without_cost | bigint          | Yes      | —       |
+| topups            | bigint          | Yes      | —       |
+| paid_items        | bigint          | Yes      | —       |
+| withdrawn         | bigint          | Yes      | —       |
+| wallet_refunds    | bigint          | Yes      | —       |
+| cancellation_fees | bigint          | Yes      | —       |
+
+Relations and constraints:
+
+Indexes (including those backing primary/unique keys):
+
+- `finance_monthly_month_idx`: `CREATE UNIQUE INDEX finance_monthly_month_idx ON public.finance_monthly USING btree (month)`
+
+## finance_wallet_float
+
+Materialised analytics read model; derived data only. Unique indexes support atomic concurrent refresh. No source records are changed.
+
+| Column    | PostgreSQL type | Nullable | Default |
+| --------- | --------------- | -------- | ------- |
+| id        | smallint        | Yes      | —       |
+| available | bigint          | Yes      | —       |
+| held      | bigint          | Yes      | —       |
+
+Relations and constraints:
+
+Indexes (including those backing primary/unique keys):
+
+- `finance_wallet_float_id_idx`: `CREATE UNIQUE INDEX finance_wallet_float_id_idx ON public.finance_wallet_float USING btree (id)`
+
 ## fulfilments
 
 | Column                      | PostgreSQL type             | Nullable | Default                      |
@@ -3230,10 +3275,12 @@ Indexes (including those backing primary/unique keys):
 | created_at        | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
 | fee_kobo          | bigint                      | No       | 0                 |
 | request_id        | uuid                        | Yes      | —                 |
+| hammer_kobo       | bigint                      | Yes      | —                 |
 
 Relations and constraints:
 
 - `staff_refund_fee`: `CHECK (fee_kobo >= 0 AND fee_kobo <= amount_kobo)`
+- `staff_refund_hammer`: `CHECK (hammer_kobo IS NULL OR hammer_kobo >= 0 AND hammer_kobo <= amount_kobo)`
 - `staff_refund_positive`: `CHECK (amount_kobo > 0)`
 - `staff_refunds_actor_id_fkey`: `FOREIGN KEY (actor_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `staff_refunds_invoice_id_fkey`: `FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON UPDATE RESTRICT ON DELETE RESTRICT`

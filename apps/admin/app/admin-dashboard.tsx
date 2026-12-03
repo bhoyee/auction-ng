@@ -35,6 +35,7 @@ import { InvoicesArea } from './invoices/invoices-area';
 import { BuyersArea } from './buyers/buyers-area';
 import { EmailTemplatesSettings } from './buyers/email-templates';
 import { ExpensesArea } from './expenses/expenses-area';
+import { FinanceOverview } from './finance/finance-overview';
 import { StrikeReasonsSettings } from './buyers/strike-reasons-settings';
 import { CompanySettings } from './invoices/company-details';
 import { BatchesArea } from './batches/batches-area';
@@ -391,6 +392,7 @@ export function AdminDashboard({
   const tab =
     section !== 'finance' ||
     [
+      'overview',
       'withdrawals',
       'settings',
       'expenses',
@@ -399,7 +401,7 @@ export function AdminDashboard({
     ].includes(chosenTab)
       ? chosenTab
       : can('finance.read')
-        ? 'withdrawals'
+        ? 'overview'
         : can('expenses.read')
           ? 'expenses'
           : can('company.manage')
@@ -468,7 +470,11 @@ export function AdminDashboard({
   useEffect(() => {
     const open = (event: Event) => {
       const next = (event as CustomEvent<string>).detail as StaffSection;
-      if (staffNavigation.some((n) => n.id === next)) setSection(next);
+      if (!staffNavigation.some((n) => n.id === next)) return;
+      setSection(next);
+      // A link can name the tab too, e.g. Finance › Expenses.
+      const linked = new URLSearchParams(window.location.search).get('tab');
+      if (linked) setTab(linked);
     };
     window.addEventListener('giddydeal:open-section', open);
     return () => window.removeEventListener('giddydeal:open-section', open);
@@ -591,6 +597,12 @@ export function AdminDashboard({
           section: 'invoices',
         },
         {
+          label: 'Finance overview',
+          permission: 'finance.read',
+          section: 'finance',
+          tab: 'overview',
+        },
+        {
           label: 'Withdrawals',
           permission: 'finance.read',
           section: 'finance',
@@ -683,6 +695,7 @@ export function AdminDashboard({
     if (
       initialTab &&
       [
+        'overview',
         'withdrawals',
         'settings',
         'expenses',
@@ -979,7 +992,9 @@ export function AdminDashboard({
             const target = params.get('section');
             if (navigation.some((n) => n.id === target)) {
               navigate(target as StaffSection);
-              if (params.get('tab') === 'withdrawals') setTab('withdrawals');
+              const noticeTab = params.get('tab');
+              if (noticeTab === 'withdrawals' || noticeTab === 'expenses')
+                setTab(noticeTab);
               setConversationId(params.get('conversation') ?? '');
               history.replaceState(null, '', href);
             }
@@ -1320,38 +1335,15 @@ export function AdminDashboard({
           ))}
         </div>
       )}
-      {section === 'finance' && (
-        <div
-          className="lv-staff-tabs"
-          role="tablist"
-          aria-label="Finance records"
-        >
-          {[
-            ...(can('finance.read')
-              ? [
-                  ['withdrawals', 'Withdrawals'],
-                  ['settings', 'Fee & wallet settings'],
-                ]
-              : []),
-            ...(can('expenses.read') ? [['expenses', 'Expenses']] : []),
-            ...(can('company.manage') ? [['company', 'Company details']] : []),
-            ...(can('email.templates')
-              ? [['email-templates', 'Email templates']]
-              : []),
-          ].map(([id, label]) => (
-            <button
-              key={id}
-              role="tab"
-              aria-selected={tab === id}
-              onClick={() => {
-                setTab(id ?? 'withdrawals');
-                resetPages();
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+      {/* Finance pages are chosen from the sidebar (owner, 2026-12-03). */}
+      {section === 'finance' && tab === 'overview' && can('finance.read') && (
+        <FinanceOverview
+          key={owner}
+          apiUrl={apiUrl}
+          accessToken={session.accessToken}
+          deviceId={deviceId}
+          online={online}
+        />
       )}
       {section === 'finance' && tab === 'expenses' && can('expenses.read') && (
         <ExpensesArea

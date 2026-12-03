@@ -1,0 +1,503 @@
+/* Finance › Overview (Finance part 3, 2026-12-03). */
+.lv-fin {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.lv-fin > .lv-exp-head {
+  flex-wrap: nowrap;
+}
+.lv-fin > .lv-exp-head > div:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.lv-fin > .lv-exp-head p {
+  font-size: 13px;
+  line-height: 18px;
+}
+/* Period choice sits on the right, as in the mockup. */
+.lv-fin-actions {
+  flex: 0 0 auto;
+  margin-left: auto;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+}
+.lv-fin-actions .lv-fin-periods {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+.lv-fin-periods {
+  display: inline-flex;
+  flex-wrap: wrap;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control, 8px);
+  background: var(--color-surface);
+  overflow: hidden;
+}
+.lv-fin-periods button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-right: 1px solid var(--color-line);
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.lv-fin-periods button:last-child {
+  border-right: 0;
+}
+.lv-fin-periods button:hover {
+  background: var(--color-canvas);
+}
+.lv-fin-periods button[aria-pressed='true'] {
+  background: var(--color-indigo-900);
+  color: var(--color-surface);
+}
+.lv-fin-periods button:focus-visible {
+  outline: 2px solid var(--color-indigo-700);
+  outline-offset: -2px;
+}
+.lv-fin-custom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+.lv-fin-custom label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-slate-600);
+}
+.lv-fin-custom input {
+  min-width: 170px;
+}
+.lv-fin-error {
+  margin: 0;
+  color: var(--color-outbid-600);
+  font-size: 14px;
+  font-weight: 600;
+}
+.lv-fin-kpis {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media (min-width: 1500px) {
+  .lv-fin-kpis {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+.lv-fin-kpi > span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.lv-fin-kpi b {
+  overflow-wrap: anywhere;
+}
+.lv-fin-kpi[data-muted] b {
+  color: var(--color-slate-600);
+}
+.lv-fin-info {
+  display: inline-flex;
+  color: var(--color-slate-600);
+  cursor: help;
+}
+.lv-fin-change {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--color-outbid-600);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.lv-fin-change[data-good] {
+  color: var(--color-win-600);
+}
+.lv-fin-muted {
+  color: var(--color-slate-600);
+}
+.lv-fin-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.lv-fin-row--even {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+/* Waiting for approval (owner, 2026-12-03). */
+.lv-fin-queue {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lv-fin-queue li {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  border-top: 1px solid var(--color-line);
+}
+.lv-fin-queue-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.lv-fin-queue-text b {
+  color: var(--color-ink);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.lv-fin-queue-text small {
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
+.lv-fin-queue-amount {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lv-fin-queue-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+.lv-fin-queue-actions small {
+  max-width: 180px;
+  text-align: right;
+}
+.lv-fin-kind {
+  justify-self: start;
+  padding: 2px 10px;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--color-indigo-50);
+  color: var(--color-indigo-900);
+}
+.lv-fin-kind[data-kind='refund'] {
+  background: color-mix(
+    in srgb,
+    var(--color-danfo-400) 22%,
+    var(--color-surface)
+  );
+  color: var(--color-ink);
+}
+.lv-fin-kind[data-kind='payout'] {
+  background: color-mix(
+    in srgb,
+    var(--color-win-600) 12%,
+    var(--color-surface)
+  );
+  color: var(--color-win-600);
+}
+.lv-fin-foot {
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-line);
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
+@media (max-width: 640px) {
+  .lv-fin-queue li {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .lv-fin-queue-text {
+    grid-column: 1 / -1;
+  }
+  .lv-fin-queue-actions {
+    grid-column: 1 / -1;
+    justify-content: stretch;
+  }
+  .lv-fin-queue-actions .agn-button {
+    flex: 1;
+  }
+  .lv-fin-queue-actions small {
+    max-width: none;
+    text-align: left;
+  }
+  .lv-fin-queue-amount {
+    grid-row: 1;
+    grid-column: 2;
+    justify-self: end;
+  }
+}
+.lv-fin-card {
+  display: grid;
+  gap: 16px;
+}
+.lv-fin-card header h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+.lv-fin-card header p {
+  margin: 4px 0 0;
+}
+.lv-fin-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.lv-fin-card-head .lv-setup-link {
+  flex: none;
+  white-space: nowrap;
+}
+.lv-fin-chart-wrap {
+  display: grid;
+  gap: 12px;
+}
+.lv-fin-chart-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.lv-fin-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
+.lv-fin-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.lv-fin-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--color-chart-indigo);
+}
+.lv-fin-legend [data-part='lotFees'] i {
+  background: var(--color-chart-teal);
+}
+.lv-fin-legend [data-part='storageFees'] i {
+  background: var(--color-chart-amber);
+}
+.lv-fin-legend [data-part='cancellationFees'] i {
+  background: var(--color-chart-previous);
+}
+.lv-fin-chart {
+  height: 280px;
+  min-width: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.lv-fin-empty {
+  margin: 0;
+  padding: 32px 0;
+  text-align: center;
+  color: var(--color-slate-600);
+}
+.lv-fin-float {
+  display: grid;
+  gap: 8px;
+}
+.lv-fin-float > span:first-child {
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
+.lv-fin-float b {
+  font-size: 32px;
+  line-height: 38px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.lv-fin-split {
+  display: block;
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--color-chart-teal);
+}
+.lv-fin-split span {
+  display: block;
+  height: 100%;
+  background: var(--color-chart-indigo);
+}
+.lv-fin-split-key {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.lv-fin-split-key span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.lv-fin-split-key i {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--color-chart-indigo);
+}
+.lv-fin-split-key i[data-held] {
+  background: var(--color-chart-teal);
+}
+.lv-fin-list {
+  display: grid;
+  margin: 0;
+}
+.lv-fin-list div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--color-line);
+}
+.lv-fin-list dt {
+  color: var(--color-ink);
+}
+.lv-fin-list dd {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.lv-fin-table-wrap {
+  overflow-x: auto;
+  margin: 0 -20px;
+}
+.lv-fin-table-wrap table {
+  width: 100%;
+  min-width: 560px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.lv-fin-table-wrap th,
+.lv-fin-table-wrap td {
+  padding: 10px 20px;
+  border-top: 1px solid var(--color-line);
+  text-align: right;
+  white-space: nowrap;
+}
+.lv-fin-table-wrap thead th {
+  border-top: 0;
+  color: var(--color-slate-600);
+  font-size: 13px;
+  font-weight: 600;
+}
+.lv-fin-table-wrap th:first-child {
+  text-align: left;
+  font-weight: 500;
+}
+.lv-fin-table-wrap thead th:first-child {
+  font-weight: 600;
+}
+.lv-fin-pnl tr[data-sub] th {
+  padding-left: 36px;
+}
+.lv-fin-pnl tr[data-total] {
+  background: var(--color-canvas);
+}
+.lv-fin-pnl tr[data-total] th,
+.lv-fin-pnl tr[data-total] td {
+  font-weight: 700;
+}
+.lv-fin-note {
+  margin: 0;
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
+.lv-fin-budget {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lv-fin-budget-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.lv-fin-budget-line > span:last-child {
+  color: var(--color-slate-600);
+}
+.lv-fin-budget-line b {
+  color: var(--color-ink);
+}
+/* With the staff menu open the content is narrow until about 1440px. */
+@media (max-width: 1439px) {
+  .lv-fin-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Too narrow for one line: title on top, period choice below on the right. */
+@media (max-width: 1180px) {
+  .lv-fin > .lv-exp-head {
+    flex-wrap: wrap;
+  }
+  .lv-fin > .lv-exp-head > div:first-child {
+    flex-basis: 100%;
+  }
+  .lv-fin-actions {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .lv-fin-actions .lv-fin-periods {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 900px) {
+  .lv-fin-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .lv-fin-periods {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+  }
+  .lv-fin-periods button {
+    padding: 0 6px;
+    border-bottom: 1px solid var(--color-line);
+  }
+  .lv-fin-actions,
+  .lv-fin-actions > * {
+    width: 100%;
+  }
+  .lv-fin-card {
+    padding: 16px;
+  }
+  .lv-fin-table-wrap {
+    margin: 0 -16px;
+  }
+  .lv-fin-table-wrap th,
+  .lv-fin-table-wrap td {
+    padding: 10px 16px;
+  }
+  .lv-fin-chart {
+    height: 220px;
+  }
+  .lv-fin-kpi b {
+    font-size: 22px;
+    line-height: 28px;
+  }
+  .lv-fin-float b {
+    font-size: 26px;
+    line-height: 32px;
+  }
+}

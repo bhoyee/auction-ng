@@ -36,6 +36,7 @@ const buyersAdminDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex'
 const buyerDetailDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const emailGroupsDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const expensesDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
+const financeOverviewDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const staffAdminDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const staffIdleDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const buyerIdleDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
@@ -80,6 +81,7 @@ try {
   await pool.query(`CREATE DATABASE "${buyerDetailDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${emailGroupsDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${expensesDatabaseName}"`);
+  await pool.query(`CREATE DATABASE "${financeOverviewDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${staffAdminDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${staffIdleDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${buyerIdleDatabaseName}"`);
@@ -129,6 +131,7 @@ const buyersAdminUrl = new URL(adminUrl);
 const buyerDetailUrl = new URL(adminUrl);
 const emailGroupsUrl = new URL(adminUrl);
 const expensesUrl = new URL(adminUrl);
+const financeOverviewUrl = new URL(adminUrl);
 const staffAdminUrl = new URL(adminUrl);
 const staffIdleUrl = new URL(adminUrl);
 const buyerIdleUrl = new URL(adminUrl);
@@ -176,6 +179,7 @@ buyersAdminUrl.pathname = `/${buyersAdminDatabaseName}`;
 buyerDetailUrl.pathname = `/${buyerDetailDatabaseName}`;
 emailGroupsUrl.pathname = `/${emailGroupsDatabaseName}`;
 expensesUrl.pathname = `/${expensesDatabaseName}`;
+financeOverviewUrl.pathname = `/${financeOverviewDatabaseName}`;
 purchaseUrl.pathname = `/${purchaseDatabaseName}`;
 topDealsUrl.pathname = `/${topDealsDatabaseName}`;
 const env = {
@@ -199,6 +203,7 @@ const env = {
   BUYER_DETAIL_TEST_DATABASE_URL: buyerDetailUrl.href,
   EMAIL_GROUPS_TEST_DATABASE_URL: emailGroupsUrl.href,
   EXPENSES_TEST_DATABASE_URL: expensesUrl.href,
+  FINANCE_OVERVIEW_TEST_DATABASE_URL: financeOverviewUrl.href,
   STAFF_ADMIN_TEST_DATABASE_URL: staffAdminUrl.href,
   STAFF_IDLE_TEST_DATABASE_URL: staffIdleUrl.href,
   BUYER_IDLE_TEST_DATABASE_URL: buyerIdleUrl.href,
@@ -317,6 +322,7 @@ for (const url of [
   buyerDetailUrl,
   emailGroupsUrl,
   expensesUrl,
+  financeOverviewUrl,
   feesUrl,
   prebidUrl,
   cancellationUrl,

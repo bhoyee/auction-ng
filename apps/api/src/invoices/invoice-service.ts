@@ -203,7 +203,7 @@ const requestInclude = {
  * person who asked for the refund. Replaces the earlier manager-then-admin
  * steps; "admin" is kept as the name of the single, final step.
  */
-function refundRule(
+export function refundRule(
   r: {
     status: string;
     requestedById: string;
@@ -1332,6 +1332,7 @@ export class InvoiceService extends LotSetupBase {
     )
       throw blocked('The original charge doesn’t match this invoice.');
     let fees = 0;
+    let hammer = 0;
     let total = 0n;
     for (const part of request.lines) {
       const line = row.lines.find((l) => l.id === part.lineId);
@@ -1388,6 +1389,7 @@ export class InvoiceService extends LotSetupBase {
         },
       });
       fees += split.premiumKobo + split.lotFeeKobo;
+      hammer += split.hammerKobo;
       total += part.amountKobo;
     }
     if (total !== request.amountKobo)
@@ -1399,6 +1401,8 @@ export class InvoiceService extends LotSetupBase {
         actorId: who.user.id,
         amountKobo: total,
         feeKobo: BigInt(fees),
+        // The item part, so finance can show refunds without VAT.
+        hammerKobo: BigInt(hammer),
         requestId: request.id,
         reasonCiphertext: encryptPii(
           JSON.stringify({ reason: request.reason }),

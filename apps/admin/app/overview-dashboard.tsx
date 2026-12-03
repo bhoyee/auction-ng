@@ -308,6 +308,14 @@ export function OverviewDashboard({
         params.set(key, value),
       );
       window.history.replaceState(null, '', '?' + params);
+      // Finance now opens on its overview; these links are about withdrawals.
+      if (destination === 'finance') {
+        params.set('tab', 'withdrawals');
+        window.history.replaceState(null, '', '?' + params);
+        window.dispatchEvent(
+          new CustomEvent('giddydeal:open-section', { detail: 'finance' }),
+        );
+      }
     }
   };
   const action = (label: string, destination: string) => (

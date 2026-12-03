@@ -151,7 +151,8 @@ async function fixture(page: Page) {
 const scenarios = [
   { section: 'staff', kind: 'staff' },
   { section: 'staff', kind: 'roles', tab: 'Roles & permissions' },
-  { section: 'finance', kind: 'withdrawals', tab: 'Withdrawals' },
+  // Finance opens on its overview; the sidebar links straight to this list.
+  { section: 'finance&tab=withdrawals', kind: 'withdrawals' },
   { section: 'audit', kind: 'audit' },
   { section: 'trash', kind: 'lots' },
   { section: 'trash', kind: 'buyers', tab: 'Buyers' },
@@ -303,7 +304,7 @@ for (const width of [360, 768, 1280]) {
   }, info) => {
     await page.setViewportSize({ width, height: 1000 });
     await fixture(page);
-    for (const section of ['staff', 'finance', 'audit']) {
+    for (const section of ['staff', 'finance&tab=withdrawals', 'audit']) {
       await page.goto(url + '/?section=' + section);
       const input = page.locator('#staff-main').getByRole('searchbox');
       await input.fill('nigeria');
@@ -323,9 +324,10 @@ for (const width of [360, 768, 1280]) {
       await page.evaluate(async () => {
         await document.fonts.ready;
       });
-      const path = info.outputPath(`live-search-${section}-${width}.png`);
+      const name = section.split('&')[0] ?? section;
+      const path = info.outputPath(`live-search-${name}-${width}.png`);
       await page.screenshot({ path, fullPage: true });
-      await info.attach(section, { path, contentType: 'image/png' });
+      await info.attach(name, { path, contentType: 'image/png' });
     }
   });
 }

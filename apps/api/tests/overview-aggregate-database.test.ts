@@ -232,8 +232,17 @@ it('is idempotent, groups category totals exactly and never invents expense/cost
   const finance = await ledger.db.$transaction((tx) =>
     readAggregateOverview(tx, 'monthly-finance', q),
   );
-  expect(finance.mode).toBe('unavailable');
-  expect(finance.data).toBeUndefined();
+  // Twelve months ending in the selected one; no expenses were recorded.
+  expect(finance.mode).toBe('aggregate');
+  const months = finance.data?.series ?? [];
+  expect(months).toHaveLength(12);
+  expect(months.at(-1)).toEqual({
+    day: '2025-01',
+    value: 3300,
+    previous: null,
+    extra: 0,
+  });
+  expect(months.slice(0, -1).every((m) => !m.value && !m.extra)).toBe(true);
   // Stock at cost comes from inventory batches only: none here, so no figures.
   const stock = await ledger.db.$transaction((tx) =>
     readAggregateOverview(tx, 'stock-age', q),

@@ -55,7 +55,8 @@
     "./buyer-email": "./src/buyer-email.ts",
     "./buyers-admin": "./src/buyers-admin.ts",
     "./email-groups": "./src/email-groups.ts",
-    "./expenses": "./src/expenses.ts"
+    "./expenses": "./src/expenses.ts",
+    "./finance": "./src/finance.ts"
   },
   "typesVersions": {
     "*": {
