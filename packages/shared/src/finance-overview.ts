@@ -151,7 +151,33 @@ export function financePnl(m: FinanceMonthTotals, expenses: bigint) {
   };
 }
 
+/** The P&L lines, in order, shared by the overview card and the CSV export. */
+export const financePnlLines: {
+  key: keyof ReturnType<typeof financePnl>;
+  label: string;
+  total?: boolean;
+  /** A cost: shown in brackets and lower is better. */
+  minus?: boolean;
+  sub?: boolean;
+}[] = [
+  { key: 'auctionHammer', label: 'Auction sales (hammer)' },
+  { key: 'fixedPriceSales', label: 'Fixed-price sales' },
+  { key: 'premium', label: 'Buyer premium', sub: true },
+  { key: 'lotFees', label: 'Lot fees', sub: true },
+  { key: 'storageFees', label: 'Storage fees', sub: true },
+  { key: 'cancellationFees', label: 'Cancellation charges', sub: true },
+  { key: 'refunds', label: 'Refunds', minus: true },
+  { key: 'netSales', label: 'Net sales', total: true },
+  { key: 'stockCost', label: 'Cost of stock sold', minus: true },
+  { key: 'grossProfit', label: 'Gross profit', total: true },
+  { key: 'expenses', label: 'Operating expenses', minus: true },
+  { key: 'operatingProfit', label: 'Operating profit', total: true },
+];
+
 const money = z.number().int().safe();
+export const financePnlExportSchema = z
+  .object({ filename: z.string(), csv: z.string(), rows: z.number().int() })
+  .strict();
 const amount = money.nonnegative();
 const month = z.string().regex(monthPattern);
 export const financePnlSchema = z

@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import {
   financeDeltaIsGood,
   financeMetrics,
+  financePnlLines,
   financePeriodLabels,
   financePeriods,
   financeRange,
@@ -20,8 +21,19 @@ import {
 import { createFinanceClient } from '@auction-ng/api-client/finance';
 import { createExpensesClient } from '@auction-ng/api-client/expenses';
 import { Button } from '@auction-ng/ui/web/button';
-import { ArrowDown, ArrowUp, Info, Plus } from '@auction-ng/ui/web/icons';
-import { LoadState, shortNaira, useBatchLoad } from '../batches/batch-ui';
+import {
+  ArrowDown,
+  ArrowUp,
+  Download,
+  Info,
+  Plus,
+} from '@auction-ng/ui/web/icons';
+import {
+  fieldErrors,
+  LoadState,
+  shortNaira,
+  useBatchLoad,
+} from '../batches/batch-ui';
 import { openStaffPage } from '../batches/batches-area';
 import { RecordExpenseDialog } from '../expenses/expense-dialogs';
 import { monthLabel } from '../expenses/expense-ui';
@@ -260,6 +272,7 @@ export function FinanceOverview({
         <OverviewBody
           d={d}
           against={against}
+          onExport={() => client.pnlExport({ from: d.from, to: d.to })}
           onExpenses={() =>
             openStaffPage('finance', '/?section=finance&tab=expenses')
           }
@@ -309,10 +322,12 @@ function OverviewBody({
   approvals,
   reconciliation,
   unreconciled,
+  onExport,
 }: {
   d: Overview;
   against: string;
   onExpenses: () => void;
+  onExport: () => Promise<{ filename: string; csv: string }>;
   approvals: React.ReactNode;
   reconciliation: React.ReactNode;
   /** Open reconciliation items; undefined while loading. */
@@ -404,7 +419,7 @@ function OverviewBody({
         <Wallets d={d} />
       </div>
       <div className="lv-fin-row lv-fin-row--even">
-        <Pnl d={d} against={against} />
+        <Pnl d={d} against={against} onExport={onExport} />
         {approvals}
       </div>
       <div className="lv-fin-row lv-fin-row--even">
@@ -469,29 +484,42 @@ function Wallets({ d }: { d: Overview }) {
   );
 }
 
-const lines: {
-  key: keyof Overview['current'];
-  label: string;
-  total?: boolean;
-  minus?: boolean;
-  sub?: boolean;
-}[] = [
-  { key: 'auctionHammer', label: 'Auction sales (hammer)' },
-  { key: 'fixedPriceSales', label: 'Fixed-price sales' },
-  { key: 'premium', label: 'Buyer premium', sub: true },
-  { key: 'lotFees', label: 'Lot fees', sub: true },
-  { key: 'storageFees', label: 'Storage fees', sub: true },
-  { key: 'cancellationFees', label: 'Cancellation charges', sub: true },
-  { key: 'refunds', label: 'Refunds', minus: true },
-  { key: 'netSales', label: 'Net sales', total: true },
-  { key: 'stockCost', label: 'Cost of stock sold', minus: true },
-  { key: 'grossProfit', label: 'Gross profit', total: true },
-  { key: 'expenses', label: 'Operating expenses', minus: true },
-  { key: 'operatingProfit', label: 'Operating profit', total: true },
-];
+const lines = financePnlLines;
 const costs = new Set(['refunds', 'stockCost', 'expenses']);
 
-function Pnl({ d, against }: { d: Overview; against: string }) {
+function Pnl({
+  d,
+  against,
+  onExport,
+}: {
+  d: Overview;
+  against: string;
+  onExport: () => Promise<{ filename: string; csv: string }>;
+}) {
+  const [exporting, setExporting] = useState(false);
+  const [problem, setProblem] = useState('');
+  async function exportCsv() {
+    setExporting(true);
+    setProblem('');
+    try {
+      const file = await onExport();
+      const url = URL.createObjectURL(
+        new Blob([file.csv], { type: 'text/csv;charset=utf-8' }),
+      );
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = file.filename;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (failure) {
+      setProblem(
+        Object.values(fieldErrors(failure))[0] ??
+          'The export didn’t finish. Check your connection and try again.',
+      );
+    } finally {
+      setExporting(false);
+    }
+  }
   const show = (v: number, minus?: boolean) =>
     minus && v ? `(${shortNaira(v)})` : shortNaira(v);
   return (
@@ -500,11 +528,25 @@ function Pnl({ d, against }: { d: Overview; against: string }) {
       aria-labelledby="lv-fin-pnl"
     >
       <header>
-        <h3 id="lv-fin-pnl">Profit and loss</h3>
-        <p className="lv-setup-muted">
-          Simple view for management · full accounts with your accountant
-        </p>
+        <div>
+          <h3 id="lv-fin-pnl">Profit and loss</h3>
+          <p className="lv-setup-muted">
+            Simple view for management · full accounts with your accountant
+          </p>
+        </div>
+        <Button
+          variant="secondary"
+          busy={exporting}
+          onClick={() => void exportCsv()}
+        >
+          <Download size={18} aria-hidden="true" /> Export P&amp;L (CSV)
+        </Button>
       </header>
+      {problem && (
+        <p className="lv-setup-error" role="alert">
+          {problem}
+        </p>
+      )}
       <div className="lv-fin-table-wrap">
         <table>
           <thead>

@@ -70,7 +70,8 @@
     "./email-groups": "./src/email-groups.ts",
     "./expenses": "./src/expenses.ts",
     "./finance-overview": "./src/finance-overview.ts",
-    "./reconciliation": "./src/reconciliation.ts"
+    "./reconciliation": "./src/reconciliation.ts",
+    "./ledger-explorer": "./src/ledger-explorer.ts"
   },
   "scripts": {
     "build": "tsc --outDir dist",

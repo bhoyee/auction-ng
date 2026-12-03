@@ -110,6 +110,8 @@ import { ExpenseController } from './expenses/expense-controller';
 import { ExpenseService } from './expenses/expense-service';
 import { FinanceOverviewController } from './finance/finance-overview-controller';
 import { FinanceOverviewService } from './finance/finance-overview-service';
+import { LedgerExplorerController } from './finance/ledger-explorer-controller';
+import { LedgerExplorerService } from './finance/ledger-explorer-service';
 import {
   ReconciliationController,
   ReconciliationJobController,
@@ -281,6 +283,7 @@ export async function createApi(
       DiskCheckController,
       ExpenseController,
       FinanceOverviewController,
+      LedgerExplorerController,
       ReconciliationController,
       ReconciliationJobController,
       LotsAdminController,
@@ -350,6 +353,11 @@ export async function createApi(
       {
         provide: FinanceOverviewService,
         useFactory: (s: StaffAdminService) => new FinanceOverviewService(s),
+        inject: [StaffAdminService],
+      },
+      {
+        provide: LedgerExplorerService,
+        useFactory: (s: StaffAdminService) => new LedgerExplorerService(s),
         inject: [StaffAdminService],
       },
       {

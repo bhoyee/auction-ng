@@ -25,6 +25,7 @@ import type { AuthIdentity } from '../auth/auth-service';
 import { requireStaffPermission } from '../auth/staff-access';
 import type { LedgerService } from '../ledger/ledger-service';
 import { decryptPii, encryptPii, hashPii } from '../security/pii';
+import { csvCell } from '../security/csv';
 
 // Buyers list (owner decisions 2026-12-01): server-side tabs, search,
 // filters, sort and paging over buyer_stats, fast at 500,000 buyers.
@@ -381,12 +382,7 @@ export class BuyersAdminService {
           throw new BadRequestException(
             `Narrow the filters to ${BUYER_EXPORT_MAX_ROWS.toLocaleString('en-NG')} buyers or fewer to export.`,
           );
-        const cell = (v: string) => {
-          const safe = /^[=+@\t\r-]/.test(v) ? `'${v}` : v;
-          return /[",\r\n]/.test(safe)
-            ? `"${safe.replaceAll('"', '""')}"`
-            : safe;
-        };
+        const cell = csvCell;
         const naira = (v: number) => (v / 100).toFixed(2);
         const head = [
           'Buyer ID',

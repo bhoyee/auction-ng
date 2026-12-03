@@ -459,6 +459,7 @@ model LedgerTransaction {
   @@unique([id, walletId])
   @@index([createdAt, id])
   @@index([walletId, createdAt, id])
+  @@index([operation, createdAt, id], map: "ledger_transactions_operation_idx")
   @@index([holdId, walletId])
   @@index([sourceTransactionId, walletId])
   @@map("ledger_transactions")

@@ -58,6 +58,28 @@ export class FinanceOverviewController {
     return this.finance.overview(req.identity, query);
   }
 
+  @Get('overview/pnl-export')
+  @ApiOperation({
+    summary:
+      'The P&L for the chosen Lagos months as CSV: a column per month, the total, the previous equal-length period, change and % of net sales. Every export is logged.',
+  })
+  @ApiQuery({ name: 'from', example: '2026-10' })
+  @ApiQuery({ name: 'to', example: '2026-12' })
+  @ApiOkResponse({
+    schema: z.toJSONSchema(shapes.financePnlExportSchema, {
+      target: 'openapi-3.0',
+    }) as SchemaObject,
+  })
+  async pnlExport(
+    @Req() req: AuthRequest,
+    @Res({ passthrough: true }) res: ServerResponse,
+    @Query() query: Record<string, unknown>,
+  ) {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!req.identity) throw new UnauthorizedException();
+    return this.finance.pnlExport(req.identity, query);
+  }
+
   @Get('approvals')
   @ApiOperation({
     summary:

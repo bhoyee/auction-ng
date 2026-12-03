@@ -37,6 +37,7 @@ import { EmailTemplatesSettings } from './buyers/email-templates';
 import { ExpensesArea } from './expenses/expenses-area';
 import { FinanceOverview } from './finance/finance-overview';
 import { ReconciliationArea } from './finance/reconciliation';
+import { LedgerArea } from './finance/ledger';
 import { StrikeReasonsSettings } from './buyers/strike-reasons-settings';
 import { CompanySettings } from './invoices/company-details';
 import { BatchesArea } from './batches/batches-area';
@@ -398,6 +399,7 @@ export function AdminDashboard({
       'settings',
       'expenses',
       'reconciliation',
+      'ledger',
       'company',
       'email-templates',
     ].includes(chosenTab)
@@ -702,6 +704,7 @@ export function AdminDashboard({
         'settings',
         'expenses',
         'reconciliation',
+        'ledger',
         'company',
         'email-templates',
         'roles',
@@ -1363,6 +1366,15 @@ export function AdminDashboard({
             online={online}
           />
         )}
+      {section === 'finance' && tab === 'ledger' && can('finance.read') && (
+        <LedgerArea
+          key={owner}
+          apiUrl={apiUrl}
+          accessToken={session.accessToken}
+          deviceId={deviceId}
+          online={online}
+        />
+      )}
       {section === 'finance' && tab === 'expenses' && can('expenses.read') && (
         <ExpensesArea
           key={owner}
