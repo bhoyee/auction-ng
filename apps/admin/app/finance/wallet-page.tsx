@@ -158,7 +158,9 @@ function Header({ wallet: w }: { wallet: Wallet }) {
           {buyerInitials(w.buyer.name)}
         </span>
         <div>
-          <h1 id="lv-wal-title">{w.buyer.name}’s wallet</h1>
+          <h1 id="lv-wal-title" className="lv-wal-title">
+            {w.buyer.name}’s wallet
+          </h1>
           <p className="lv-wal-meta">
             <span>
               {w.number ?? 'Wallet'} · buyer {w.buyer.number}

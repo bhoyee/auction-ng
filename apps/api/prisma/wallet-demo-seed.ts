@@ -50,9 +50,9 @@ const others: { name: string; email: string; steps: Step[] }[] = [
     ],
   },
   {
-    name: 'Ngozi Eze',
-    email: 'ngozi.eze@demo.giddydeal.ng',
-    steps: [{ op: 'topup', label: 'ne-topup-1', kobo: 3_000_000n }],
+    name: 'Chinedu Obi',
+    email: 'chinedu.obi@demo.giddydeal.ng',
+    steps: [{ op: 'topup', label: 'co-topup-1', kobo: 3_000_000n }],
   },
 ];
 

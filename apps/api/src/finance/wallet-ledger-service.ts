@@ -581,6 +581,13 @@ export class WalletLedgerService extends LotSetupBase {
         text = r.reference.replace(/^auction-storage-/, 'Storage ');
         note = 'paid direct';
       }
+      // No record to name it by: keep the reference short (the drawer shows
+      // the full request key).
+      if (text === r.reference)
+        text = r.reference.replace(
+          /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,
+          (id) => id.slice(0, 8),
+        );
       return {
         id: r.id,
         number: ledgerNumber(r.seq),

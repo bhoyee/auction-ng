@@ -5,6 +5,7 @@ import { createApi } from '../src/app';
 import { LedgerService } from '../src/ledger/ledger-service';
 import { OverviewMaintenance } from '../src/staff-admin/overview-maintenance';
 import { encryptPii, hashPii } from '../src/security/pii';
+import { seedWalletDemo } from '../prisma/wallet-demo-seed';
 import { seedFinanceFixtures } from './finance-fixtures';
 
 async function main() {
@@ -59,6 +60,7 @@ async function main() {
   }
   sessions.admin = await person('Olumide Sanni', 'admin');
   sessions.finance = await person('Ngozi Eze', 'finance');
+  sessions.support = await person('Chiamaka Obi', 'support');
   const month = lagosMonth();
   await seedFinanceFixtures(ledger, {
     month,
@@ -68,11 +70,18 @@ async function main() {
     history: 10,
   });
   await new OverviewMaintenance(ledger).refresh(true);
+  // Kelechi Uba and three other wallets (mockup admin-wallet.png).
+  const walletId = await seedWalletDemo(ledger);
   process.on('message', (message: { command: string }) => {
     if (message.command === 'stop') process.exit();
   });
   process.on('disconnect', () => process.exit());
-  process.send({ ready: true, url: await app.getUrl(), sessions });
+  process.send({
+    ready: true,
+    url: await app.getUrl(),
+    sessions,
+    walletId,
+  });
 }
 main().catch((error: unknown) => {
   console.error(error);

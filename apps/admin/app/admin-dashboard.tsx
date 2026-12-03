@@ -923,7 +923,8 @@ export function AdminDashboard({
     staffNavigation.find((n) => n.id === section)?.label ?? 'Workspace';
   return (
     <StaffShell
-      currentTab={tab}
+      // A buyer's wallet sits under Wallets and ledger in the sidebar.
+      currentTab={tab === 'wallet' ? 'ledger' : tab}
       overviewStatus={
         can('auctions.manage') ? (
           <StaffLiveStatus
@@ -1043,7 +1044,9 @@ export function AdminDashboard({
         section !== 'inventory' &&
         section !== 'batches' &&
         section !== 'buyers' &&
-        section !== 'invoices' && (
+        section !== 'invoices' &&
+        // Wallets and ledger and the wallet page have their own headings.
+        !(section === 'finance' && (tab === 'ledger' || tab === 'wallet')) && (
           <StaffHeading title={title} description={descriptions[section]}>
             {section === 'pickup' && can('pickup.manage') && (
               <StaffPickupDeskAction

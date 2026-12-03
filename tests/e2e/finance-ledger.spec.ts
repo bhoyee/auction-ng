@@ -3,20 +3,24 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import { staffPermissionsFor } from '../../packages/shared/src/index';
 
-// Finance > Wallets and ledger, and the P&L export, against the real staff
-// API on a throwaway database. Only the sign-in answers are synthetic.
+// Finance › Wallets and ledger, one buyer's wallet (owner mockups
+// admin-ledger.png and admin-wallet.png, 2026-12-03) and the P&L export,
+// against the real staff API on a throwaway database. Only the sign-in
+// answers are synthetic.
 test.describe.configure({ mode: 'serial' });
 const staffUrl = process.env.STAFF_BROWSER_URL ?? 'http://localhost:3301';
 const shots = process.env.FINANCE_LEDGER_SCREENSHOTS;
-type Role = 'admin' | 'finance';
+type Role = 'admin' | 'finance' | 'support';
 type Session = { token: string; device: string; id: string };
 const names: Record<Role, string> = {
   admin: 'Olumide Sanni',
   finance: 'Ngozi Eze',
+  support: 'Chiamaka Obi',
 };
 let backend: ChildProcess;
 let api = '';
 let sessions: Record<Role, Session>;
+let walletId = '';
 
 test.beforeAll(async () => {
   test.setTimeout(240_000);
@@ -32,10 +36,12 @@ test.beforeAll(async () => {
         ready?: boolean;
         url: string;
         sessions: typeof sessions;
+        walletId: string;
       };
       if (!m.ready) return;
       api = m.url;
       sessions = m.sessions;
+      walletId = m.walletId;
       resolve();
     });
   });
@@ -140,52 +146,138 @@ const wide = (page: Page) =>
           .slice(0, 20),
   );
 const ledgerPath = '/?section=finance&tab=ledger';
-const rows = (page: Page) => page.locator('.lv-led-item');
+const rows = (page: Page) => page.locator('.lv-led-table tbody tr');
+const card = (page: Page, label: string) =>
+  page.locator('.lv-batch-kpi').filter({
+    has: page.locator('span').getByText(label, { exact: true }),
+  });
 
-test('finance reads the wallet float and every ledger movement, read-only', async ({
+test('finance filters the ledger, opens an entry and the buyer’s wallet', async ({
   page,
 }) => {
   test.setTimeout(240_000);
-  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.setViewportSize({ width: 1440, height: 1000 });
   const problems = await open(page, ledgerPath, 'finance');
   await expect(
     page.getByRole('heading', { name: 'Wallets and ledger' }),
   ).toBeVisible({ timeout: 60_000 });
-  await expect(
-    page.locator('.lv-batch-kpi').filter({ hasText: 'Customer money we hold' }),
-  ).toContainText('₦3,016');
+  await expect(card(page, 'Wallet float')).toContainText('₦');
   await expect(rows(page).first()).toBeVisible();
-  // Nothing on the page can change the ledger.
+  // Read-only: nothing here edits or deletes an entry.
   await expect(
     page.getByRole('button', { name: /edit|delete|reverse/i }),
   ).toHaveCount(0);
-  const first = rows(page).first();
-  await first.getByRole('button', { name: 'Show entries' }).click();
-  await expect(first.locator('.lv-led-lines')).toContainText('Debit');
-  await expect(first.locator('.lv-led-lines tbody tr')).not.toHaveCount(0);
-  await shot(page, 'ledger-1280');
+  await shot(page, 'admin-ledger-1440');
 
-  await page.getByLabel('Type').selectOption('topup');
-  await page.getByRole('button', { name: 'Show results' }).click();
-  await expect(rows(page)).toHaveCount(1);
-  await expect(rows(page).first()).toContainText('Wallet top-up');
-  await expect(rows(page).first()).toContainText('₦5,000');
-
-  await page.getByRole('button', { name: 'Clear filters' }).click();
-  await page.getByLabel('Buyer number').fill('B-111111');
-  await page.getByRole('button', { name: 'Show results' }).click();
+  // Hold + Release chips together.
+  const chips = page.getByRole('group', { name: 'Entry types' });
+  await chips.getByRole('button', { name: 'Hold', exact: true }).click();
+  await chips.getByRole('button', { name: 'Release', exact: true }).click();
   await expect(
-    page.getByText('No buyer with that number. Check it and try again.'),
+    chips.getByRole('button', { name: 'Hold', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(rows(page).first()).toBeVisible();
+  // Wait for the filtered list, not the one already on screen.
+  await expect
+    .poll(async () =>
+      [
+        ...new Set(
+          await page.locator('.lv-led-table .lv-led-type').allTextContents(),
+        ),
+      ].sort(),
+    )
+    .toEqual(['Hold', 'Release']);
+
+  await page.getByLabel('Search entries').fill('Kelechi');
+  await expect(rows(page)).toHaveCount(4);
+  await expect(page.locator('.lv-led-pager')).toContainText(
+    'Showing 4 of 4 entries',
+  );
+
+  // The entry drawer shows both sides, and they balance.
+  await rows(page).first().click();
+  const drawer = page.getByRole('dialog');
+  await expect(drawer.getByText('Both sides of the entry')).toBeVisible();
+  const total = drawer.locator('.lv-led-sides tfoot td');
+  await expect(total.first()).toHaveText(/₦/);
+  expect(await total.nth(0).textContent()).toBe(
+    await total.nth(1).textContent(),
+  );
+  await expect(drawer).toContainText('Kelechi Uba wallet, held for bids');
+  await shot(page, 'admin-ledger-entry-1440');
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
+
+  // The wallet link opens Kelechi Uba's wallet page.
+  await rows(page).first().locator('.lv-led-wallet').click();
+  await expect(page.getByRole('heading', { name: 'Kelechi Uba' })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(page).toHaveURL(new RegExp(`/finance/wallets/${walletId}`));
+  await expect(card(page, 'Available')).toContainText('₦262,400.00');
+  await expect(card(page, 'Held for bids')).toContainText('₦110,499.25');
+  await expect(card(page, 'Total balance')).toContainText('₦372,899.25');
+  const holds = page.locator('section[aria-labelledby="lv-wal-holds-title"]');
+  await expect(holds.locator('.lv-wal-total')).toContainText('₦110,499.25');
+  await expect(holds).toContainText('15% premium');
+  await expect(
+    page.locator('.lv-led-table tbody tr[aria-selected="true"]'),
+  ).toHaveCount(1);
+  // The newest entry is selected and its detail loads on the right.
+  await expect(
+    page.locator('.lv-wal-side').getByText('Both sides of the entry'),
   ).toBeVisible();
   await expect(
-    page.getByText('Nothing matches these filters.', { exact: false }),
-  ).toBeVisible();
-  await shot(page, 'ledger-empty-1280');
+    page
+      .getByRole('link', { name: 'Wallets and ledger', exact: true })
+      .or(page.getByRole('button', { name: 'Wallets and ledger', exact: true }))
+      .first(),
+  ).toHaveAttribute('aria-current', 'page');
+  await shot(page, 'admin-wallet-1440');
+  expect(problems).toEqual([]);
+});
+
+test('an admin runs the integrity checks and every one passes', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const problems = await open(page, ledgerPath, 'admin');
+  const checks = page.locator('section.lv-led-checks');
+  await expect(checks.getByRole('button', { name: 'Run now' })).toBeVisible({
+    timeout: 60_000,
+  });
+  await checks.getByRole('button', { name: 'Run now' }).click();
+  await expect(checks.locator('.lv-led-check-list li')).toHaveCount(6, {
+    timeout: 120_000,
+  });
+  await expect(
+    checks.locator('.lv-led-check-list li[data-ok="true"]'),
+  ).toHaveCount(6);
+  await expect(card(page, 'Ledger balanced')).toContainText('Yes');
+  await checks.scrollIntoViewIfNeeded();
+  await shot(page, 'admin-ledger-checks-1440');
+  expect(problems).toEqual([]);
+});
+
+test('support reads one wallet but not the ledger', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const problems = await open(page, `/finance/wallets/${walletId}`, 'support');
+  await expect(page.getByRole('heading', { name: 'Kelechi Uba' })).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(card(page, 'Available')).toContainText('₦262,400.00');
+  await expect(
+    page.getByRole('button', { name: /export|freeze|post correction/i }),
+  ).toHaveCount(0);
   expect(problems).toEqual([]);
 });
 
 for (const width of [360, 768]) {
-  test(`the ledger fits a ${width} px screen`, async ({ page }) => {
+  test(`the ledger and wallet pages fit a ${width} px screen`, async ({
+    page,
+  }) => {
     test.setTimeout(240_000);
     await page.setViewportSize({ width, height: 900 });
     await open(page, ledgerPath, 'finance');
@@ -193,12 +285,18 @@ for (const width of [360, 768]) {
       page.getByRole('heading', { name: 'Wallets and ledger' }),
     ).toBeVisible({ timeout: 60_000 });
     await expect(rows(page).first()).toBeVisible();
-    await rows(page)
-      .first()
-      .getByRole('button', { name: 'Show entries' })
-      .click();
     expect(await wide(page)).toEqual([]);
-    await shot(page, `ledger-${width}`);
+    await shot(page, `admin-ledger-${width}`);
+    await rows(page).first().click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    expect(await wide(page)).toEqual([]);
+    await page.keyboard.press('Escape');
+    await rows(page).first().locator('.lv-led-wallet').click();
+    await expect(page.locator('.lv-wal-title')).toBeVisible({
+      timeout: 30_000,
+    });
+    expect(await wide(page)).toEqual([]);
+    await shot(page, `admin-wallet-${width}`);
   });
 }
 
