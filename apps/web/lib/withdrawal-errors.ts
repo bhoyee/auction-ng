@@ -1,6 +1,8 @@
 import { ApiError } from '@auction-ng/api-client/auth';
 import {
   WITHDRAWAL_IN_PROGRESS,
+  withdrawalConflictCode,
+  withdrawalConflictMessages,
   withdrawalInProgressMessage,
 } from '@auction-ng/shared/withdrawal-schemas';
 
@@ -24,6 +26,8 @@ export function withdrawalError(
   if (!(error instanceof ApiError)) return plain(WITHDRAWAL_UNREACHABLE);
   if (error.code === WITHDRAWAL_IN_PROGRESS)
     return { message: withdrawalInProgressMessage, inProgress: true };
+  const linked = withdrawalConflictCode(error.code);
+  if (linked) return plain(withdrawalConflictMessages[linked]);
   if (error.status === 429)
     return plain('Too many attempts. Please wait before trying again.');
   if (error.status === 422)

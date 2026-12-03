@@ -23,6 +23,9 @@ import {
   WITHDRAWAL_CODE_ATTEMPTS,
   WITHDRAWAL_IN_FLIGHT,
   WITHDRAWAL_IN_PROGRESS,
+  BVN_ALREADY_LINKED,
+  BANK_ACCOUNT_ALREADY_LINKED,
+  withdrawalConflictMessages,
   withdrawalInProgressMessage,
 } from '@auction-ng/shared';
 import type { Withdrawal, Prisma } from '../generated/prisma/client';
@@ -311,6 +314,9 @@ export class WithdrawalService {
         );
       return this.retryBank(userId);
     }
+    const bvnHash = hashPii(value.bvn, 'bvn');
+    // Before Paystack, so a refused attempt costs no bank check (2026-12-03).
+    await this.notLinkedElsewhere(userId, bvnHash, accountHash);
     const resolved = await provider.resolvePayoutAccount(
       value.bankCode,
       value.accountNumber,
@@ -324,33 +330,73 @@ export class WithdrawalService {
       throw new BadRequestException(
         'Use the names registered to your bank account and BVN.',
       );
-    const bank = await this.ledger.db.$transaction(async (tx) => {
-      await tx.user.update({
-        where: { id: userId },
-        data: {
-          bvnHash: hashPii(value.bvn, 'bvn'),
-          bvnCiphertext: encryptPii(value.bvn, 'bvn'),
-        },
+    const bank = await this.ledger.db
+      .$transaction(async (tx) => {
+        await tx.user.update({
+          where: { id: userId },
+          data: {
+            bvnHash,
+            bvnCiphertext: encryptPii(value.bvn, 'bvn'),
+          },
+        });
+        return tx.withdrawalBank.create({
+          data: {
+            userId,
+            accountHash,
+            detailsCiphertext: encryptPii(
+              JSON.stringify({
+                bankCode: value.bankCode,
+                accountNumber: value.accountNumber,
+                accountName: resolved.accountName,
+                bankName: resolved.bankName,
+                firstName: value.firstName,
+                lastName: value.lastName,
+              }),
+              'withdrawal-bank',
+            ),
+          },
+        });
+      })
+      .catch(async (error: unknown) => {
+        // Another buyer saved the same BVN or account in the meantime.
+        if (
+          typeof error === 'object' &&
+          error !== null &&
+          'code' in error &&
+          error.code === 'P2002'
+        )
+          await this.notLinkedElsewhere(userId, bvnHash, accountHash);
+        throw error;
       });
-      return tx.withdrawalBank.create({
-        data: {
-          userId,
-          accountHash,
-          detailsCiphertext: encryptPii(
-            JSON.stringify({
-              bankCode: value.bankCode,
-              accountNumber: value.accountNumber,
-              accountName: resolved.accountName,
-              bankName: resolved.bankName,
-              firstName: value.firstName,
-              lastName: value.lastName,
-            }),
-            'withdrawal-bank',
-          ),
-        },
-      });
-    });
     return this.retryBank(bank.userId);
+  }
+  /** One BVN and one bank account per buyer; refusals carry no penalty. */
+  private async notLinkedElsewhere(
+    userId: string,
+    bvnHash: string,
+    accountHash: string,
+  ) {
+    const db = this.ledger.db;
+    const [bvnOwner, accountOwner] = await Promise.all([
+      db.user.findFirst({
+        where: { bvnHash, id: { not: userId } },
+        select: { id: true },
+      }),
+      db.withdrawalBank.findFirst({
+        where: { accountHash, userId: { not: userId } },
+        select: { id: true },
+      }),
+    ]);
+    const code = bvnOwner
+      ? BVN_ALREADY_LINKED
+      : accountOwner
+        ? BANK_ACCOUNT_ALREADY_LINKED
+        : undefined;
+    if (code)
+      throw new ConflictException({
+        code,
+        message: withdrawalConflictMessages[code],
+      });
   }
   async retryBank(userId: string) {
     const provider = this.available(),

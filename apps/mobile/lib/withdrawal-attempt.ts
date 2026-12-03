@@ -1,5 +1,7 @@
 import {
   WITHDRAWAL_IN_PROGRESS,
+  withdrawalConflictCode,
+  withdrawalConflictMessages,
   withdrawalInProgressMessage,
   type WithdrawalStartInput,
 } from '@auction-ng/shared';
@@ -48,6 +50,15 @@ export function withdrawalStartError(error: unknown) {
     return 'Check your available balance, daily limit and verified bank account, then try again.';
   if (error.status >= 500) return withdrawalServerError;
   return 'This couldn’t be completed. Check your withdrawal history before trying again.';
+}
+
+export function bankVerificationError(error: unknown) {
+  const linked =
+    error instanceof ApiError ? withdrawalConflictCode(error.code) : undefined;
+  if (linked) return withdrawalConflictMessages[linked];
+  if (error instanceof ApiError && error.status === 503)
+    return 'The bank service is busy right now. Nothing was saved. Try again in a few minutes.';
+  return 'Bank verification could not be completed. Check the details and retry.';
 }
 
 /** Credentials may be corrected; the pending monetary instruction must not change. */

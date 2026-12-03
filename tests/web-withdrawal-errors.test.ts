@@ -17,6 +17,16 @@ describe('buyer withdrawal messages', () => {
       true,
     ],
     [new ApiError(409), 'daily limit', false],
+    [
+      new ApiError(409, 'BVN_ALREADY_LINKED'),
+      'This BVN is already linked',
+      false,
+    ],
+    [
+      new ApiError(409, 'BANK_ACCOUNT_ALREADY_LINKED'),
+      'This bank account is already linked',
+      false,
+    ],
     [new ApiError(422), 'Insufficient funds', false],
     [new ApiError(429), 'Too many attempts', false],
     [new ApiError(401), 'password', false],

@@ -49,6 +49,27 @@ export function isUnfinishedWithdrawal(
 export const WITHDRAWAL_IN_PROGRESS = 'WITHDRAWAL_IN_PROGRESS';
 export const withdrawalInProgressMessage =
   'You already have a withdrawal in progress. Finish or cancel it before starting another.';
+// One BVN and one bank account per buyer (owner, 2026-12-03). A refused
+// attempt is not penalised or flagged: trying is not an offence.
+export const BVN_ALREADY_LINKED = 'BVN_ALREADY_LINKED';
+export const BANK_ACCOUNT_ALREADY_LINKED = 'BANK_ACCOUNT_ALREADY_LINKED';
+/** 409 codes whose fixed, safe message the buyer is shown as-is. */
+export const withdrawalConflictMessages = {
+  [WITHDRAWAL_IN_PROGRESS]: withdrawalInProgressMessage,
+  [BVN_ALREADY_LINKED]:
+    'This BVN is already linked to another GiddyDeal account. Contact support.',
+  [BANK_ACCOUNT_ALREADY_LINKED]:
+    'This bank account is already linked to another GiddyDeal account. Contact support.',
+} as const;
+export type WithdrawalConflictCode = keyof typeof withdrawalConflictMessages;
+export function withdrawalConflictCode(
+  code: unknown,
+): WithdrawalConflictCode | undefined {
+  return typeof code === 'string' &&
+    Object.prototype.hasOwnProperty.call(withdrawalConflictMessages, code)
+    ? (code as WithdrawalConflictCode)
+    : undefined;
+}
 export const withdrawalBankInputSchema = z
   .object({
     bankCode: z.string().regex(/^\d{2,9}$/),
