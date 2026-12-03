@@ -7,6 +7,7 @@ import {
 } from '@auction-ng/shared';
 import { ApiError } from '@auction-ng/api-client/auth';
 import { reportExpiry } from './field-errors';
+import { askStaffVersionCheck } from '../staff-version';
 import { Button } from '@auction-ng/ui/web/button';
 
 /** ₦4.6M from ₦100,000 up; exact below that. Negative uses a real minus. */
@@ -148,6 +149,9 @@ export function useBatchLoad<T>(
         })
         .catch((failure: unknown) => {
           reportExpiry(failure);
+          // Not an answer from the API: after a deploy this page may be
+          // older than the server, so the reload bar can show.
+          if (!(failure instanceof ApiError)) askStaffVersionCheck();
           if (active && request === latest)
             setError(
               failure instanceof ApiError && failure.status === 403

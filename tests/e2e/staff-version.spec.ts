@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 // After a deploy, an open staff tab must not break (2026-12-02): unknown
 // permissions from a newer API are ignored, and a newer build offers a
@@ -6,12 +6,10 @@ import { expect, test } from '@playwright/test';
 const url = process.env.STAFF_BROWSER_URL ?? 'http://localhost:3301';
 const id = '12345678-1234-4234-8234-123456789012';
 
-test('ignores permissions it does not know and offers a reload after a deploy', async ({
-  page,
-}) => {
-  let deployed = false;
+/** A synthetic API and a version route that reports a newer build on demand. */
+async function fakeStaff(page: Page, state: { deployed: boolean }) {
   await page.route('**/api/version', async (route) => {
-    if (!deployed) return route.continue();
+    if (!state.deployed) return route.continue();
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -62,6 +60,13 @@ test('ignores permissions it does not know and offers a reload after a deploy', 
       body: JSON.stringify(body),
     });
   });
+}
+
+test('ignores permissions it does not know and offers a reload after a deploy', async ({
+  page,
+}) => {
+  const state = { deployed: false };
+  await fakeStaff(page, state);
   await page.goto(url + '/?section=profile');
   // Signed in normally despite the unknown permission.
   await expect(page.getByLabel('Open account menu')).toBeVisible({
@@ -78,11 +83,51 @@ test('ignores permissions it does not know and offers a reload after a deploy', 
   );
 
   // A deploy happens; the next check (on focus here) offers a reload.
-  deployed = true;
+  state.deployed = true;
   await page.waitForTimeout(10_500);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(
     page.getByText('A new version of the staff portal is ready.'),
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Reload now' })).toBeVisible();
+});
+
+test('an old page offers a reload as soon as it opens or signs in, without waiting', async ({
+  page,
+}) => {
+  // The server is already newer than this page (owner report 2026-12-03:
+  // after a deploy only "offline" showed until a manual reload).
+  await fakeStaff(page, { deployed: true });
+  await page.goto(url + '/?section=profile');
+  await expect(page.getByLabel('Open account menu')).toBeVisible({
+    timeout: 60_000,
+  });
+  // No focus, no two-minute wait.
+  await expect(
+    page.getByText('A new version of the staff portal is ready.'),
+  ).toBeVisible({ timeout: 10_000 });
+});
+
+test('code the old page can no longer load offers a reload', async ({
+  page,
+}) => {
+  const state = { deployed: false };
+  await fakeStaff(page, state);
+  await page.goto(url + '/?section=profile');
+  await expect(page.getByLabel('Open account menu')).toBeVisible({
+    timeout: 60_000,
+  });
+  await page.waitForTimeout(10_500);
+  await expect(page.getByText(/A new version of the staff portal/)).toHaveCount(
+    0,
+  );
+  state.deployed = true;
+  await page.evaluate(() => {
+    const failure = new Error('Loading chunk 742 failed.');
+    failure.name = 'ChunkLoadError';
+    void Promise.reject(failure);
+  });
+  await expect(
+    page.getByText('A new version of the staff portal is ready.'),
+  ).toBeVisible({ timeout: 10_000 });
 });

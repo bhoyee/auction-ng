@@ -8,6 +8,22 @@ export const STAFF_VERSION_CHECK = 'giddydeal:staff-version-check';
 const EVERY = 2 * 60_000;
 
 /**
+ * Something failed that wasn't an answer from the API (no connection, an
+ * answer this page can't read, or code it can't load): after a deploy that
+ * usually means this page is older than the server, so check now.
+ */
+export function askStaffVersionCheck() {
+  window.dispatchEvent(new Event(STAFF_VERSION_CHECK));
+}
+/** Old code asking for a file the new deploy no longer has. */
+const missingCode = (reason: unknown) =>
+  reason instanceof Error &&
+  (reason.name === 'ChunkLoadError' ||
+    /Loading (CSS )?chunk|dynamically imported module|Importing a module script failed/i.test(
+      reason.message,
+    ));
+
+/**
  * After a deploy, an open staff tab still runs the old code and can't read
  * new answers from the API. This notices the newer build and offers a reload
  * (2026-12-02), instead of leaving "could not be confirmed" errors.
@@ -39,12 +55,23 @@ export function useStaffVersion() {
       if (!document.hidden) void check();
     };
     const timer = setInterval(quiet, EVERY);
+    // A freshly opened page checks once it has settled (owner report
+    // 2026-12-03: no reload bar after a deploy, only "offline").
+    const first = setTimeout(quiet, 3_000);
+    const failed = (event: ErrorEvent | PromiseRejectionEvent) => {
+      if (missingCode('reason' in event ? event.reason : event.error)) quiet();
+    };
+    window.addEventListener('error', failed);
+    window.addEventListener('unhandledrejection', failed);
     window.addEventListener('focus', quiet);
     window.addEventListener('online', quiet);
     window.addEventListener(STAFF_VERSION_CHECK, quiet);
     return () => {
       active = false;
       clearInterval(timer);
+      clearTimeout(first);
+      window.removeEventListener('error', failed);
+      window.removeEventListener('unhandledrejection', failed);
       window.removeEventListener('focus', quiet);
       window.removeEventListener('online', quiet);
       window.removeEventListener(STAFF_VERSION_CHECK, quiet);

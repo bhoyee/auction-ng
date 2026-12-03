@@ -18,6 +18,7 @@ import { PickupWorkspace } from './pickup/pickup-workspace';
 import {
   STAFF_VERSION_CHECK,
   StaffVersionBanner,
+  askStaffVersionCheck,
   useStaffVersion,
 } from './staff-version';
 const AdminDashboard = dynamic(() =>
@@ -185,6 +186,11 @@ function Workspace({ pickupOnly }: { pickupOnly: boolean }) {
       window.removeEventListener('offline', update);
     };
   }, []);
+  // Signing in or renewing is a good moment to notice a newer deploy: an
+  // old open page would otherwise only say it can't reach the server.
+  useEffect(() => {
+    if (session?.accessToken) askStaffVersionCheck();
+  }, [session?.accessToken]);
   useEffect(() => {
     if (!session || !device) return;
     const token = session.accessToken;
