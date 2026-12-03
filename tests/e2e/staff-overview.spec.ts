@@ -591,8 +591,8 @@ test('global search checks permitted record types and opens the matching finance
     ]),
   );
   await expect(
-    page.getByRole('tab', { name: 'Withdrawals', exact: true }),
-  ).toHaveAttribute('aria-selected', 'true');
+    page.getByRole('button', { name: 'Refunds and payouts', exact: true }),
+  ).toHaveAttribute('aria-current', 'page');
 });
 
 test('global search excludes forbidden record requests and starts without menu results', async ({

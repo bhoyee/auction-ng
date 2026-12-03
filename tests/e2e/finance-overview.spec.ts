@@ -214,8 +214,15 @@ test('Finance opens on the overview, and reads well everywhere', async ({
   test.setTimeout(240_000);
   const problems = await open(page, '/?section=finance', 'admin');
   await expect(
-    page.getByRole('tab', { name: 'Overview', selected: true }),
+    page.getByRole('heading', { name: 'Finance overview' }),
   ).toBeVisible({ timeout: 60_000 });
+  // No tab strip: the sidebar is the only way between finance pages.
+  await expect(
+    page.getByRole('tablist', { name: 'Finance records' }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Finance overview', exact: true }),
+  ).toHaveAttribute('aria-current', 'page');
   await expect(kpi(page, 'Net revenue')).toContainText('₦480');
   for (const width of [360, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });

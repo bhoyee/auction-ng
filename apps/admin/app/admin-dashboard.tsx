@@ -1335,40 +1335,7 @@ export function AdminDashboard({
           ))}
         </div>
       )}
-      {section === 'finance' && (
-        <div
-          className="lv-staff-tabs"
-          role="tablist"
-          aria-label="Finance records"
-        >
-          {[
-            ...(can('finance.read')
-              ? [
-                  ['overview', 'Overview'],
-                  ['withdrawals', 'Withdrawals'],
-                  ['settings', 'Fee & wallet settings'],
-                ]
-              : []),
-            ...(can('expenses.read') ? [['expenses', 'Expenses']] : []),
-            ...(can('company.manage') ? [['company', 'Company details']] : []),
-            ...(can('email.templates')
-              ? [['email-templates', 'Email templates']]
-              : []),
-          ].map(([id, label]) => (
-            <button
-              key={id}
-              role="tab"
-              aria-selected={tab === id}
-              onClick={() => {
-                setTab(id ?? 'withdrawals');
-                resetPages();
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
+      {/* Finance pages are chosen from the sidebar (owner, 2026-12-03). */}
       {section === 'finance' && tab === 'overview' && can('finance.read') && (
         <FinanceOverview
           key={owner}
