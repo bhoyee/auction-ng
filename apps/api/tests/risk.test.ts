@@ -732,6 +732,58 @@ it('shows flags and accounts to risk staff, and lets them dismiss, watch, hold a
   ).toBe(1);
 });
 
+it('refuses account actions that change nothing, even from two tabs at once', async () => {
+  const admin = await identity('admin');
+  const f = await buyer();
+  const action = (operation: string) =>
+    risk.accountAction(admin, {
+      userId: f.user.id,
+      operation,
+      note: 'Synthetic review note',
+      idempotencyKey: randomUUID(),
+    });
+  const reason = (promise: Promise<unknown>) =>
+    promise.then(
+      () => 'saved',
+      (error: unknown) =>
+        (error as { getResponse?: () => { message?: string } }).getResponse?.()
+          .message ?? 'other',
+    );
+  expect(await reason(action('release_hold'))).toBe(
+    'Withdrawals aren’t on hold for this account.',
+  );
+  expect(await reason(action('unwatch'))).toBe('This account isn’t watched.');
+  // Two tabs pressing Hold at the same moment: one hold, one refusal.
+  const results = await Promise.all([
+    reason(action('hold_withdrawals')),
+    reason(action('hold_withdrawals')),
+  ]);
+  expect(results.sort()).toEqual([
+    'Withdrawals are already on hold for this account.',
+    'saved',
+  ]);
+  const heldAt = (await risk.account(admin.user.id, f.user.id))
+    .withdrawalsHeldAt;
+  expect(await reason(action('hold_withdrawals'))).toBe(
+    'Withdrawals are already on hold for this account.',
+  );
+  expect((await risk.account(admin.user.id, f.user.id)).withdrawalsHeldAt).toBe(
+    heldAt,
+  );
+  await action('watch');
+  expect(await reason(action('watch'))).toBe(
+    'This account is already watched.',
+  );
+  expect(
+    await ledger.db.auditLog.count({
+      where: {
+        action: 'staff.risk_account_hold_withdrawals',
+        entityId: f.user.id,
+      },
+    }),
+  ).toBe(1);
+});
+
 it('lets only admins change rules, with revision checks, and applies the change at once', async () => {
   const admin = await identity('admin');
   const finance = await identity('finance');
