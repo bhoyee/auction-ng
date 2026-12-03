@@ -57,35 +57,14 @@ export const RISK_RULE_INFO: Record<
   money_in_out: {
     label: 'Money in and out without buying',
     description:
-      'A withdrawal of topped-up money that was not used to buy items. Bidding without winning is let through a set number of times, then held.',
+      'A withdrawal while money topped up recently has not been spent on items since it arrived. Shopping before the top-up does not count; staff review it.',
     params: {
       windowDays: {
-        label: 'Look back',
+        label: 'Top-up counts as unspent for',
         unit: 'days',
         min: 1,
         max: 90,
         default: 30,
-      },
-      spendPercent: {
-        label: 'Hold when items bought are below',
-        unit: 'percent',
-        min: 1,
-        max: 100,
-        default: 10,
-      },
-      bidOnlyAllowed: {
-        label: 'Bid-only withdrawals let through',
-        unit: 'count',
-        min: 0,
-        max: 20,
-        default: 2,
-      },
-      bidOnlyWindowDays: {
-        label: 'Count bid-only withdrawals over',
-        unit: 'days',
-        min: 1,
-        max: 365,
-        default: 90,
       },
     },
   },

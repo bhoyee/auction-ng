@@ -33,10 +33,9 @@ async function open(page: Page) {
     autoAction: 'held',
     related: [],
     evidence: [
+      { label: 'Unspent top-up money', value: '₦100,000' },
       { label: 'Topped up (last 30 days)', value: '₦100,000' },
-      { label: 'Items bought', value: '₦0' },
-      { label: 'Earlier withdrawals', value: '₦0' },
-      { label: 'Bids placed', value: '0' },
+      { label: 'Items bought since the top-up', value: '₦0' },
       { label: 'This withdrawal', value: '₦100,000' },
     ],
     withdrawalId: randomUUID(),
@@ -320,7 +319,7 @@ test('lists held accounts and saves a rule change with a reason', async ({
   const card = page.locator('.lv-risk-rule', {
     hasText: RISK_RULE_INFO.money_in_out.label,
   });
-  await card.getByLabel(/Hold when items bought are below/).fill('15');
+  await card.getByLabel(/Top-up counts as unspent for/).fill('7');
   await card
     .getByLabel('Why are you changing this rule?')
     .fill('Tuning after first week');

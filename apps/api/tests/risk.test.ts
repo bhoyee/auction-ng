@@ -1,5 +1,5 @@
 import { beforeAll, it, expect, vi } from 'vitest';
-import { randomUUID, randomBytes } from 'node:crypto';
+import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import { profileSchema } from '@auction-ng/shared';
 import { LedgerService } from '../src/ledger/ledger-service';
 import { WithdrawalService } from '../src/withdrawals/withdrawal-service';
@@ -182,6 +182,24 @@ async function buyer(options: { topupKobo?: bigint; paidKobo?: bigint } = {}) {
 }
 type Buyer = Awaited<ReturnType<typeof buyer>>;
 
+async function topupAt(f: Buyer, kobo: bigint, at: Date) {
+  await ledger.db.payment.create({
+    data: {
+      userId: f.user.id,
+      walletId: f.wallet.id,
+      provider: 'paystack',
+      providerRef: randomUUID(),
+      amountKobo: kobo,
+      creditKobo: kobo,
+      feeKobo: 0n,
+      fundingMethod: 'bank_transfer',
+      feePolicy: 'paystack-dva-v1',
+      status: 'credited',
+      verifiedAt: at,
+    },
+  });
+}
+
 async function withdraw(f: Buyer, amountKobo = 100000) {
   const draft = await service.start(f.user.id, f.session.id, {
     bankId: f.bank.id,
@@ -247,6 +265,7 @@ async function bid(userId: string) {
       idempotencyKey: randomUUID(),
     },
   });
+  return lot.id;
 }
 
 async function identity(role: string): Promise<AuthIdentity> {
@@ -327,9 +346,9 @@ it('holds a same-day top-up withdrawn without buying, whatever the amount, and t
   expect((await withdraw(small, 100000)).status).toBe('review');
 });
 
-it('lets through money that was used to buy items, and refunds that were never top-ups', async () => {
-  // Tops up ₦30,000, buys ₦22,000 of items, withdraws the ₦8,000 left.
-  const spent = await buyer({ topupKobo: 3_000_000n, paidKobo: 2_200_000n });
+it('lets through a top-up that was spent on items after it arrived, and refunds that were never top-ups', async () => {
+  // Tops up ₦30,000 and buys ₦30,000 of items: nothing topped up is left.
+  const spent = await buyer({ topupKobo: 3_000_000n, paidKobo: 3_000_000n });
   expect((await withdraw(spent, 800_000)).status).toBe('queued');
   expect(await flagsFor(spent.user.id)).toHaveLength(0);
   // Wallet money from a refund (no top-up in the window) goes straight out.
@@ -338,29 +357,160 @@ it('lets through money that was used to buy items, and refunds that were never t
   expect(await flagsFor(refunded.user.id)).toHaveLength(0);
 });
 
-it('lets bid-only withdrawals through twice, flagging each, then holds the third', async () => {
+it('holds a withdrawal while any of a recent top-up is unspent (owner 2026-12-03)', async () => {
+  // Tops up ₦30,000, buys ₦22,000, withdraws: ₦8,000 is still unspent.
+  const partly = await buyer({ topupKobo: 3_000_000n, paidKobo: 2_200_000n });
+  expect((await withdraw(partly, 800_000)).status).toBe('review');
+  const [flag] = await flagsFor(partly.user.id);
+  expect(flag).toMatchObject({ severity: 'high', autoAction: 'held' });
+  const evidence = JSON.parse(
+    decryptPii(Buffer.from(flag?.evidenceCiphertext ?? []), 'risk'),
+  ) as { label: string; value: string }[];
+  expect(evidence).toContainEqual({
+    label: 'Unspent top-up money',
+    value: '₦8,000',
+  });
+});
+
+it('ignores shopping from before the top-up: past purchases never cover new money', async () => {
+  // The owner's test: lots bought earlier, then a fresh ₦50,000 top-up
+  // withdrawn straight away.
+  const f = await buyer();
+  await ledger.db.invoice.create({
+    data: {
+      userId: f.user.id,
+      hammerTotalKobo: 14_400_000n,
+      premiumKobo: 0n,
+      lotFeeKobo: 0n,
+      vatKobo: 0n,
+      totalKobo: 14_400_000n,
+      status: 'paid',
+      paidAt: new Date(Date.now() - 20 * 86_400_000),
+    },
+  });
+  await topupAt(f, 5_000_000n, new Date());
+  expect((await withdraw(f, 4_915_000)).status).toBe('review');
+  expect((await flagsFor(f.user.id))[0]).toMatchObject({
+    ruleKey: 'money_in_out',
+    autoAction: 'held',
+  });
+});
+
+it('counts a top-up as unspent only within the look-back window', async () => {
+  const f = await buyer();
+  await topupAt(f, 1_000_000n, new Date(Date.now() - 31 * 86_400_000));
+  expect((await withdraw(f)).status).toBe('queued');
+  expect(await flagsFor(f.user.id)).toHaveLength(0);
+});
+
+it('judges the next withdrawal only on what is still unspent after staff release one', async () => {
+  const finance = await identity('finance');
+  // ₦1,000 topped up; the first ₦1,000 withdrawal is held and approved.
+  const f = await buyer({ topupKobo: 100_000n });
+  const first = await withdraw(f, 100_000);
+  expect(first.status).toBe('review');
+  expect(
+    (await service.review(finance.user.id, first.id, true, 'Synthetic ok'))
+      .status,
+  ).toBe('queued');
+  await paid(first.id);
+  // The top-up has now gone out once; older wallet money is not held.
+  expect((await withdraw(f, 100_000)).status).toBe('queued');
+});
+
+it('counts a top-up the ledger credited before its payment was marked credited', async () => {
+  const f = await buyer();
+  const providerRef = randomUUID();
+  await ledger.db.payment.create({
+    data: {
+      userId: f.user.id,
+      walletId: f.wallet.id,
+      provider: 'paystack',
+      providerRef,
+      amountKobo: 1_000_000n,
+      creditKobo: 1_000_000n,
+      feeKobo: 0n,
+      fundingMethod: 'bank_transfer',
+      feePolicy: 'paystack-dva-v1',
+      status: 'pending',
+    },
+  });
+  // The same key the payment service uses for the ledger credit.
+  const key =
+    'paystack:' + createHash('sha256').update(providerRef).digest('hex');
+  await ledger.topup(
+    {
+      walletId: f.wallet.id,
+      amountKobo: 1_000_000n,
+      idempotencyKey: key,
+      reference: key,
+    },
+    'bank',
+  );
+  expect((await withdraw(f)).status).toBe('review');
+});
+
+it('holds a withdrawal after bidding without winning: bids are not spending', async () => {
   const f = await buyer({ topupKobo: 1_000_000n });
   await bid(f.user.id);
-  // One withdrawal at a time (2026-12-03): each is paid before the next.
-  const first = await withdraw(f);
-  expect(first.status).toBe('queued');
-  await paid(first.id);
-  const second = await withdraw(f);
-  expect(second.status).toBe('queued');
-  await paid(second.id);
   expect((await withdraw(f)).status).toBe('review');
   const flags = await flagsFor(f.user.id);
   expect(flags.map((x) => [x.severity, x.autoAction])).toEqual([
-    ['low', 'none'],
-    ['low', 'none'],
     ['high', 'held'],
   ]);
-  // Only the held one notifies admins.
+});
+
+it.each([
+  ['nothing topped up', [], 0n],
+  ['top-up only', [['in', 0, 500n]], 500n],
+  [
+    'spent after',
+    [
+      ['in', 0, 500n],
+      ['out', 1, 200n],
+    ],
+    300n,
+  ],
+  [
+    'spent before does not count',
+    [
+      ['out', 0, 900n],
+      ['in', 1, 500n],
+    ],
+    500n,
+  ],
+  [
+    'never below zero',
+    [
+      ['in', 0, 100n],
+      ['out', 1, 900n],
+      ['in', 2, 50n],
+    ],
+    50n,
+  ],
+  [
+    'same moment: top-up first',
+    [
+      ['out', 5, 500n],
+      ['in', 5, 500n],
+    ],
+    0n,
+  ],
+  [
+    'several top-ups',
+    [
+      ['in', 0, 100n],
+      ['in', 1, 200n],
+      ['out', 2, 50n],
+    ],
+    250n,
+  ],
+] as const)('unspent top-up maths: %s', (_name, rows, expected) => {
   expect(
-    await ledger.db.staffActivityEvent.count({
-      where: { kind: 'risk.flag', entityId: { in: flags.map((x) => x.id) } },
-    }),
-  ).toBe(1);
+    engine.unspentTopupKobo(
+      rows.map(([kind, at, kobo]) => ({ kind, at: new Date(at * 1000), kobo })),
+    ),
+  ).toBe(expected);
 });
 
 it('holds a withdrawal from a new device after a bank change, keeps the account held and signs it out', async () => {
@@ -690,4 +840,47 @@ it('finds flags, accounts and strikes by buyer name or exact email', async () =>
   expect(strikes.items.map((i) => i.buyer.id)).toEqual([f.user.id]);
   const none = await risk.flags(admin.user.id, { q: 'zz-no-such-buyer' });
   expect(none.items).toEqual([]);
+});
+
+// Keep last: a purchase needs a bid-engine runtime, which switches on bid
+// fences for every later test in this database, and purchases can't be
+// deleted.
+it('counts a Buy Now payment that arrived after the reservation ended as a top-up', async () => {
+  const f = await buyer();
+  // Any lot will do; another buyer's bid creates it.
+  const lotId = await bid((await buyer()).user.id);
+  const namespace = 'test:risk:' + randomUUID() + ':';
+  await ledger.db.bidEngineRuntime.create({
+    data: { namespace, redisRunId: 'synthetic' },
+  });
+  const purchase = await ledger.db.purchase.create({
+    data: {
+      lotId,
+      userId: f.user.id,
+      walletId: f.wallet.id,
+      namespace,
+      requestKey: randomUUID(),
+      method: 'bank_transfer',
+      status: 'expired',
+      priceKobo: 1_000_000n,
+      taxKobo: 0n,
+      totalKobo: 1_000_000n,
+      amountKobo: 1_000_000n,
+      processingFeeKobo: 0n,
+      creditKobo: 1_000_000n,
+      expiresAt: new Date(Date.now() - 60_000),
+      providerRef: randomUUID(),
+      creditedAt: new Date(),
+    },
+  });
+  await ledger.topup(
+    {
+      walletId: f.wallet.id,
+      amountKobo: 1_000_000n,
+      idempotencyKey: `purchase:credit:${purchase.id}`,
+      reference: `purchase:credit:${purchase.id}`,
+    },
+    'bank',
+  );
+  expect((await withdraw(f)).status).toBe('review');
 });
