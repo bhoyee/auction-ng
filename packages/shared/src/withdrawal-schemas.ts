@@ -22,6 +22,33 @@ export const withdrawalStatusSchema = z.enum([
 ]);
 export const canCancelWithdrawal = (status: string) =>
   status === 'draft' || status === 'review';
+/** Statuses where money is held or on its way to the bank. */
+export const WITHDRAWAL_IN_FLIGHT = [
+  'review',
+  'queued',
+  'processing',
+  'pending',
+] as const;
+/** Wrong codes allowed on one withdrawal before it must be started again. */
+export const WITHDRAWAL_CODE_ATTEMPTS = 5;
+/**
+ * One withdrawal in progress at a time (owner, 2026-12-03): a draft that can
+ * still be confirmed, or one held, under review or being sent.
+ */
+export function isUnfinishedWithdrawal(
+  row: { status: string; expiresAt: Date | string; attempts: number },
+  now = new Date(),
+) {
+  if (row.status === 'draft')
+    return (
+      new Date(row.expiresAt).getTime() > now.getTime() &&
+      row.attempts < WITHDRAWAL_CODE_ATTEMPTS
+    );
+  return (WITHDRAWAL_IN_FLIGHT as readonly string[]).includes(row.status);
+}
+export const WITHDRAWAL_IN_PROGRESS = 'WITHDRAWAL_IN_PROGRESS';
+export const withdrawalInProgressMessage =
+  'You already have a withdrawal in progress. Finish or cancel it before starting another.';
 export const withdrawalBankInputSchema = z
   .object({
     bankCode: z.string().regex(/^\d{2,9}$/),

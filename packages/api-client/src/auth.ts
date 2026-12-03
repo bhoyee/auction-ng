@@ -39,6 +39,7 @@ export async function apiErrorFromResponse(response: Response) {
     'TWO_FACTOR_REQUIRED',
     'TWO_FACTOR_INVALID',
     'PURCHASE_UNLOCK_REQUIRED',
+    'WITHDRAWAL_IN_PROGRESS',
   ].includes(String(record.code))
     ? String(record.code)
     : undefined;
@@ -46,7 +47,9 @@ export async function apiErrorFromResponse(response: Response) {
     response.status,
     code,
     undefined,
-    code === 'PURCHASE_UNLOCK_REQUIRED' && typeof record.message === 'string'
+    (code === 'PURCHASE_UNLOCK_REQUIRED' ||
+      code === 'WITHDRAWAL_IN_PROGRESS') &&
+      typeof record.message === 'string'
       ? record.message
       : undefined,
   );

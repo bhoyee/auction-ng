@@ -19,6 +19,11 @@ import {
   withdrawalSchema,
   withdrawalStartSchema,
   canCancelWithdrawal,
+  isUnfinishedWithdrawal,
+  WITHDRAWAL_CODE_ATTEMPTS,
+  WITHDRAWAL_IN_FLIGHT,
+  WITHDRAWAL_IN_PROGRESS,
+  withdrawalInProgressMessage,
 } from '@auction-ng/shared';
 import type { Withdrawal, Prisma } from '../generated/prisma/client';
 import { LedgerService } from '../ledger/ledger-service';
@@ -58,6 +63,42 @@ import { WalletControlsService } from '../payments/wallet-controls-service';
 import { checkWithdrawal } from '../risk/risk-engine';
 export class WithdrawalService {
   readonly bankChanges: BankChangeService;
+  /** Refuses while another of the buyer's withdrawals is unfinished. */
+  private async onlyOne(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    /** Confirming: only money already held or being sent blocks it. */
+    confirming?: string,
+  ) {
+    const now = new Date();
+    const open = await tx.withdrawal.findMany({
+      where: {
+        userId,
+        ...(confirming
+          ? {
+              id: { not: confirming },
+              status: { in: [...WITHDRAWAL_IN_FLIGHT] },
+            }
+          : {
+              OR: [
+                {
+                  status: 'draft',
+                  expiresAt: { gt: now },
+                  attempts: { lt: WITHDRAWAL_CODE_ATTEMPTS },
+                },
+                { status: { in: [...WITHDRAWAL_IN_FLIGHT] } },
+              ],
+            }),
+      },
+      select: { status: true, expiresAt: true, attempts: true },
+      take: 1,
+    });
+    if (open.some((r) => isUnfinishedWithdrawal(r, now)))
+      throw new ConflictException({
+        code: WITHDRAWAL_IN_PROGRESS,
+        message: withdrawalInProgressMessage,
+      });
+  }
   private async notify(
     tx: Prisma.TransactionClient,
     row: Withdrawal,
@@ -478,6 +519,9 @@ export class WithdrawalService {
           );
         return prior;
       }
+      // One withdrawal in progress at a time (owner, 2026-12-03). The user
+      // row lock above serialises this with every other start and confirm.
+      await this.onlyOne(tx, userId);
       await new WalletControlsService(this.ledger).assertNew(tx, 'withdrawals');
       await this.bankChanges.noVerification(tx, userId);
       const currentBank = await tx.withdrawalBank.findFirst({
@@ -582,6 +626,8 @@ export class WithdrawalService {
           throw new ForbiddenException();
       }
       if (row.status !== 'draft') return { row };
+      // Backstop for drafts made before the rule: never two held or sent.
+      await this.onlyOne(tx, userId, row.id);
       await this.bankChanges.noVerification(tx, userId);
       if (
         row.expiresAt <= new Date() ||

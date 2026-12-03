@@ -9,6 +9,8 @@ import { ledgerHttpError } from '../ledger/ledger-errors';
 import {
   PURCHASE_UNLOCK_REQUIRED,
   storageErrorCodeSchema,
+  WITHDRAWAL_IN_PROGRESS,
+  withdrawalInProgressMessage,
 } from '@auction-ng/shared';
 
 @Catch()
@@ -79,6 +81,13 @@ export class SafeExceptionFilter implements ExceptionFilter {
             message: detail.message.slice(0, 300),
           }
         : undefined;
+    // One withdrawal in progress at a time (owner, 2026-12-03).
+    const withdrawalBusy =
+      status === 409 &&
+      detail &&
+      typeof detail === 'object' &&
+      'code' in detail &&
+      detail.code === WITHDRAWAL_IN_PROGRESS;
     const storageCode =
       status === 409 && detail && typeof detail === 'object' && 'code' in detail
         ? storageErrorCodeSchema.safeParse(detail.code).data
@@ -98,6 +107,7 @@ export class SafeExceptionFilter implements ExceptionFilter {
               ? 'Check your authenticator or unused recovery code.'
               : undefined) ??
           unlock?.message ??
+          (withdrawalBusy ? withdrawalInProgressMessage : undefined) ??
           fieldError?.message ??
           ledger?.message ??
           messages[status] ??
@@ -106,13 +116,15 @@ export class SafeExceptionFilter implements ExceptionFilter {
           ? { code: factorCode }
           : unlock
             ? { code: unlock.code }
-            : fieldError
-              ? { code: fieldError.code, field: fieldError.field }
-              : storageCode
-                ? { code: storageCode }
-                : ledger
-                  ? { code: ledger.code }
-                  : {}),
+            : withdrawalBusy
+              ? { code: WITHDRAWAL_IN_PROGRESS }
+              : fieldError
+                ? { code: fieldError.code, field: fieldError.field }
+                : storageCode
+                  ? { code: storageCode }
+                  : ledger
+                    ? { code: ledger.code }
+                    : {}),
       }),
     );
   }

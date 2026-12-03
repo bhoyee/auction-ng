@@ -35,7 +35,10 @@ let ledger: LedgerService,
   risk: RiskService,
   staff: StaffAdminService;
 let sends = 0;
-const transfers = new Map<string, { status: string; feeKobo: number }>();
+const transfers = new Map<
+  string,
+  { status: string; feeKobo: number; recipientCode: string }
+>();
 beforeAll(async () => {
   // Its own database: withdrawal tests pause withdrawals globally.
   const url = process.env.RISK_TEST_DATABASE_URL;
@@ -66,7 +69,11 @@ beforeAll(async () => {
     },
     async sendPayout(input) {
       sends++;
-      transfers.set(input.reference, { status: 'pending', feeKobo: 1000 });
+      transfers.set(input.reference, {
+        status: 'pending',
+        feeKobo: 1000,
+        recipientCode: input.recipientCode,
+      });
     },
     async verifyPayout(reference) {
       const value = transfers.get(reference);
@@ -75,7 +82,6 @@ beforeAll(async () => {
             ...value,
             reference,
             amountKobo: 100000,
-            recipientCode: 'RCP',
             currency: 'NGN',
             domain: 'test',
           }
@@ -189,6 +195,20 @@ async function withdraw(f: Buyer, amountKobo = 100000) {
   });
   const code = decryptPii(Buffer.from(row.codeCiphertext), 'withdrawal-code');
   return service.confirm(f.user.id, f.session.id, { id: draft.id, code });
+}
+
+/** Sends a queued withdrawal and lets the bank report it paid. */
+async function paid(id: string) {
+  await service.process(id);
+  const row = await ledger.db.withdrawal.findUniqueOrThrow({ where: { id } });
+  const transfer = transfers.get(row.reference);
+  if (!transfer) throw Error('Missing transfer');
+  transfer.status = 'success';
+  transfer.feeKobo = Number(row.feeKobo);
+  await service.process(id);
+  expect(
+    (await ledger.db.withdrawal.findUniqueOrThrow({ where: { id } })).status,
+  ).toBe('success');
 }
 
 async function bid(userId: string) {
@@ -321,8 +341,13 @@ it('lets through money that was used to buy items, and refunds that were never t
 it('lets bid-only withdrawals through twice, flagging each, then holds the third', async () => {
   const f = await buyer({ topupKobo: 1_000_000n });
   await bid(f.user.id);
-  expect((await withdraw(f)).status).toBe('queued');
-  expect((await withdraw(f)).status).toBe('queued');
+  // One withdrawal at a time (2026-12-03): each is paid before the next.
+  const first = await withdraw(f);
+  expect(first.status).toBe('queued');
+  await paid(first.id);
+  const second = await withdraw(f);
+  expect(second.status).toBe('queued');
+  await paid(second.id);
   expect((await withdraw(f)).status).toBe('review');
   const flags = await flagsFor(f.user.id);
   expect(flags.map((x) => [x.severity, x.autoAction])).toEqual([

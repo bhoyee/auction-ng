@@ -38,3 +38,12 @@ it('does not attach storage codes to unrelated failures or change authenticator 
     message: 'Enter your authenticator or recovery code.',
   });
 });
+it('passes the withdrawal-in-progress code with its own fixed message only on a conflict', () => {
+  expect(response('WITHDRAWAL_IN_PROGRESS')).toEqual({
+    statusCode: 409,
+    code: 'WITHDRAWAL_IN_PROGRESS',
+    message:
+      'You already have a withdrawal in progress. Finish or cancel it before starting another.',
+  });
+  expect(response('WITHDRAWAL_IN_PROGRESS', 500).code).toBeUndefined();
+});

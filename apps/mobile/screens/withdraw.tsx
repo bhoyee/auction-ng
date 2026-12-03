@@ -9,6 +9,7 @@ import {
 import {
   formatNaira,
   canCancelWithdrawal,
+  isUnfinishedWithdrawal,
   type WithdrawalStartInput,
   type WithdrawalConfirmInput,
 } from '@auction-ng/shared';
@@ -30,6 +31,7 @@ import {
   withdrawalAttempt,
   withdrawalStartError,
   withdrawalConfirmationError,
+  isWithdrawalInProgress,
 } from '../lib/withdrawal-attempt';
 export default function WithdrawScreen() {
   const { manager, session, online } = useSession();
@@ -188,6 +190,18 @@ export default function WithdrawScreen() {
       request.current = undefined;
     } catch (failure: unknown) {
       showError(withdrawalStartError(failure));
+      // Already one in progress: open its code entry if it is waiting for
+      // one; anything further along shows in the history below.
+      if (isWithdrawalInProgress(failure)) {
+        request.current = undefined;
+        const waiting = history.data?.items.find(
+          (item) =>
+            item.status === 'draft' &&
+            isUnfinishedWithdrawal({ ...item, attempts: 0 }),
+        );
+        if (waiting) setDraft(waiting.id);
+        history.refresh();
+      }
     } finally {
       setBusy(false);
     }

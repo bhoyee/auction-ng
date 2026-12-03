@@ -424,6 +424,12 @@ async function fixture(bank = true) {
   });
   return { user, wallet, session, account, email };
 }
+const inProgress = (error: unknown) =>
+  !!error &&
+  typeof error === 'object' &&
+  'getResponse' in error &&
+  typeof error.getResponse === 'function' &&
+  (error.getResponse() as { code?: string }).code === 'WITHDRAWAL_IN_PROGRESS';
 async function start(
   f: Awaited<ReturnType<typeof fixture>>,
   key = randomUUID(),
@@ -871,6 +877,18 @@ async function codeFor(id: string) {
   const row = await ledger.db.withdrawal.findUniqueOrThrow({ where: { id } });
   return decryptPii(Buffer.from(row.codeCiphertext), 'withdrawal-code');
 }
+/** Sends a confirmed withdrawal and settles it as paid by the bank. */
+async function settle(id: string) {
+  await service.process(id);
+  const row = await ledger.db.withdrawal.findUniqueOrThrow({ where: { id } });
+  const transfer = transfers.get(row.reference);
+  if (!transfer) throw Error('Missing transfer');
+  transfer.status = 'success';
+  await service.process(id);
+  expect(
+    (await ledger.db.withdrawal.findUniqueOrThrow({ where: { id } })).status,
+  ).toBe('success');
+}
 it('enforces the WAT daily limit under parallel confirmation', async () => {
   const f = await fixture();
   await ledger.topup(
@@ -882,27 +900,34 @@ it('enforces the WAT daily limit under parallel confirmation', async () => {
     },
     'bank',
   );
-  const drafts = await Promise.all(
-    [1, 2].map(() =>
-      service.start(f.user.id, f.session.id, {
-        bankId: f.account.id,
-        amountKobo: 30000000,
-        acceptedTotalKobo: 30010000,
-        password: 'Example-password-384!',
-        idempotencyKey: randomUUID(),
-      }),
-    ),
-  );
+  // One withdrawal at a time (2026-12-03), so the limit counts the day's
+  // earlier withdrawals: the second one is refused at confirmation.
+  const big = () =>
+    service.start(f.user.id, f.session.id, {
+      bankId: f.account.id,
+      amountKobo: 30000000,
+      acceptedTotalKobo: 30010000,
+      password: 'Example-password-384!',
+      idempotencyKey: randomUUID(),
+    });
+  const first = await big();
+  await service.confirm(f.user.id, f.session.id, {
+    id: first.id,
+    code: await codeFor(first.id),
+  });
+  await settle(first.id);
+  const second = await big();
+  const code = await codeFor(second.id);
   const results = await Promise.allSettled(
-    drafts.map(async (row) =>
-      service.confirm(f.user.id, f.session.id, {
-        id: row.id,
-        code: await codeFor(row.id),
-      }),
+    [1, 2, 3].map(() =>
+      service.confirm(f.user.id, f.session.id, { id: second.id, code }),
     ),
   );
-  expect(results.filter((row) => row.status === 'fulfilled')).toHaveLength(1);
-  expect((await ledger.balances(f.wallet.id)).heldKobo).toBe(30010000n);
+  expect(results.every((row) => row.status === 'rejected')).toBe(true);
+  for (const row of results)
+    if (row.status === 'rejected')
+      expect(String(row.reason)).toContain('daily withdrawal limit');
+  expect((await ledger.balances(f.wallet.id)).heldKobo).toBe(0n);
 });
 it('serializes a withdrawal against a competing bid reservation without overspending', async () => {
   const f = await fixture();
@@ -955,6 +980,8 @@ it('expires codes and rejects reused keys, changed fees and mismatched verified 
   } finally {
     vi.useRealTimers();
   }
+  // Its clock-time expiry hasn't passed in real time; clear it for the next.
+  await service.cancel(f.user.id, draft.id);
   const next = await start(f);
   await service.confirm(f.user.id, f.session.id, {
     id: next.id,
@@ -1215,6 +1242,11 @@ it('requires an enrolled authenticator after withdrawal email verification and p
   );
   expect(results.every((row) => row.id === draft.id)).toBe(true);
   expect((await ledger.balances(f.wallet.id)).heldKobo).toBe(101000n);
+  // A second withdrawal waits until the first is finished (2026-12-03).
+  expect(inProgress(await start(f).catch((error: unknown) => error))).toBe(
+    true,
+  );
+  await settle(draft.id);
   const second = await start(f),
     secondCode = codes.get(f.email);
   if (!secondCode) throw Error('Missing second email');
@@ -1225,7 +1257,8 @@ it('requires an enrolled authenticator after withdrawal email verification and p
       code: secondCode,
     }),
   ).rejects.toThrow();
-  expect((await ledger.balances(f.wallet.id)).heldKobo).toBe(101000n);
+  // The reused authenticator code holds nothing for the second one.
+  expect((await ledger.balances(f.wallet.id)).heldKobo).toBe(0n);
 });
 
 it('does not switch an enrolled buyer bank without the additional factor after a valid email code', async () => {
@@ -1496,4 +1529,125 @@ it('withdrawal rotation rejects the successor after refresh-token replay revokes
     service.confirm(f.user.id, f.current.id, { id: f.draft.id, code: f.code }),
   ).rejects.toThrow();
   expect(await ledger.balances(f.wallet.id)).toEqual(before);
+});
+
+// One withdrawal in progress at a time (owner, 2026-12-03).
+it('refuses a second withdrawal while a draft is waiting for its code', async () => {
+  const f = await fixture(),
+    key = randomUUID(),
+    first = await start(f, key);
+  // An exact retry still answers with the same draft.
+  expect((await start(f, key)).id).toBe(first.id);
+  const second = await start(f).catch((error: unknown) => error);
+  expect(inProgress(second)).toBe(true);
+  expect(
+    await ledger.db.withdrawal.count({ where: { userId: f.user.id } }),
+  ).toBe(1);
+  // Cancelling it frees the buyer to start again.
+  await service.cancel(f.user.id, first.id);
+  const next = await start(f);
+  expect(next.id).not.toBe(first.id);
+});
+it('lets a new withdrawal start once the draft expires or runs out of attempts', async () => {
+  const f = await fixture(),
+    first = await start(f);
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(Date.now() + 360000);
+  let second;
+  try {
+    second = await start(f);
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(second.id).not.toBe(first.id);
+  // Back in real time the first draft is live again, so retire it.
+  await service.cancel(f.user.id, first.id);
+  await ledger.db.withdrawal.update({
+    where: { id: second.id },
+    data: { attempts: 5 },
+  });
+  expect((await start(f)).id).not.toBe(second.id);
+});
+it('refuses a new withdrawal while one is under review, queued or being sent', async () => {
+  // Under review (funds that need checking), then cancelled by the buyer.
+  const f = await fixture(false),
+    draft = await start(f);
+  await service.confirm(f.user.id, f.session.id, {
+    id: draft.id,
+    code: await codeFor(draft.id),
+  });
+  expect(
+    (await ledger.db.withdrawal.findUniqueOrThrow({ where: { id: draft.id } }))
+      .status,
+  ).toBe('review');
+  expect(inProgress(await start(f).catch((error: unknown) => error))).toBe(
+    true,
+  );
+  await service.cancel(f.user.id, draft.id);
+  await expect(start(f)).resolves.toMatchObject({ status: 'draft' });
+
+  // Queued, then on its way to the bank.
+  const g = await fixture(),
+    sent = await start(g);
+  await service.confirm(g.user.id, g.session.id, {
+    id: sent.id,
+    code: await codeFor(sent.id),
+  });
+  for (const status of ['queued', 'processing', 'pending']) {
+    if (status !== 'queued')
+      await ledger.db.withdrawal.update({
+        where: { id: sent.id },
+        data: { status },
+      });
+    expect(inProgress(await start(g).catch((error: unknown) => error))).toBe(
+      true,
+    );
+  }
+});
+it('creates exactly one draft from parallel starts with different keys', async () => {
+  const f = await fixture();
+  const results = await Promise.allSettled([1, 2, 3, 4, 5].map(() => start(f)));
+  expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  for (const r of results)
+    if (r.status === 'rejected') expect(inProgress(r.reason)).toBe(true);
+  expect(
+    await ledger.db.withdrawal.count({ where: { userId: f.user.id } }),
+  ).toBe(1);
+});
+it('never confirms a second withdrawal while another is held, even from an older draft', async () => {
+  const f = await fixture(),
+    first = await start(f);
+  // A second draft made before the rule existed.
+  const older = await ledger.db.withdrawal.findUniqueOrThrow({
+    where: { id: first.id },
+  });
+  const otherId = randomUUID();
+  await ledger.db.withdrawal.create({
+    data: {
+      ...older,
+      id: otherId,
+      requestKey: randomUUID(),
+      reference: 'wd_' + otherId.replaceAll('-', ''),
+      codeHash: hashPii(otherId + ':123456', 'withdrawal-code'),
+      codeCiphertext: encryptPii('123456', 'withdrawal-code'),
+      emailedAt: new Date(),
+    },
+  });
+  const results = await Promise.allSettled([
+    service.confirm(f.user.id, f.session.id, {
+      id: first.id,
+      code: await codeFor(first.id),
+    }),
+    service.confirm(f.user.id, f.session.id, { id: otherId, code: '123456' }),
+  ]);
+  expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  const rejected = results.find((r) => r.status === 'rejected');
+  expect(rejected && inProgress(rejected.reason)).toBe(true);
+  // Exactly one hold: money for one withdrawal only.
+  expect((await ledger.balances(f.wallet.id)).heldKobo).toBe(101000n);
+  expect(
+    await ledger.db.withdrawal.count({
+      where: { userId: f.user.id, status: { not: 'draft' } },
+    }),
+  ).toBe(1);
 });
