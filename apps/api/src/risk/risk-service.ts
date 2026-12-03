@@ -25,6 +25,7 @@ import type { Prisma } from '../generated/prisma/client';
 import type { AuthIdentity } from '../auth/auth-service';
 import { requireStaffPermission } from '../auth/staff-access';
 import { LedgerService } from '../ledger/ledger-service';
+import { blocked } from '../lot-setup/lot-setup-base';
 import { decryptPii, hashPii } from '../security/pii';
 import type { StaffAdminService } from '../staff-admin/staff-admin-service';
 import {
@@ -603,6 +604,25 @@ export class RiskService {
         });
         if (!user || user.role !== 'buyer') throw new NotFoundException();
         await tx.$queryRaw`SELECT id FROM users WHERE id=${v.userId}::uuid FOR UPDATE`;
+        // Under the row lock: a stale pop-up or a second tab can't repeat a
+        // change and reset its time, reason or audit trail (2026-12-03).
+        const state = await tx.riskAccountState.findUnique({
+          where: { userId: v.userId },
+          select: { watchedAt: true, withdrawalsHeldAt: true },
+        });
+        const held = !!state?.withdrawalsHeldAt,
+          watched = !!state?.watchedAt;
+        const noop =
+          v.operation === 'hold_withdrawals' && held
+            ? 'Withdrawals are already on hold for this account.'
+            : v.operation === 'release_hold' && !held
+              ? 'Withdrawals aren’t on hold for this account.'
+              : v.operation === 'watch' && watched
+                ? 'This account is already watched.'
+                : v.operation === 'unwatch' && !watched
+                  ? 'This account isn’t watched.'
+                  : undefined;
+        if (noop) throw blocked(noop);
         const now = new Date();
         if (v.operation === 'hold_withdrawals')
           await holdAccountWithdrawals(tx, v.userId, v.note, null);

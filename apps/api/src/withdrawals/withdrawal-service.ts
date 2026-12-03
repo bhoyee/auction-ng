@@ -25,6 +25,8 @@ import {
   WITHDRAWAL_IN_PROGRESS,
   BVN_ALREADY_LINKED,
   BANK_ACCOUNT_ALREADY_LINKED,
+  WITHDRAWAL_ACCOUNT_HELD,
+  WITHDRAWAL_BUYER_SUSPENDED,
   withdrawalConflictMessages,
   withdrawalInProgressMessage,
 } from '@auction-ng/shared';
@@ -1160,13 +1162,15 @@ export class WithdrawalService {
           }),
         ]);
         if (owner.status !== 'active')
-          throw new ConflictException(
-            'This buyer is suspended. Reject the withdrawal to return the money to their wallet, or reactivate the account first.',
-          );
+          throw new ConflictException({
+            code: WITHDRAWAL_BUYER_SUSPENDED,
+            message: withdrawalConflictMessages[WITHDRAWAL_BUYER_SUSPENDED],
+          });
         if (risk?.withdrawalsHeldAt)
-          throw new ConflictException(
-            'Withdrawals are on hold for this account. Release the hold in Fraud and risk before approving.',
-          );
+          throw new ConflictException({
+            code: WITHDRAWAL_ACCOUNT_HELD,
+            message: withdrawalConflictMessages[WITHDRAWAL_ACCOUNT_HELD],
+          });
       }
       if (!approve) {
         if (!row.holdId) throw new ConflictException();

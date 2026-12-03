@@ -231,93 +231,87 @@ export async function checkWithdrawal(
     }
   }
 
-  // Money in and out without buying.
+  // Money in and out without buying (owner 2026-12-03): follow each top-up;
+  // shopping from before it arrived never makes it look spent.
   const money = rules.money_in_out;
   if (money.enabled) {
-    const since = new Date(
-      Date.now() - (money.params.windowDays ?? 30) * 86_400_000,
+    const days = money.params.windowDays ?? 30;
+    const since = new Date(Date.now() - days * 86_400_000);
+    // Money that came into the wallet, at the time it arrived:
+    // - credited top-ups;
+    // - top-ups the ledger has credited but not yet marked credited (the
+    //   ledger credit and the payment status are separate writes);
+    // - Buy Now payments that arrived after the reservation ended, which
+    //   stay in the wallet because the purchase never completed.
+    const topups = await tx.$queryRaw<{ kobo: bigint; at: Date }[]>`
+      SELECT p.credit_kobo AS kobo, p.verified_at AS at
+        FROM payments p
+       WHERE p.user_id = ${userId}::uuid AND p.status = 'credited'
+         AND p.credit_kobo IS NOT NULL AND p.verified_at >= ${since}
+      UNION ALL
+      SELECT lt.amount_kobo, lt.created_at
+        FROM payments p
+        JOIN ledger_transactions lt ON lt.idempotency_key =
+             'paystack:' || encode(sha256(convert_to(p.provider_ref, 'UTF8')), 'hex')
+       WHERE p.user_id = ${userId}::uuid AND p.status <> 'credited'
+         AND lt.operation = 'topup' AND lt.amount_kobo IS NOT NULL
+         AND lt.created_at >= ${since}
+      UNION ALL
+      SELECT lt.amount_kobo, lt.created_at
+        FROM purchases pu
+        JOIN ledger_transactions lt
+          ON lt.idempotency_key = 'purchase:credit:' || pu.id::text
+       WHERE pu.user_id = ${userId}::uuid AND pu.invoice_id IS NULL
+         AND lt.operation = 'topup' AND lt.amount_kobo IS NOT NULL
+         AND lt.created_at >= ${since}`;
+    const firstIn = topups.reduce<Date | null>(
+      (min, t) => (!min || t.at < min ? t.at : min),
+      null,
     );
-    const [topups, paid, earlier, bids] = await Promise.all([
-      tx.payment.aggregate({
-        where: { userId, status: 'credited', verifiedAt: { gte: since } },
-        _sum: { creditKobo: true },
-      }),
-      // Only items paid from the wallet use topped-up money; a card-paid Buy
-      // Now must not make a top-up look spent. A refunded item still counts
-      // as bought, so withdrawing the refund goes through (owner 2026-11-30).
-      tx.invoice.aggregate({
-        where: {
-          userId,
-          status: { in: ['paid', 'refunded'] },
-          paidAt: { gte: since },
-          OR: [{ purchase: null }, { purchase: { method: 'wallet' } }],
-        },
-        _sum: { totalKobo: true },
-      }),
-      tx.withdrawal.aggregate({
-        where: {
-          userId,
-          id: { not: row.id },
-          confirmedAt: { gte: since },
-          status: { in: ACTIVE_WITHDRAWAL },
-        },
-        _sum: { amountKobo: true },
-      }),
-      tx.bid.count({ where: { userId, createdAt: { gte: since } } }),
-    ]);
-    const toppedUp = topups._sum.creditKobo ?? 0n;
-    const bought = paid._sum.totalKobo ?? 0n;
-    const withdrawn = earlier._sum.amountKobo ?? 0n;
-    const unspent = toppedUp - bought - withdrawn;
-    const lowSpend =
-      toppedUp > 0n &&
-      bought * 100n < BigInt(money.params.spendPercent ?? 10) * toppedUp;
-    if (lowSpend && unspent > 0n) {
-      const evidence: Evidence = [
-        {
-          label: `Topped up (last ${money.params.windowDays} days)`,
-          value: naira(toppedUp),
-        },
-        { label: 'Items bought', value: naira(bought) },
-        { label: 'Earlier withdrawals', value: naira(withdrawn) },
-        { label: 'Bids placed', value: String(bids) },
-        { label: 'This withdrawal', value: naira(row.amountKobo) },
-      ];
-      const acts = money.action !== 'flag';
-      if (bids > 0) {
-        // Bidding without winning: let through the first times, then hold.
-        const priorBidOnly = await tx.riskFlag.count({
+    if (firstIn) {
+      const [paid, earlier] = await Promise.all([
+        // Only items paid from the wallet use topped-up money; a card-paid
+        // Buy Now must not make a top-up look spent. A refunded item still
+        // counts as bought, so withdrawing the refund goes through
+        // (owner 2026-11-30).
+        tx.invoice.findMany({
           where: {
             userId,
-            ruleKey: 'money_in_out',
-            dedupeKey: { startsWith: 'money_in_out:bid:' },
-            createdAt: {
-              gte: new Date(
-                Date.now() -
-                  (money.params.bidOnlyWindowDays ?? 90) * 86_400_000,
-              ),
-            },
+            status: { in: ['paid', 'refunded'] },
+            paidAt: { gte: firstIn },
+            OR: [{ purchase: null }, { purchase: { method: 'wallet' } }],
           },
-        });
-        const allowed = priorBidOnly < (money.params.bidOnlyAllowed ?? 2);
-        const holdThis = acts && !allowed;
-        await raiseFlag(tx, {
-          userId,
-          rule: 'money_in_out',
-          severity: holdThis ? money.severity : 'low',
-          dedupeKey: 'money_in_out:bid:' + row.id,
-          autoAction: holdThis ? 'held' : 'none',
-          withdrawalId: row.id,
-          evidence: [
-            ...evidence,
-            {
-              label: 'Bid-only withdrawals before this',
-              value: String(priorBidOnly),
-            },
-          ],
-        });
-        if (holdThis) hold = true;
-      } else {
+          select: { totalKobo: true, paidAt: true },
+        }),
+        // Money already paid out (or released by staff) is not counted twice.
+        tx.withdrawal.findMany({
+          where: {
+            userId,
+            id: { not: row.id },
+            confirmedAt: { gte: firstIn },
+            status: { in: ACTIVE_WITHDRAWAL },
+          },
+          select: { amountKobo: true, confirmedAt: true },
+        }),
+      ]);
+      const events: TopupEvent[] = [];
+      let toppedUp = 0n,
+        bought = 0n;
+      for (const t of topups) {
+        toppedUp += t.kobo;
+        events.push({ kind: 'in', at: t.at, kobo: t.kobo });
+      }
+      for (const i of paid)
+        if (i.paidAt) {
+          bought += i.totalKobo;
+          events.push({ kind: 'out', at: i.paidAt, kobo: i.totalKobo });
+        }
+      for (const w of earlier)
+        if (w.confirmedAt)
+          events.push({ kind: 'out', at: w.confirmedAt, kobo: w.amountKobo });
+      const unspent = unspentTopupKobo(events);
+      if (unspent > 0n) {
+        const acts = money.action !== 'flag';
         await raiseFlag(tx, {
           userId,
           rule: 'money_in_out',
@@ -325,11 +319,34 @@ export async function checkWithdrawal(
           dedupeKey: 'money_in_out:' + row.id,
           autoAction: acts ? 'held' : 'none',
           withdrawalId: row.id,
-          evidence,
+          evidence: [
+            { label: 'Unspent top-up money', value: naira(unspent) },
+            { label: `Topped up (last ${days} days)`, value: naira(toppedUp) },
+            { label: 'Items bought since the top-up', value: naira(bought) },
+            { label: 'This withdrawal', value: naira(row.amountKobo) },
+          ],
         });
         if (acts) hold = true;
       }
     }
   }
   return { hold, signOut };
+}
+
+export type TopupEvent = { kind: 'in' | 'out'; at: Date; kobo: bigint };
+/**
+ * Topped-up money not yet used, following events in time order: a top-up
+ * adds, an item bought or a withdrawal takes away, never below zero. On the
+ * same moment the top-up comes first, so it counts as spent.
+ */
+export function unspentTopupKobo(events: readonly TopupEvent[]): bigint {
+  let fresh = 0n;
+  for (const e of [...events].sort(
+    (a, b) =>
+      a.at.getTime() - b.at.getTime() ||
+      (a.kind === b.kind ? 0 : a.kind === 'in' ? -1 : 1),
+  ))
+    fresh =
+      e.kind === 'in' ? fresh + e.kobo : fresh > e.kobo ? fresh - e.kobo : 0n;
+  return fresh;
 }

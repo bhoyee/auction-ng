@@ -61,3 +61,13 @@ it('passes the already-linked BVN and bank account codes with fixed messages', (
   });
   expect(response('BVN_ALREADY_LINKED', 500).code).toBeUndefined();
 });
+it('tells staff why a withdrawal approval was refused for a held or suspended buyer', () => {
+  expect(response('WITHDRAWAL_ACCOUNT_HELD')).toMatchObject({
+    statusCode: 409,
+    code: 'WITHDRAWAL_ACCOUNT_HELD',
+    message: expect.stringContaining('Release the hold in Fraud and risk'),
+  });
+  expect(response('WITHDRAWAL_BUYER_SUSPENDED').message).toContain(
+    'This buyer is suspended',
+  );
+});

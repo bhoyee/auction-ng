@@ -105,8 +105,7 @@
   gap: 12px;
 }
 .lv-risk-list,
-.lv-risk-rules,
-.lv-risk-plain {
+.lv-risk-rules {
   display: grid;
   gap: 8px;
   margin: 0;
@@ -217,68 +216,6 @@ button.lv-risk-row:hover {
     animation: none;
   }
 }
-.lv-risk-detail {
-  display: grid;
-  gap: 10px;
-  padding: 0 16px 24px;
-}
-.lv-risk-detail h3 {
-  margin: 12px 0 0;
-  font-size: 16px;
-}
-.lv-risk-detail p {
-  margin: 0;
-}
-.lv-risk-meta {
-  color: var(--color-slate-600);
-  font-size: 14px;
-}
-.lv-risk-plain li {
-  padding: 8px 0;
-  border-bottom: 1px solid var(--color-line);
-  font-size: 14px;
-  overflow-wrap: anywhere;
-}
-.lv-risk-evidence {
-  display: grid;
-  gap: 0;
-  margin: 0;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-control);
-}
-.lv-risk-evidence div {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--color-line);
-}
-.lv-risk-evidence div:last-child {
-  border-bottom: 0;
-}
-.lv-risk-evidence dt {
-  color: var(--color-slate-600);
-  font-size: 14px;
-}
-.lv-risk-evidence dd {
-  margin: 0;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-.lv-risk-hint {
-  color: var(--color-slate-600);
-  font-size: 14px;
-}
-.lv-risk-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 8px;
-}
-.lv-risk-actions .agn-button {
-  min-height: 44px;
-}
 .lv-risk-action-form {
   display: grid;
   gap: 10px;
@@ -356,4 +293,333 @@ button.lv-risk-row:hover {
 }
 .lv-risk-search {
   max-width: 420px;
+}
+
+/* Pop-ups: flag and buyer risk (owner redesign, 2026-12-03). */
+.lv-risk-sheet.agn-dialog--sheet {
+  width: min(100% - 32px, 680px);
+  padding-bottom: 0;
+}
+.lv-risk-detail {
+  display: grid;
+  gap: 16px;
+}
+.lv-risk-detail p {
+  margin: 0;
+}
+.lv-risk-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-slate-600);
+  font-size: var(--text-secondary);
+}
+.lv-risk-lead {
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+}
+.lv-risk-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-canvas);
+}
+.lv-risk-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: var(--color-indigo-50);
+  color: var(--color-indigo-900);
+  font-weight: 700;
+}
+.lv-risk-identity-text {
+  display: grid;
+  flex: 1;
+  min-width: 160px;
+  gap: 2px;
+}
+.lv-risk-identity-text strong {
+  font-size: var(--text-body);
+}
+.lv-risk-identity-text small {
+  color: var(--color-slate-600);
+  font-size: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.lv-risk-identity .agn-button {
+  min-height: 44px;
+  gap: 8px;
+}
+.lv-risk-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+@media (min-width: 640px) {
+  .lv-risk-tiles {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.lv-risk-tiles > div {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+.lv-risk-tiles dt {
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
+.lv-risk-tiles dd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.lv-risk-tiles .lv-risk-tile-note {
+  display: block;
+  color: var(--color-slate-600);
+  font-size: var(--text-fine);
+  font-weight: 400;
+}
+.lv-risk-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--color-slate-600);
+}
+.lv-risk-tiles [data-tone='good'] .lv-risk-dot {
+  background: var(--color-win-600);
+}
+.lv-risk-tiles [data-tone='bad'] {
+  border-color: color-mix(
+    in srgb,
+    var(--color-outbid-600) 35%,
+    var(--color-line)
+  );
+}
+.lv-risk-tiles [data-tone='bad'] .lv-risk-dot {
+  background: var(--color-outbid-600);
+}
+.lv-risk-tiles [data-tone='bad'] dd:not(.lv-risk-tile-note) {
+  color: var(--color-outbid-600);
+}
+.lv-risk-section {
+  display: grid;
+  gap: 8px;
+}
+.lv-risk-section h3 {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 700;
+}
+.lv-risk-evidence {
+  display: grid;
+  margin: 0;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+}
+.lv-risk-evidence div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--color-line);
+}
+.lv-risk-evidence div:nth-child(even) {
+  background: var(--color-canvas);
+}
+.lv-risk-evidence div:last-child {
+  border-bottom: 0;
+}
+.lv-risk-evidence dt {
+  color: var(--color-slate-600);
+  font-size: var(--text-secondary);
+}
+.lv-risk-evidence dd {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.lv-risk-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  background: var(--color-indigo-50);
+  color: var(--color-indigo-900);
+  font-size: var(--text-secondary);
+}
+.lv-risk-callout svg {
+  flex: none;
+  margin-top: 1px;
+}
+.lv-risk-callout[data-tone='neutral'] {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+.lv-risk-callout[data-tone='danger'] {
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  background: color-mix(
+    in srgb,
+    var(--color-outbid-600) 8%,
+    var(--color-surface)
+  );
+  color: var(--color-outbid-600);
+}
+.lv-risk-sheet-list {
+  display: grid;
+  max-height: 240px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  list-style: none;
+  overscroll-behavior: contain;
+}
+.lv-risk-sheet-list:focus-visible {
+  outline: 2px solid var(--color-indigo-700);
+  outline-offset: 2px;
+}
+.lv-risk-sheet-list li {
+  display: grid;
+  gap: 2px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--color-line);
+  font-size: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.lv-risk-sheet-list li:last-child {
+  border-bottom: 0;
+}
+.lv-risk-sheet-list li[data-row='chip'] {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.lv-risk-sheet-list li span:last-child {
+  display: grid;
+  gap: 2px;
+}
+.lv-risk-sheet-list small {
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
+.lv-risk-hint {
+  color: var(--color-slate-600);
+  font-size: var(--text-secondary);
+}
+/* Sticky action bar: stays in reach while the sheet scrolls. */
+.lv-risk-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: grid;
+  gap: 12px;
+  margin: 4px -24px 0;
+  padding: 16px 24px 20px;
+  border-top: 1px solid var(--color-line);
+  background: var(--color-surface);
+  box-shadow: 0 -8px 24px color-mix(in srgb, var(--color-ink) 6%, transparent);
+}
+.lv-risk-inline {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+}
+.lv-risk-group {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  align-items: center;
+  gap: 12px;
+}
+.lv-risk-group-label {
+  color: var(--color-slate-600);
+  font-size: 13px;
+  font-weight: 600;
+}
+.lv-risk-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.lv-risk-buttons .agn-button {
+  min-height: 44px;
+}
+.lv-risk-buttons .agn-button--ghost,
+.lv-risk-more .agn-button--ghost,
+.lv-risk-identity .agn-button--ghost {
+  background: var(--color-indigo-50);
+}
+.lv-risk-buttons .agn-button--ghost:hover:enabled,
+.lv-risk-more .agn-button--ghost:hover:enabled,
+.lv-risk-identity .agn-button--ghost:hover:enabled {
+  background: color-mix(
+    in srgb,
+    var(--color-indigo-900) 12%,
+    var(--color-indigo-50)
+  );
+}
+.lv-risk-sheet-list .lv-risk-chip {
+  min-width: 68px;
+  text-align: center;
+}
+.lv-risk-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--color-slate-600);
+  font-size: var(--text-secondary);
+}
+.lv-risk-more .agn-button {
+  min-height: 44px;
+}
+.lv-risk-skeleton--tiles {
+  height: 88px;
+}
+@media (max-width: 520px) {
+  .lv-risk-sheet.agn-dialog--sheet {
+    width: 100%;
+  }
+  /* On phones the actions follow the content instead of covering it. */
+  .lv-risk-footer {
+    position: static;
+    margin-inline: -24px;
+    padding-inline: 16px;
+    box-shadow: none;
+  }
+  .lv-risk-group {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .lv-risk-buttons .agn-button {
+    flex: 1 1 calc(50% - 4px);
+    padding-inline: 8px;
+  }
 }
