@@ -4,9 +4,28 @@
   gap: 16px;
   min-width: 0;
 }
+.lv-fin > .lv-exp-head {
+  flex-wrap: nowrap;
+}
+.lv-fin > .lv-exp-head > div:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.lv-fin > .lv-exp-head p {
+  font-size: 13px;
+  line-height: 18px;
+}
+/* Period choice sits on the right, as in the mockup. */
 .lv-fin-actions {
+  flex: 0 0 auto;
+  margin-left: auto;
   align-items: center;
-  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+}
+.lv-fin-actions .lv-fin-periods {
+  flex-wrap: nowrap;
+  white-space: nowrap;
 }
 .lv-fin-periods {
   display: inline-flex;
@@ -320,6 +339,24 @@
 @media (max-width: 1439px) {
   .lv-fin-row {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Too narrow for one line: title on top, period choice below on the right. */
+@media (max-width: 1180px) {
+  .lv-fin > .lv-exp-head {
+    flex-wrap: wrap;
+  }
+  .lv-fin > .lv-exp-head > div:first-child {
+    flex-basis: 100%;
+  }
+  .lv-fin-actions {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .lv-fin-actions .lv-fin-periods {
+    flex-wrap: wrap;
   }
 }
 @media (max-width: 900px) {

@@ -228,6 +228,7 @@ test('Finance opens on the overview, and reads well everywhere', async ({
     await page.setViewportSize({ width, height: 900 });
     await expect(pnlRow(page, 'Net sales')).toBeVisible();
     expect(await wide(page)).toEqual([]);
+    await page.evaluate(() => window.scrollTo(0, 0));
     await shot(page, `overview-${width}-top`);
     await page.locator('.lv-fin-pnl').scrollIntoViewIfNeeded();
     await shot(page, `overview-${width}-pnl`);
