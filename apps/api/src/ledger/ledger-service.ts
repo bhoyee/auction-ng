@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
+  classifyLedgerJournal,
   ledgerCommandSchema,
+  ledgerDisplayAmount,
   walletBalanceSchema,
   walletHistoryInputSchema,
   walletHistorySchema,
@@ -146,6 +148,7 @@ export class LedgerService {
         });
         await tx.$queryRaw`SELECT id FROM wallets WHERE id=${wallet.id}::uuid FOR UPDATE`;
         await this.accounts(tx, wallet.id);
+        await tx.$executeRaw`INSERT INTO wallet_balances (wallet_id, available_kobo, held_kobo) VALUES (${wallet.id}::uuid, 0, 0) ON CONFLICT (wallet_id) DO NOTHING`;
         return this.dto(wallet, await this.readBalances(tx, wallet.id));
       },
       { maxWait: 60000, timeout: 15000 },
@@ -280,6 +283,7 @@ export class LedgerService {
         previous.status !== 'completed'
       )
         throw new LedgerConflictError('Settlement retry conflicts.');
+      await this.countReplay(tx);
       return;
     }
     await this.lockedBalances(tx, command.walletId);
@@ -444,6 +448,7 @@ export class LedgerService {
         throw new LedgerConflictError(
           'Storage receipt reference is already used for different terms.',
         );
+      await this.countReplay(tx);
       return previous.id;
     }
     await tx.ledgerAccount.createMany({
@@ -488,6 +493,7 @@ export class LedgerService {
         },
       ],
     });
+    await this.recordJournal(tx, journal, BigInt(v.amountKobo), null);
     return journal.id;
   }
   debit(input: LedgerAmountInput) {
@@ -498,6 +504,30 @@ export class LedgerService {
   }
   payout(input: LedgerAmountInput) {
     return this.execute({ ...input, operation: 'payout' });
+  }
+
+  /**
+   * The journal's read row (entry number, type, maker, balances after) and
+   * the wallet's cached balance, in the journal's own transaction, so the
+   * Wallets and ledger screens never sum the ledger at request time.
+   */
+  private async recordJournal(
+    tx: Tx,
+    row: Pick<
+      LedgerTransaction,
+      'id' | 'walletId' | 'createdAt' | 'operation' | 'reference' | 'type'
+    >,
+    displayKobo: bigint,
+    after: { availableKobo: bigint; heldKobo: bigint } | null,
+  ) {
+    const { kind, maker, subjectId } = classifyLedgerJournal(row);
+    await tx.$executeRaw`INSERT INTO ledger_journals (transaction_id, wallet_id, created_at, kind, made_by, subject_id, amount_kobo, available_after_kobo, held_after_kobo) VALUES (${row.id}::uuid, ${row.walletId}::uuid, ${row.createdAt}, ${kind}, ${maker}, ${subjectId}::uuid, ${displayKobo}, ${after?.availableKobo ?? null}, ${after?.heldKobo ?? null})`;
+    if (row.walletId && after)
+      await tx.$executeRaw`INSERT INTO wallet_balances (wallet_id, available_kobo, held_kobo, updated_at) VALUES (${row.walletId}::uuid, ${after.availableKobo}, ${after.heldKobo}, now()) ON CONFLICT (wallet_id) DO UPDATE SET available_kobo = EXCLUDED.available_kobo, held_kobo = EXCLUDED.held_kobo, updated_at = EXCLUDED.updated_at`;
+  }
+  /** A retried request answered from its first result. */
+  private async countReplay(tx: Tx) {
+    await tx.$executeRaw`INSERT INTO ledger_replays DEFAULT VALUES`;
   }
 
   private async execute(
@@ -531,6 +561,7 @@ export class LedgerService {
             throw new LedgerConflictError(
               'The idempotency key has already been used for another request.',
             );
+          await this.countReplay(tx);
           return this.receipt(previous);
         }
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${command.reference},512))`;
@@ -753,6 +784,16 @@ export class LedgerService {
           throw new LedgerInvariantError(
             'Journal deltas do not match wallet balances.',
           );
+        await this.recordJournal(
+          tx,
+          row,
+          ledgerDisplayAmount({
+            operation: command.operation,
+            amountKobo,
+            availableDeltaKobo,
+          }),
+          after,
+        );
         return this.receipt(row);
       };
       return transaction

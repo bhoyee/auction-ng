@@ -69,6 +69,10 @@ export const STAFF_PERMISSIONS = [
   // exceptions and close days. Viewing needs finance.read. Admins hold it and
   // can give it to others; no role has it by default.
   'reconciliation.manage',
+  // One buyer's wallet page (Finance › Wallets and ledger, 2026-12-03):
+  // support and ops managers answer wallet questions with it. The float,
+  // the full ledger and exports still need finance.read.
+  'wallets.read',
 ] as const;
 export type StaffPermission = (typeof STAFF_PERMISSIONS)[number];
 const staff = ['admin', 'manager', 'intake', 'warehouse', 'finance', 'support'];
@@ -94,6 +98,7 @@ const defaults: Record<string, readonly StaffPermission[]> = {
     'refunds.request',
     'refunds.manage',
     'expenses.read',
+    'wallets.read',
   ],
   support: [
     'dashboard.view',
@@ -103,6 +108,7 @@ const defaults: Record<string, readonly StaffPermission[]> = {
     'invoices.read',
     'invoices.manage',
     'refunds.request',
+    'wallets.read',
   ],
   intake: [
     'inventory.read',
@@ -126,6 +132,7 @@ const defaults: Record<string, readonly StaffPermission[]> = {
     'refunds.request',
     'expenses.read',
     'expenses.record',
+    'wallets.read',
   ],
 };
 export function staffPermissionsFor(

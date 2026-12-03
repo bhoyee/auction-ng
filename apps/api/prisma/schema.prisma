@@ -2479,3 +2479,65 @@ model ReconciliationException {
   @@index([resolvedById], map: "reconciliation_exceptions_resolver_idx")
   @@map("reconciliation_exceptions")
 }
+
+// Finance › Wallets and ledger (2026-12-03). Read rows written by the ledger
+// service in the same transaction as each journal; see the migration.
+model LedgerJournal {
+  transactionId      String   @id @map("transaction_id") @db.Uuid
+  seq                BigInt   @unique(map: "ledger_journals_seq_key") @default(dbgenerated("nextval('ledger_journal_seq'::regclass)"))
+  walletId           String?  @map("wallet_id") @db.Uuid
+  createdAt          DateTime @map("created_at") @db.Timestamptz(3)
+  kind               String   @db.VarChar(12)
+  madeBy             String   @map("made_by") @db.VarChar(12)
+  subjectId          String?  @map("subject_id") @db.Uuid
+  amountKobo         BigInt   @map("amount_kobo")
+  availableAfterKobo BigInt?  @map("available_after_kobo")
+  heldAfterKobo      BigInt?  @map("held_after_kobo")
+
+  @@index([walletId, seq], map: "ledger_journals_wallet_idx")
+  @@index([kind, seq], map: "ledger_journals_kind_idx")
+  @@index([madeBy, seq], map: "ledger_journals_made_by_idx")
+  @@index([createdAt, seq], map: "ledger_journals_created_idx")
+  @@map("ledger_journals")
+}
+
+model WalletBalance {
+  walletId      String   @id @map("wallet_id") @db.Uuid
+  availableKobo BigInt   @map("available_kobo")
+  heldKobo      BigInt   @map("held_kobo")
+  updatedAt     DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@map("wallet_balances")
+}
+
+model LedgerFloat {
+  id               Int      @id @db.SmallInt
+  availableKobo    BigInt   @map("available_kobo")
+  heldKobo         BigInt   @map("held_kobo")
+  walletsTotal     Int      @map("wallets_total")
+  walletsWithMoney Int      @map("wallets_with_money")
+  refreshedAt      DateTime @map("refreshed_at") @db.Timestamptz(3)
+
+  @@map("ledger_float")
+}
+
+model LedgerReplay {
+  id BigInt   @id @default(autoincrement())
+  at DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([at], map: "ledger_replays_at_idx")
+  @@map("ledger_replays")
+}
+
+model LedgerIntegrityRun {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ok            Boolean
+  checks        Json
+  trigger       String   @db.VarChar(8)
+  requestedById String?  @map("requested_by_id") @db.Uuid
+  startedAt     DateTime @map("started_at") @db.Timestamptz(3)
+  finishedAt    DateTime @default(now()) @map("finished_at") @db.Timestamptz(3)
+
+  @@index([finishedAt(sort: Desc)], map: "ledger_integrity_runs_recent_idx")
+  @@map("ledger_integrity_runs")
+}
