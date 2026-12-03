@@ -1,10 +1,12 @@
 import { ForbiddenException } from '@nestjs/common';
 import {
+  formatBuyerNumber,
   formatNaira,
   fromLedgerKobo,
   ledgerCheckTitles,
   ledgerIntegritySchema,
   ledgerNumber,
+  walletNumber,
   type LedgerCheck,
   type LedgerIntegrity,
 } from '@auction-ng/shared';
@@ -128,6 +130,7 @@ export class LedgerIntegrityService extends LotSetupBase {
     const rows = await tx.$queryRaw<
       {
         wallet_id: string;
+        num: number | null;
         mismatch: boolean;
         negative: boolean;
       }[]
@@ -141,13 +144,14 @@ export class LedgerIntegrityService extends LotSetupBase {
       holds AS (
         SELECT wallet_id, sum(amount_kobo) AS held FROM wallet_holds
         WHERE status = 'active' GROUP BY wallet_id)
-      SELECT w.id AS wallet_id,
+      SELECT w.id AS wallet_id, u.buyer_number AS num,
         (coalesce(b.available_kobo, 0) <> coalesce(s.available, 0)
           OR coalesce(b.held_kobo, 0) <> coalesce(s.held, 0)
           OR coalesce(s.held, 0) <> coalesce(h.held, 0)) AS mismatch,
         (coalesce(s.available, 0) < 0 OR coalesce(s.held, 0) < 0
           OR coalesce(b.available_kobo, 0) < 0 OR coalesce(b.held_kobo, 0) < 0) AS negative
       FROM wallets w
+      LEFT JOIN users u ON u.id = w.user_id
       LEFT JOIN wallet_balances b ON b.wallet_id = w.id
       LEFT JOIN sums s ON s.wallet_id = w.id
       LEFT JOIN holds h ON h.wallet_id = w.id
@@ -155,12 +159,16 @@ export class LedgerIntegrityService extends LotSetupBase {
         OR coalesce(b.held_kobo, 0) <> coalesce(s.held, 0)
         OR coalesce(s.held, 0) <> coalesce(h.held, 0)
         OR coalesce(s.available, 0) < 0 OR coalesce(s.held, 0) < 0
+        OR coalesce(b.available_kobo, 0) < 0 OR coalesce(b.held_kobo, 0) < 0
       ORDER BY w.id LIMIT 1000`;
     const [count] = await tx.$queryRaw<{ c: bigint }[]>`
       SELECT count(*)::bigint AS c FROM wallets`;
     const total = Number(count?.c ?? 0n);
-    const mismatched = rows.filter((r) => r.mismatch).map((r) => r.wallet_id);
-    const negative = rows.filter((r) => r.negative).map((r) => r.wallet_id);
+    // Staff read the wallet number (W-10021); the ID only when there's none.
+    const name = (r: (typeof rows)[number]) =>
+      walletNumber(formatBuyerNumber(r.num) || null) ?? r.wallet_id;
+    const mismatched = rows.filter((r) => r.mismatch).map(name);
+    const negative = rows.filter((r) => r.negative).map(name);
     return [
       this.check1(
         'balances',

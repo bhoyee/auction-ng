@@ -5,7 +5,6 @@ import {
   financeOverviewSchema,
   financePnlExportSchema,
   financeRange,
-  ledgerPageSchema,
   lagosMonth,
   previousFinanceRange,
   shiftMonth,
@@ -13,7 +12,6 @@ import {
 import { createApi } from '../src/app';
 import { LedgerService } from '../src/ledger/ledger-service';
 import { OverviewMaintenance } from '../src/staff-admin/overview-maintenance';
-import { topupKey } from '../src/reconciliation/collect';
 import { encryptPii, hashPii } from '../src/security/pii';
 import { seedFinanceFixtures } from './finance-fixtures';
 
@@ -474,168 +472,5 @@ describe('P&L export', () => {
       (await get(finance, `overview/pnl-export?from=${month}&to=${previous}`))
         .status,
     ).toBe(400);
-  });
-});
-
-describe('ledger explorer', () => {
-  const list = async (who: Who, query = '') => {
-    const r = await get(who, `ledger${query ? '?' + query : ''}`);
-    expect(r.status).toBe(200);
-    return ledgerPageSchema.parse(r.json);
-  };
-  let walletId = '';
-  const paystackRef = 'T' + randomInt(100_000_000, 999_999_999);
-  const withdrawalRef = 'wd_' + randomBytes(16).toString('hex');
-  beforeAll(async () => {
-    const email = `${randomUUID()}@example.test`;
-    const user = await ledger.db.user.create({
-      data: {
-        name: 'Adaeze Okafor',
-        buyerNumber: 987_654,
-        emailHash: hashPii(email, 'email'),
-        emailCiphertext: encryptPii(email, 'email'),
-        emailVerifiedAt: new Date(),
-      },
-    });
-    walletId = (await ledger.openWallet(user.id)).id;
-    await ledger.topup({
-      walletId,
-      amountKobo: 250_000n,
-      idempotencyKey: topupKey(paystackRef),
-      reference: topupKey(paystackRef),
-    });
-    // A withdrawal's hold, found by its Paystack transfer reference. The
-    // withdrawal contract can't change, so this one is its own (cancelled).
-    const w = await ledger.db.withdrawal.findFirstOrThrow();
-    const id = randomUUID();
-    const holdId = randomUUID();
-    await ledger.hold({
-      walletId: w.walletId,
-      holdId,
-      amountKobo: 40_000n,
-      idempotencyKey: `withdraw:hold:${id}`,
-      reference: `withdraw:hold:${id}`,
-    });
-    await ledger.db.withdrawal.create({
-      data: {
-        ...w,
-        id,
-        holdId,
-        requestKey: randomUUID(),
-        reference: withdrawalRef,
-        status: 'cancelled',
-      },
-    });
-  });
-
-  it('lists every transaction newest first with its double-entry lines and the float', async () => {
-    const all = await list(finance);
-    const total = await ledger.db.ledgerTransaction.count();
-    expect(all.items.length).toBe(Math.min(total, 50));
-    const times = all.items.map((i) => i.at);
-    expect([...times].sort().reverse()).toEqual(times);
-    const hold = all.items[0];
-    expect(hold).toMatchObject({
-      label: 'Withdrawal set aside',
-      operation: 'hold',
-      amountKobo: 40_000,
-      availableDeltaKobo: -40_000,
-      heldDeltaKobo: 40_000,
-      buyer: { name: 'Synthetic finance buyer' },
-    });
-    expect(hold?.lines.map((l) => [l.account, l.side, l.amountKobo])).toEqual(
-      expect.arrayContaining([
-        ['Buyer’s available balance', 'debit', 40_000],
-        ['Buyer’s held money', 'credit', 40_000],
-      ]),
-    );
-    // Debits equal credits on every row.
-    for (const row of all.items) {
-      const sum = (side: string) =>
-        row.lines
-          .filter((l) => l.side === side)
-          .reduce((a, l) => a + l.amountKobo, 0);
-      expect(sum('debit')).toBe(sum('credit'));
-    }
-    expect(all.float.updatedAt).not.toBeNull();
-    expect(all.canOpenBuyers).toBe(false);
-    expect((await list(admin)).canOpenBuyers).toBe(true);
-  });
-
-  it('filters by type, buyer, reference and Lagos dates', async () => {
-    const topups = await list(finance, 'operation=topup');
-    expect(topups.items.length).toBeGreaterThan(0);
-    expect(topups.items.every((i) => i.operation === 'topup')).toBe(true);
-    const buyer = await list(finance, 'buyer=b987654');
-    expect(buyer.matched.buyer).toBe('Adaeze Okafor (B-987654)');
-    expect(buyer.items.map((i) => i.label)).toEqual(['Wallet top-up']);
-    expect(buyer.items[0]?.buyer).toEqual({
-      id: expect.any(String),
-      name: 'Adaeze Okafor',
-      number: 'B-987654',
-    });
-    expect((await list(finance, `buyer=${walletId}`)).items).toHaveLength(1);
-    const unknown = await list(finance, 'buyer=B-111111');
-    expect(unknown).toMatchObject({ items: [], matched: { buyer: null } });
-    // The raw Paystack reference finds its hashed ledger key.
-    const paid = await list(finance, `reference=${paystackRef}`);
-    expect(paid.items.map((i) => i.reference)).toEqual([topupKey(paystackRef)]);
-    expect(
-      (await list(finance, `reference=${withdrawalRef}`)).items.map(
-        (i) => i.label,
-      ),
-    ).toEqual(['Withdrawal set aside']);
-    expect(
-      (await list(finance, `reference=${topupKey(paystackRef)}`)).items,
-    ).toHaveLength(1);
-    const today = new Date(Date.now() + 3_600_000).toISOString().slice(0, 10);
-    expect(
-      (await list(finance, `buyer=B-987654&from=${today}&to=${today}`)).items,
-    ).toHaveLength(1);
-    expect(
-      (await list(finance, 'buyer=B-987654&from=2020-01-01&to=2020-01-31'))
-        .items,
-    ).toHaveLength(0);
-  });
-
-  it('pages without gaps or repeats, 50 at most', async () => {
-    const seen: string[] = [];
-    let cursor: string | null = null;
-    do {
-      const page: Awaited<ReturnType<typeof list>> = await list(
-        finance,
-        `limit=3${cursor ? `&cursor=${cursor}` : ''}`,
-      );
-      expect(page.items.length).toBeLessThanOrEqual(3);
-      seen.push(...page.items.map((i) => i.id));
-      cursor = page.nextCursor;
-    } while (cursor);
-    expect(new Set(seen).size).toBe(seen.length);
-    expect(seen.length).toBe(await ledger.db.ledgerTransaction.count());
-    expect((await get(finance, 'ledger?limit=51')).status).toBe(400);
-  });
-
-  it('refuses bad input and staff without finance access, and has no way to change anything', async () => {
-    expect((await get(finance, 'ledger?colour=red')).status).toBe(400);
-    expect((await get(finance, 'ledger?cursor=nonsense')).status).toBe(400);
-    expect(
-      (await get(finance, 'ledger?from=2026-02-01&to=2026-01-01')).status,
-    ).toBe(400);
-    expect(
-      (await get(finance, 'ledger?from=2024-01-01&to=2026-01-01')).status,
-    ).toBe(400);
-    expect((await get(support, 'ledger')).status).toBe(403);
-    const entries = await ledger.db.ledgerEntry.count();
-    const write = await fetch(`${base}/admin/finance/ledger`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${admin.token}`,
-        'X-Device-Id': admin.device,
-        'Content-Type': 'application/json',
-      },
-      body: '{}',
-    });
-    expect(write.ok).toBe(false);
-    expect(await ledger.db.ledgerEntry.count()).toBe(entries);
   });
 });

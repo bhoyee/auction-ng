@@ -1,59 +1,162 @@
 import { describe, expect, it } from 'vitest';
+import { estimatedTotal } from '../packages/shared/src/fees';
 import {
+  classifyLedgerJournal,
   ledgerAccountLabel,
-  ledgerLabel,
+  ledgerDisplayAmount,
+  ledgerNumber,
+  ledgerQuerySchema,
+  walletNumber,
 } from '../packages/shared/src/ledger-explorer';
 
-// Ledger explorer (Finance part 4b, 2026-12-03): every ledger row says what
-// it was for in plain words.
+// Wallets and ledger (owner mockups admin-ledger.png and admin-wallet.png,
+// 2026-12-03): each journal gets a type, who made it and the record it
+// belongs to, from its operation and reference.
 
-describe('ledgerLabel', () => {
+const id = '3f1c2a4b-5d6e-4f70-8a9b-0c1d2e3f4a5b';
+
+describe('hold formula on the wallet page', () => {
   it.each([
-    ['paystack:ab12', 'topup', 'Wallet top-up'],
-    ['purchase:credit:p1', 'topup', 'Buy Now payment credited to wallet'],
-    ['purchase:debit:p1', 'debit', 'Buy Now payment from wallet'],
-    ['storage:external:s1', null, 'Storage fee'],
-    ['withdraw:hold:w1', 'hold', 'Withdrawal set aside'],
-    ['withdraw:release:w1', 'release', 'Withdrawal hold released for payout'],
-    ['withdraw:pay:w1', 'payout', 'Withdrawal paid'],
-    ['withdraw:fee:w1', 'debit', 'Withdrawal fee'],
-    ['withdraw:reverse:w1', 'refund', 'Withdrawal returned by the bank'],
-    ['withdraw:reject:w1', 'release', 'Withdrawal rejected, money returned'],
-    ['withdraw:cancel:w1', 'release', 'Withdrawal cancelled, money returned'],
-    ['staff-refund:r1:l1:p1', 'refund', 'Refund by staff'],
-    ['settlement:lot1', 'capture', 'Payment for won item'],
-    ['bid:reserve:b1', 'hold', 'Bid hold'],
-    ['bid:release:b1', 'release', 'Bid hold released'],
-    ['prebid:hold:u1:k1', 'hold', 'Bid hold before the auction starts'],
-    ['prebid:replace:p1:2', 'hold', 'Bid hold changed'],
-    ['prebid:release:p1:2', 'release', 'Bid hold released'],
-    // Unknown references fall back to what the money did.
-    ['3f1c-unknown', 'topup', 'Wallet top-up'],
-    ['3f1c-unknown', 'capture', 'Payment for won item'],
-    ['3f1c-unknown', 'refund', 'Refund'],
-    ['3f1c-unknown', null, 'Ledger entry'],
-  ])('%s (%s) → %s', (reference, operation, label) => {
-    expect(ledgerLabel({ reference, operation, type: 'x' })).toBe(label);
-  });
-
-  it('names a storage receipt with no operation', () => {
-    expect(
-      ledgerLabel({ reference: 'r', operation: null, type: 'storage_receipt' }),
-    ).toBe('Storage fee received');
+    [9_000_000, 10_483_500], // ₦90,000 → ₦104,835.00
+    [1_200_000, 1_425_750], // ₦12,000 → ₦14,257.50
+    [460_000, 566_425], // ₦4,600 → ₦5,664.25
+  ])('max %i kobo holds %i kobo', (max, hold) => {
+    expect(estimatedTotal(max)).toBe(hold);
   });
 });
 
-describe('ledgerAccountLabel', () => {
+describe('classifyLedgerJournal', () => {
+  it.each([
+    ['paystack:ab12', 'topup', 'topup', 'paystack', null],
+    [`purchase:credit:${id}`, 'topup', 'topup', 'paystack', id],
+    [`purchase:debit:${id}`, 'debit', 'win', 'buyer', id],
+    [`storage:external:${id}`, 'debit', 'storage', 'storage_job', id],
+    ['auction-storage-xyz', null, 'storage', 'paystack', null],
+    [`withdraw:hold:${id}`, 'hold', 'withdrawal', 'buyer', id],
+    [`withdraw:cancel:${id}`, 'release', 'withdrawal', 'buyer', id],
+    [`withdraw:reverse:${id}`, 'refund', 'withdrawal', 'paystack', id],
+    [`withdraw:pay:${id}`, 'payout', 'withdrawal', 'staff', id],
+    [`withdraw:reject:${id}`, 'release', 'withdrawal', 'staff', id],
+    [`staff-refund:${id}:l1:p1`, 'refund', 'refund', 'staff', id],
+    [`settlement:${id}`, 'capture', 'win', 'lot_close', id],
+    [`bid-cancel:${id}:fee`, 'capture', 'win', 'staff', id],
+    [`bid:reserve:${id}`, 'hold', 'hold', 'bid_engine', id],
+    [`bid:release:${id}`, 'release', 'release', 'bid_engine', id],
+    ['prebid:hold:u1:k1', 'hold', 'hold', 'bid_engine', null],
+    [`correction:${id}`, 'correction', 'correction', 'staff', id],
+    // Unknown references fall back to what the money did.
+    ['3f1c-unknown', 'topup', 'topup', 'system', null],
+    ['3f1c-unknown', 'capture', 'win', 'system', null],
+  ])('%s (%s) → %s by %s', (reference, operation, kind, maker, subject) => {
+    expect(classifyLedgerJournal({ reference, operation })).toEqual({
+      kind,
+      maker,
+      subjectId: subject,
+    });
+  });
+
+  it('only takes a well-formed ID as the subject', () => {
+    expect(
+      classifyLedgerJournal({ reference: 'bid:reserve:abc', operation: 'hold' })
+        .subjectId,
+    ).toBeNull();
+    expect(
+      classifyLedgerJournal({
+        reference: `bid:reserve:${id.toUpperCase()}`,
+        operation: 'hold',
+      }).subjectId,
+    ).toBe(id);
+  });
+
+  it('calls a storage receipt with no operation a storage fee', () => {
+    expect(
+      classifyLedgerJournal({
+        reference: 'r',
+        operation: null,
+        type: 'storage_receipt',
+      }).kind,
+    ).toBe('storage');
+  });
+});
+
+describe('ledgerDisplayAmount', () => {
+  it('shows a win as money taken from the buyer', () => {
+    expect(
+      ledgerDisplayAmount({
+        operation: 'capture',
+        amountKobo: 1_425_750n,
+        availableDeltaKobo: 0n,
+      }),
+    ).toBe(-1_425_750n);
+  });
+  it.each([
+    ['topup', 5_000_000n, 5_000_000n],
+    ['hold', 1_425_750n, -1_425_750n],
+    ['release', 1_425_750n, 1_425_750n],
+    ['payout', 2_000_000n, 0n],
+  ])('%s shows the change to available money', (operation, amount, delta) => {
+    expect(
+      ledgerDisplayAmount({
+        operation,
+        amountKobo: amount,
+        availableDeltaKobo: delta,
+      }),
+    ).toBe(delta);
+  });
+});
+
+describe('numbers and account names', () => {
+  it('formats entry and wallet numbers', () => {
+    expect(ledgerNumber(1000123n)).toBe('LE-1000123');
+    expect(walletNumber('B-10021')).toBe('W-10021');
+    expect(walletNumber(null)).toBeNull();
+  });
   it.each([
     [
       { kind: 'available', code: 'wallet:w:available' },
-      'Buyer’s available balance',
+      'Kelechi Uba wallet, available (owed to buyer)',
     ],
-    [{ kind: 'held', code: 'wallet:w:held' }, 'Buyer’s held money'],
-    [{ kind: 'system', code: 'system:payments-clearing' }, 'Payments clearing'],
-    [{ kind: 'system', code: 'system:sales-settlement' }, 'Sales settlement'],
-    [{ kind: 'system', code: 'system:storage-income' }, 'Storage income'],
+    [
+      { kind: 'held', code: 'wallet:w:held' },
+      'Kelechi Uba wallet, held for bids (owed to buyer)',
+    ],
+    [
+      { kind: 'system', code: 'system:payments-clearing' },
+      'Paystack settlement (asset)',
+    ],
+    [{ kind: 'system', code: 'system:payout-clearing' }, 'Bank payouts'],
+    [{ kind: 'system', code: 'system:something-new' }, 'Something new'],
   ])('%o → %s', (account, label) => {
-    expect(ledgerAccountLabel(account)).toBe(label);
+    expect(ledgerAccountLabel(account, 'Kelechi Uba')).toBe(label);
+  });
+});
+
+describe('ledgerQuerySchema', () => {
+  it('reads several types from a comma list and defaults to today', () => {
+    expect(ledgerQuerySchema.parse({ types: 'hold,release' })).toMatchObject({
+      types: ['hold', 'release'],
+      period: 'today',
+      dir: 'older',
+    });
+  });
+  it('rejects unknown fields, unknown types and a wrong amount range', () => {
+    expect(ledgerQuerySchema.safeParse({ limit: '51' }).success).toBe(false);
+    expect(ledgerQuerySchema.safeParse({ types: 'bonus' }).success).toBe(false);
+    expect(
+      ledgerQuerySchema.safeParse({ minKobo: '500', maxKobo: '100' }).success,
+    ).toBe(false);
+  });
+  it('needs both dates for a custom period', () => {
+    expect(
+      ledgerQuerySchema.safeParse({ period: 'custom', from: '2026-12-01' })
+        .success,
+    ).toBe(false);
+    expect(
+      ledgerQuerySchema.safeParse({
+        period: 'custom',
+        from: '2026-12-01',
+        to: '2026-12-03',
+      }).success,
+    ).toBe(true);
   });
 });
