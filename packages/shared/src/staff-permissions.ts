@@ -65,6 +65,10 @@ export const STAFF_PERMISSIONS = [
   'expenses.record',
   'expenses.approve',
   'expenses.budget',
+  // Paystack reconciliation (Finance part 4, 2026-12-03): explain or apply
+  // exceptions and close days. Viewing needs finance.read. Admins hold it and
+  // can give it to others; no role has it by default.
+  'reconciliation.manage',
 ] as const;
 export type StaffPermission = (typeof STAFF_PERMISSIONS)[number];
 const staff = ['admin', 'manager', 'intake', 'warehouse', 'finance', 'support'];

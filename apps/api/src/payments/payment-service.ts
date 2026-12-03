@@ -7,6 +7,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
+import { collectWindow } from '../reconciliation/collect';
+import { matchDay } from '../reconciliation/match';
 import { z } from 'zod';
 import { paymentReturnUrl } from './payment-return-url';
 import {
@@ -382,9 +384,13 @@ export class PaymentService {
         ? 'bank'
         : 'review',
     );
+    // A repeat keeps the first credit time, so the day it counts on stays put.
     await this.ledger.db.payment.update({
       where: { id: payment.id },
-      data: { status: 'credited', verifiedAt: new Date() },
+      data: {
+        status: 'credited',
+        verifiedAt: payment.verifiedAt ?? new Date(),
+      },
     });
     await this.fundedNotice(payment);
   }
@@ -818,107 +824,33 @@ export class PaymentService {
           : null,
     });
   }
-  async reconcile(from: Date, to: Date) {
+  /**
+   * Applies a provider payment exactly as its webhook would: re-fetched from
+   * Paystack, verified, credited at most once (ledger idempotency key). Used
+   * by reconciliation when a notice never arrived (owner, 2026-12-03).
+   */
+  async applyProviderPayment(reference: string) {
     const provider = this.enabled();
-    const mismatches: { reference: string; reason: string }[] = [];
-    const references = await provider.listTransfers(from, to);
-    for (const reference of new Set(references)) {
-      try {
-        const transfer = await provider.verifyTransfer(reference);
-        if (
-          this.handlePurchasePayment &&
-          (await this.handlePurchasePayment(transfer, reference))
-        )
-          continue;
-        const owner = await this.ledger.db.virtualAccount.findUnique({
-          where: { customerCode: transfer.customerCode },
-        });
-        const payment = await this.ledger.db.payment.findUnique({
-          where: {
-            provider_providerRef: {
-              provider: 'paystack',
-              providerRef: reference,
-            },
-          },
-        });
-        const key = `paystack:${createHash('sha256').update(reference).digest('hex')}`;
-        const journal = await this.ledger.receiptForKey(key);
-        if (payment?.fundingMethod === 'checkout_transfer')
-          await this.validateTransferCheckout(transfer, reference, payment);
-        if (payment?.fundingMethod === 'card')
-          await this.validateCardPayment(transfer, reference, payment);
-        if (
-          !payment ||
-          (!['card', 'checkout_transfer'].includes(
-            payment.fundingMethod ?? '',
-          ) &&
-            (!owner || owner.userId !== payment.userId)) ||
-          transfer.reference !== reference ||
-          payment.status !== 'credited' ||
-          !journal ||
-          journal.walletId !== payment.walletId ||
-          journal.operation !== 'topup' ||
-          journal.amountKobo !== payment.creditKobo ||
-          payment.amountKobo !== BigInt(transfer.amountKobo) ||
-          transfer.feeKobo === null ||
-          payment.feeKobo !== BigInt(transfer.feeKobo) ||
-          transfer.domain !== 'test' ||
-          transfer.status !== 'success' ||
-          transfer.currency !== 'NGN' ||
-          (payment.fundingMethod === 'card'
-            ? transfer.channel !== 'card'
-            : payment.fundingMethod === 'checkout_transfer'
-              ? transfer.channel !== 'bank_transfer'
-              : transfer.channel !== 'dedicated_nuban')
-        )
-          mismatches.push({
-            reference,
-            reason: 'Provider payment and wallet credit do not match.',
-          });
-      } catch {
-        mismatches.push({
-          reference,
-          reason: 'Provider verification unavailable or invalid.',
-        });
-      }
-    }
-    // Also find local records absent from the provider response.
-    let cursor: string | undefined;
-    do {
-      const page = await this.ledger.db.payment.findMany({
-        where: { provider: 'paystack', createdAt: { gte: from, lt: to } },
-        orderBy: { id: 'asc' },
-        take: 50,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      });
-      for (const payment of page)
-        if (!references.includes(payment.providerRef))
-          mismatches.push({
-            reference: payment.providerRef,
-            reason: 'Local payment is absent from provider results.',
-          });
-      cursor = page.length === 50 ? page.at(-1)?.id : undefined;
-    } while (cursor);
-    const report = {
+    await this.credit(await provider.verifyTransfer(reference), reference);
+  }
+  /** Report-only check of a time window; daily records live in reconciliation. */
+  async reconcile(from: Date, to: Date) {
+    const collected = await collectWindow(
+      this.ledger.db,
+      this.enabled(),
+      from,
+      to,
+    );
+    const { exceptions } = matchDay(collected);
+    return {
       from: from.toISOString(),
       to: to.toISOString(),
-      checked: references.length,
-      mismatches,
-    };
-    await this.ledger.db.auditLog.create({
-      data: {
-        action: 'payments.reconciliation',
-        entityType: 'reconciliation',
-        entityId: from.toISOString(),
-        afterCiphertext: encryptPii(JSON.stringify(report), 'reconciliation'),
-      },
-    });
-    return {
-      from: report.from,
-      to: report.to,
-      checked: report.checked,
-      mismatchCount: mismatches.length,
-      mismatches,
+      checked: collected.listed.size,
+      mismatchCount: exceptions.length,
+      mismatches: exceptions.map((e) => ({
+        reference: e.reference,
+        reason: e.reason,
+      })),
     };
   }
 }

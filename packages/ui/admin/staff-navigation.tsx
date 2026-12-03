@@ -135,6 +135,8 @@ const groups: { label: string; items: Entry[] }[] = [
       },
       {
         label: 'Reconciliation',
+        section: 'finance',
+        tab: 'reconciliation',
         permission: 'finance.read',
         icon: ShieldCheck,
       },

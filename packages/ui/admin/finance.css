@@ -501,3 +501,212 @@
     line-height: 32px;
   }
 }
+/* Reconciliation with Paystack (Finance part 4, 2026-12-03). */
+.lv-rec {
+  display: grid;
+  gap: 16px;
+}
+.lv-rec-head {
+  align-items: flex-start;
+}
+.lv-rec-head h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+}
+.lv-rec-head p {
+  margin: 4px 0 0;
+}
+.lv-rec-check {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.lv-rec-check .agn-field {
+  margin: 0;
+}
+.lv-rec-kpis {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.lv-rec-table tbody tr {
+  cursor: pointer;
+}
+.lv-rec-num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lv-rec-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+  min-height: 44px;
+}
+.lv-setup-head p .lv-setup-pill {
+  vertical-align: middle;
+}
+.lv-rec-sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.lv-rec-side {
+  display: grid;
+  gap: 8px;
+}
+.lv-rec-side h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+.lv-rec-side dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+.lv-rec-side dt,
+.lv-rec-amounts dt {
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
+.lv-rec-side dd {
+  margin: 2px 0 0;
+  color: var(--color-ink);
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.lv-rec-side small {
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
+.lv-rec-callout {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid
+    color-mix(in srgb, var(--color-indigo-700) 18%, var(--color-surface));
+  border-radius: var(--radius-control);
+  background: var(--color-indigo-50);
+  color: var(--color-indigo-900);
+  font-size: 14px;
+}
+.lv-rec-items-head {
+  padding: 16px 16px 0;
+}
+.lv-rec-items-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+.lv-rec-items {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.lv-rec-items li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  border-top: 1px solid var(--color-line);
+}
+.lv-rec-items li[data-status='cleared'] {
+  background: var(--color-canvas);
+}
+.lv-rec-item-main {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.lv-rec-item-main b {
+  color: var(--color-ink);
+  font-size: 15px;
+}
+.lv-rec-item-main small {
+  color: var(--color-slate-600);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.lv-rec-item-main code {
+  font-size: 12px;
+}
+.lv-rec-item-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.lv-rec-amounts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(88px, auto));
+  gap: 12px;
+  margin: 0;
+  text-align: right;
+}
+.lv-rec-amounts dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lv-rec-item-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.lv-rec-mini {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lv-rec-mini li + li {
+  border-top: 1px solid var(--color-line);
+}
+.lv-rec-mini-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--color-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lv-rec-mini-row:hover span:first-child,
+.lv-rec-mini-row:focus-visible span:first-child {
+  text-decoration: underline;
+}
+@media (max-width: 760px) {
+  .lv-rec-sides,
+  .lv-rec-kpis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lv-rec-items li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .lv-rec-amounts {
+    justify-content: start;
+    text-align: left;
+  }
+  .lv-rec-item-actions {
+    justify-content: stretch;
+    flex-wrap: wrap;
+  }
+  .lv-rec-item-actions .agn-button {
+    flex: 1 1 160px;
+  }
+  .lv-rec-check {
+    width: 100%;
+  }
+  .lv-rec-check .agn-field {
+    flex: 1;
+  }
+}

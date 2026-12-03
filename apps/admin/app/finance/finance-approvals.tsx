@@ -17,8 +17,7 @@ import { Textarea } from '@auction-ng/ui/web/textarea';
 import { confirmationMatches } from '@auction-ng/ui/admin/confirm-dialog';
 import { fieldErrors, LoadState, useBatchLoad } from '../batches/batch-ui';
 
-// "Waiting for approval" and "Reconciliation with Paystack" on the Finance
-// overview (owner, 2026-12-03). Deciding uses each queue's own endpoint,
+// "Waiting for approval" on the Finance overview (owner, 2026-12-03). Deciding uses each queue's own endpoint,
 // which checks every rule again; this card adds no money logic.
 
 type Credentials = { apiUrl: string; accessToken: string; deviceId: string };
@@ -279,26 +278,5 @@ function ApprovalDialog({
         </div>
       </form>
     </Dialog>
-  );
-}
-
-/** Part 4 adds daily matching; until then nothing here looks like data. */
-export function Reconciliation() {
-  return (
-    <section
-      className="lv-setup-card lv-fin-card"
-      aria-labelledby="lv-fin-reconcile"
-    >
-      <header>
-        <h3 id="lv-fin-reconcile">Reconciliation with Paystack</h3>
-        <p className="lv-setup-muted">
-          A day closes when every transaction matches the ledger
-        </p>
-      </header>
-      <p className="lv-fin-empty">
-        Paystack matching isn’t set up yet. Daily checks against Paystack will
-        show here.
-      </p>
-    </section>
   );
 }

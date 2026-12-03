@@ -165,7 +165,9 @@ test('finance sees the P&L, wallets and budgets from real records', async ({
   await expect(kpi(page, 'Operating profit')).toContainText('₦970');
   await expect(kpi(page, 'Expenses')).toContainText('25% of ₦1,000 budget');
   await expect(kpi(page, 'Refunds')).toContainText('₦710');
-  await expect(kpi(page, 'Unreconciled')).toContainText('isn’t set up yet');
+  await expect(kpi(page, 'Unreconciled')).toContainText(
+    'Every checked day matches Paystack',
+  );
   await expect(pnlRow(page, 'Net sales')).toContainText('₦1,820');
   await expect(pnlRow(page, 'Cost of stock sold')).toContainText('(₦600)');
   await expect(pnlRow(page, 'Cancellation charges')).toContainText('₦50');
@@ -237,7 +239,7 @@ test('Finance opens on the overview, and reads well everywhere', async ({
     await page.locator('.lv-fin-approvals').scrollIntoViewIfNeeded();
     await shot(page, `overview-${width}-approvals`);
     await expect(
-      page.getByText('Paystack matching isn’t set up yet. Daily checks'),
+      page.getByText('No days checked yet. The first check runs tonight'),
     ).toBeVisible();
     await page
       .getByRole('heading', { name: 'Reconciliation with Paystack' })

@@ -70,7 +70,8 @@ async function main() {
         method: 'POST',
         redirect: 'error',
         headers: { Authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(120000),
+        // Every reference is verified with Paystack; a busy week takes a while.
+        signal: AbortSignal.timeout(900000),
       });
       if (!response.ok) throw new Error('Reconciliation failed.');
       const report = (await response.json()) as { mismatchCount?: unknown };
@@ -82,7 +83,7 @@ async function main() {
         throw new Error('Invalid reconciliation report.');
       if (report.mismatchCount > 0)
         console.warn(
-          'Paystack reconciliation found mismatches. Review the encrypted audit report.',
+          'Paystack reconciliation found payments that don’t match. Review them in Finance › Reconciliation.',
         );
       return { mismatchCount: report.mismatchCount };
     },

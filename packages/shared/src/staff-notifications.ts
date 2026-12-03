@@ -11,9 +11,11 @@ export function staffNotificationPermissions(
         ? permissions.includes('support.manage')
         : p === 'expenses.approve'
           ? permissions.includes('expenses.read')
-          : p === 'auctions.manage'
-            ? permissions.includes('inventory.read')
-            : true,
+          : p === 'reconciliation.manage'
+            ? permissions.includes('finance.read')
+            : p === 'auctions.manage'
+              ? permissions.includes('inventory.read')
+              : true,
   );
 }
 export function staffNotificationHref(
@@ -40,6 +42,7 @@ export const staffActivityKinds = [
   'email-group.review',
   'system.disk',
   'expense.review',
+  'reconciliation.exceptions',
 ] as const;
 export const staffActivityKindSchema = z.enum(staffActivityKinds);
 export const staffInboxItemSchema = z
