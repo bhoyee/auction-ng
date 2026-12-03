@@ -31,7 +31,9 @@ CREATE TABLE ledger_journals (
     'bid_engine', 'lot_close', 'storage_job', 'staff', 'buyer', 'system')),
   CONSTRAINT ledger_journals_after_check CHECK (
     (wallet_id IS NULL AND available_after_kobo IS NULL AND held_after_kobo IS NULL)
-    OR (wallet_id IS NOT NULL AND available_after_kobo >= 0 AND held_after_kobo >= 0))
+    OR (wallet_id IS NOT NULL AND available_after_kobo >= 0 AND held_after_kobo >= 0)
+    -- Backfilled rows whose order can't be proven (see below) store none.
+    OR (wallet_id IS NOT NULL AND available_after_kobo IS NULL AND held_after_kobo IS NULL))
 );
 ALTER SEQUENCE ledger_journal_seq OWNED BY ledger_journals.seq;
 CREATE INDEX ledger_journals_wallet_idx ON ledger_journals (wallet_id, seq);
@@ -43,15 +45,22 @@ CREATE INDEX ledger_journals_subject_idx ON ledger_journals (subject_id)
 CREATE TRIGGER ledger_journals_immutable BEFORE UPDATE OR DELETE ON ledger_journals
   FOR EACH ROW EXECUTE FUNCTION reject_ledger_mutation();
 
--- Backfill existing journals in the order they were written. Journals made
--- in one database transaction share created_at, so ctid (the table is
--- append-only) keeps their order. The type rules mirror
--- classifyLedgerJournal() in packages/shared/src/ledger-explorer.ts.
+-- Backfill existing journals by created_at, then ctid. created_at is when a
+-- database transaction began, not when it took the wallet lock, so two
+-- journals on one wallet can be out of order (and ctid is not reliable after
+-- a dump/restore). Balances-after are display only: where a running sum
+-- would go below zero the order is wrong, so that row stores none rather
+-- than a false figure. The cached balances below are exact sums either way.
+-- The type rules mirror classifyLedgerJournal() in packages/shared/src/ledger-explorer.ts.
 INSERT INTO ledger_journals (transaction_id, seq, wallet_id, created_at, kind,
   made_by, subject_id, amount_kobo, available_after_kobo, held_after_kobo)
-SELECT
-  t.id,
-  1000000 + row_number() OVER (ORDER BY t.created_at, t.ctid),
+SELECT transaction_id, seq, wallet_id, created_at, kind, made_by, subject_id,
+  amount_kobo,
+  CASE WHEN run_available >= 0 AND run_held >= 0 THEN run_available END,
+  CASE WHEN run_available >= 0 AND run_held >= 0 THEN run_held END
+FROM (SELECT
+  t.id AS transaction_id,
+  1000000 + row_number() OVER (ORDER BY t.created_at, t.ctid) AS seq,
   t.wallet_id,
   t.created_at,
   CASE
@@ -61,6 +70,7 @@ SELECT
     WHEN t.reference LIKE 'purchase:debit:%' THEN 'win'
     WHEN t.reference LIKE 'storage:%' THEN 'storage'
     WHEN t.reference LIKE 'staff-refund:%' THEN 'refund'
+    WHEN t.reference LIKE 'correction:%' THEN 'correction'
     WHEN t.operation = 'topup' THEN 'topup'
     WHEN t.operation = 'hold' THEN 'hold'
     WHEN t.operation = 'release' THEN 'release'
@@ -68,7 +78,7 @@ SELECT
     WHEN t.operation = 'refund' THEN 'refund'
     WHEN t.operation = 'payout' THEN 'withdrawal'
     ELSE 'correction'
-  END,
+  END AS kind,
   CASE
     WHEN t.reference LIKE 'auction-storage-%' THEN 'paystack'
     WHEN t.reference LIKE 'withdraw:hold:%' OR t.reference LIKE 'withdraw:cancel:%' THEN 'buyer'
@@ -77,30 +87,32 @@ SELECT
     WHEN t.reference LIKE 'paystack:%' OR t.reference LIKE 'purchase:credit:%' THEN 'paystack'
     WHEN t.reference LIKE 'purchase:debit:%' THEN 'buyer'
     WHEN t.reference LIKE 'storage:%' THEN 'storage_job'
-    WHEN t.reference LIKE 'staff-refund:%' THEN 'staff'
+    WHEN t.reference LIKE 'staff-refund:%' OR t.reference LIKE 'correction:%' THEN 'staff'
     WHEN t.reference LIKE 'settlement:%' THEN 'lot_close'
     WHEN t.reference LIKE 'bid-cancel:%' OR t.reference LIKE 'rebid:%' THEN 'staff'
     WHEN t.reference LIKE 'bid:%' OR t.reference LIKE 'prebid:%' THEN 'bid_engine'
     ELSE 'system'
-  END,
+  END AS made_by,
   CASE
     WHEN t.reference ~* '^(withdraw:[a-z]+|purchase:(credit|debit)|storage:[a-z]+|bid:[a-z]+):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(:|$)'
       THEN split_part(t.reference, ':', 3)::uuid
-    WHEN t.reference ~* '^(staff-refund|settlement|bid-cancel|rebid):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(:|$)'
+    WHEN t.reference ~* '^(staff-refund|correction|settlement|bid-cancel|rebid):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(:|$)'
       THEN split_part(t.reference, ':', 2)::uuid
-  END,
+  END AS subject_id,
   CASE
     WHEN t.operation = 'capture' THEN -t.amount_kobo
     WHEN t.available_delta_kobo IS NOT NULL THEN t.available_delta_kobo
     WHEN t.amount_kobo IS NOT NULL THEN t.amount_kobo
     ELSE (SELECT coalesce(sum(e.amount_kobo), 0) FROM ledger_entries e
           WHERE e.transaction_id = t.id AND e.side = 'debit')
-  END,
+  END AS amount_kobo,
   CASE WHEN t.wallet_id IS NOT NULL THEN sum(coalesce(t.available_delta_kobo, 0))
-    OVER (PARTITION BY t.wallet_id ORDER BY t.created_at, t.ctid ROWS UNBOUNDED PRECEDING) END,
+    OVER (PARTITION BY t.wallet_id ORDER BY t.created_at, t.ctid ROWS UNBOUNDED PRECEDING) END
+    AS run_available,
   CASE WHEN t.wallet_id IS NOT NULL THEN sum(coalesce(t.held_delta_kobo, 0))
     OVER (PARTITION BY t.wallet_id ORDER BY t.created_at, t.ctid ROWS UNBOUNDED PRECEDING) END
-FROM ledger_transactions t;
+    AS run_held
+FROM ledger_transactions t) backfill;
 SELECT setval('ledger_journal_seq',
   greatest((SELECT max(seq) FROM ledger_journals), 1000000));
 

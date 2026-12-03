@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import {
   formatBuyerNumber,
   formatNaira,
@@ -77,13 +77,22 @@ export class LedgerIntegrityService extends LotSetupBase {
   ): Promise<LedgerIntegrity> {
     const startedAt = new Date();
     const checks = await this.db.$transaction(
-      async (tx) => [
-        ...(await this.balances(tx)),
-        await this.journals(tx),
-        await this.winsInvoiced(tx),
-        await this.duplicates(tx, startedAt),
-        await this.paystack(tx),
-      ],
+      async (tx) => {
+        // One run at a time across API processes and worker retries.
+        const [lock] = await tx.$queryRaw<{ ok: boolean }[]>`
+          SELECT pg_try_advisory_xact_lock(hashtext('ledger-integrity')) AS ok`;
+        if (!lock?.ok)
+          throw new ConflictException(
+            'The ledger checks are already running. Try again in a minute.',
+          );
+        return [
+          ...(await this.balances(tx)),
+          await this.journals(tx),
+          await this.winsInvoiced(tx),
+          await this.duplicates(tx, startedAt),
+          await this.paystack(tx),
+        ];
+      },
       { isolationLevel: 'RepeatableRead', timeout: 600_000, maxWait: 10_000 },
     );
     const ok = checks.every((c) => c.ok);
@@ -197,7 +206,10 @@ export class LedgerIntegrityService extends LotSetupBase {
           sum(CASE WHEN side = 'debit' THEN amount_kobo ELSE -amount_kobo END) AS net
         FROM ledger_entries GROUP BY transaction_id) e ON e.transaction_id = t.id
       LEFT JOIN ledger_journals j ON j.transaction_id = t.id
+      -- A journal with no read row was posted by code that skipped the
+      -- journal record (e.g. an old API still running after a deploy).
       WHERE e.transaction_id IS NULL OR e.lines < 2 OR e.net <> 0
+        OR j.transaction_id IS NULL
       ORDER BY t.created_at DESC LIMIT 100`;
     const [count] = await tx.$queryRaw<{ c: bigint }[]>`
       SELECT count(*)::bigint AS c FROM ledger_transactions`;
@@ -205,7 +217,7 @@ export class LedgerIntegrityService extends LotSetupBase {
       'journals',
       !bad.length,
       bad.length
-        ? `${plural(bad.length, 'entry', 'entries')} don’t balance`
+        ? `${plural(bad.length, 'entry', 'entries')} don’t balance or have no entry number`
         : `${plural(Number(count?.c ?? 0n), 'entry', 'entries')} checked`,
       bad.map((b) => (b.seq === null ? b.id : ledgerNumber(b.seq))),
     );

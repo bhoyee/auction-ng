@@ -494,6 +494,40 @@ describe('integrity checks', () => {
   });
 });
 
+describe('integrity checks: missing entry numbers', () => {
+  it('flags a journal posted without its read row', async () => {
+    // Test database only: remove one read row the way an old API would leave
+    // it, then put it back.
+    const [row] = await ledger.db.$queryRaw<{ seq: bigint }[]>`
+      SELECT seq FROM ledger_journals WHERE wallet_id = ${other.walletId}::uuid LIMIT 1`;
+    expect(row).toBeDefined();
+    await ledger.db.$executeRawUnsafe(
+      'CREATE TABLE zz_kept_journal AS SELECT * FROM ledger_journals WHERE seq = ' +
+        String(row?.seq),
+    );
+    await ledger.db.$executeRawUnsafe(
+      'ALTER TABLE ledger_journals DISABLE TRIGGER USER',
+    );
+    try {
+      await ledger.db
+        .$executeRaw`DELETE FROM ledger_journals WHERE seq = ${row?.seq}`;
+      const result = await runChecks();
+      const journals = result.checks.find((c) => c.key === 'journals');
+      expect(journals?.ok).toBe(false);
+      expect(journals?.detail).toContain('no entry number');
+    } finally {
+      await ledger.db.$executeRawUnsafe(
+        'INSERT INTO ledger_journals SELECT * FROM zz_kept_journal',
+      );
+      await ledger.db.$executeRawUnsafe('DROP TABLE zz_kept_journal');
+      await ledger.db.$executeRawUnsafe(
+        'ALTER TABLE ledger_journals ENABLE TRIGGER USER',
+      );
+    }
+    expect((await runChecks()).ok).toBe(true);
+  });
+});
+
 describe('wallet demo seed', () => {
   it('leaves Kelechi Uba as in the mockup, once, however often it runs', async () => {
     const id = await seedWalletDemo(ledger);
