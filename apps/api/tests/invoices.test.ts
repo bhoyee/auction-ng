@@ -397,6 +397,12 @@ describe('refunds', () => {
     const row = await ledger.db.invoiceLine.findUniqueOrThrow({
       where: { id: inv.line.id },
     });
+    // Finance reports the item part of the refund without VAT.
+    const paid = await ledger.db.staffRefund.findFirstOrThrow({
+      where: { invoiceId: inv.id },
+    });
+    expect(paid.hammerKobo).toBe(row.refundedHammerKobo);
+    expect(paid.hammerKobo ?? 0n).toBeGreaterThan(0n);
     const stats = await ledger.db.batchStats.findUniqueOrThrow({
       where: { batchId: batch.id },
     });

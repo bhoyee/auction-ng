@@ -1,0 +1,264 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
+import {
+  financeOverviewSchema,
+  financeRange,
+  lagosMonth,
+  previousFinanceRange,
+  shiftMonth,
+} from '@auction-ng/shared';
+import { createApi } from '../src/app';
+import { LedgerService } from '../src/ledger/ledger-service';
+import { OverviewMaintenance } from '../src/staff-admin/overview-maintenance';
+import { encryptPii, hashPii } from '../src/security/pii';
+import { seedFinanceFixtures } from './finance-fixtures';
+
+// Finance overview (Finance part 3): every P&L line ties back to invoices,
+// refunds, batch costs, expenses and the wallet ledger, and reading it never
+// moves money.
+let app: Awaited<ReturnType<typeof createApi>>;
+let base = '';
+let ledger: LedgerService;
+type Who = { token: string; device: string; userId: string };
+let admin: Who, finance: Who, ledgerOnly: Who, support: Who;
+const month = lagosMonth();
+const previous = shiftMonth(month, -1);
+const at = (m: string, day: string, time = '12:00:00') =>
+  new Date(`${m}-${day}T${time}Z`);
+
+beforeAll(async () => {
+  const url = process.env.FINANCE_OVERVIEW_TEST_DATABASE_URL;
+  if (
+    process.env.NODE_ENV !== 'test' ||
+    !url ||
+    !/^\/auction_ng_test_[a-f0-9]{16}$/.test(new URL(url).pathname)
+  )
+    throw new Error('Isolated finance overview database required.');
+  app = await createApi({
+    databaseUrl: url,
+    mode: 'local',
+    origins: ['http://localhost:3301'],
+    emailProvider: { async sendCode() {} },
+  });
+  await app.listen(0, '127.0.0.1');
+  base = await app.getUrl();
+  ledger = new LedgerService(url);
+  admin = await person('admin');
+  finance = await person('finance');
+  support = await person('support');
+  ledgerOnly = await person('finance', ['finance.read', 'dashboard.view']);
+  await seedFinanceFixtures(ledger, {
+    month,
+    previous,
+    adminId: admin.userId,
+    financeId: finance.userId,
+  });
+}, 60_000);
+afterAll(async () => {
+  await ledger?.close();
+  await app?.close();
+});
+
+async function person(role: string, permissions?: string[]): Promise<Who> {
+  const email = `${randomUUID()}@example.test`;
+  const phone = `+234803${randomInt(1000000, 9999999)}`;
+  const token = randomBytes(32).toString('base64url');
+  const device = randomUUID();
+  const user = await ledger.db.user.create({
+    data: {
+      name: `Test ${role} ${randomUUID().slice(0, 4)}`,
+      role,
+      emailHash: hashPii(email, 'email'),
+      emailCiphertext: encryptPii(email, 'email'),
+      phoneHash: hashPii(phone, 'phone'),
+      phoneCiphertext: encryptPii(phone, 'phone'),
+      emailVerifiedAt: new Date(),
+      staffCredential: { create: { passwordHash: 'synthetic-not-a-login' } },
+      ...(permissions
+        ? {
+            staffMembership: {
+              create: {
+                role: {
+                  create: {
+                    name: 'Ledger only',
+                    key: 'ledger-only-' + randomUUID().slice(0, 8),
+                    permissions,
+                  },
+                },
+              },
+            },
+          }
+        : {}),
+    },
+  });
+  await ledger.db.authSession.create({
+    data: {
+      userId: user.id,
+      client: 'web',
+      staffAuthenticated: true,
+      familyId: randomUUID(),
+      deviceHash: hashPii(`web:${device}`, 'auth-device'),
+      accessHash: hashPii(token, 'auth-token'),
+      refreshHash: hashPii(randomUUID(), 'refresh'),
+      accessExpiresAt: new Date(Date.now() + 3600000),
+      expiresAt: new Date(Date.now() + 3600000),
+    },
+  });
+  return { token, device, userId: user.id };
+}
+async function overview(who: Who, from = month, to = month) {
+  const response = await fetch(
+    `${base}/admin/finance/overview?from=${from}&to=${to}`,
+    {
+      headers: {
+        Authorization: `Bearer ${who.token}`,
+        'X-Device-Id': who.device,
+      },
+    },
+  );
+  const json = (await response.json()) as unknown;
+  return { status: response.status, json };
+}
+const read = async (who: Who, from?: string, to?: string) => {
+  const r = await overview(who, from, to);
+  expect(r.status).toBe(200);
+  return financeOverviewSchema.parse(r.json);
+};
+
+describe('finance overview', () => {
+  it('says it is preparing before the first refresh, without figures', async () => {
+    const r = await read(finance);
+    expect(r.status).toBe('preparing');
+    expect(r.updatedAt).toBeNull();
+    expect(r.current.netSales).toBe(0);
+  });
+
+  it('ties every P&L line to invoices, refunds, costs and expenses', async () => {
+    const entries = await ledger.db.ledgerEntry.count();
+    await new OverviewMaintenance(ledger).refresh(true);
+    const r = await read(finance);
+    expect(r.status).toBe('ready');
+    expect(r.previousFrom).toBe(previous);
+    expect(r.toDate).toBe(true);
+    expect(r.current).toEqual({
+      auctionHammer: 120_000,
+      fixedPriceSales: 50_000,
+      premium: 18_000,
+      lotFees: 60_000,
+      storageFees: 0,
+      cancellationFees: 5_000,
+      refunds: 71_000,
+      netSales: 182_000,
+      netRevenue: 48_000,
+      // The returned item's cost is left out.
+      stockCost: 60_000,
+      grossProfit: 122_000,
+      // Pending, rejected and voided expenses are left out.
+      expenses: 25_000,
+      operatingProfit: 97_000,
+      lotsSold: 2,
+      lotsWithoutCost: 1,
+    });
+    // The older refund has no item split: amount less fees is used.
+    expect(r.previous).toMatchObject({
+      auctionHammer: 40_000,
+      refunds: 10_000,
+      netSales: 66_000,
+      netRevenue: 35_000,
+      stockCost: 30_000,
+      grossProfit: 36_000,
+      expenses: 15_000,
+      operatingProfit: 21_000,
+    });
+    // Net revenue matches the invoice tables directly.
+    const [direct] = await ledger.db.$queryRaw<{ v: bigint }[]>`
+      SELECT (sum(premium_kobo + lot_fee_kobo))::bigint AS v FROM invoices
+      WHERE status IN ('paid','refunded') AND created_at >= ${at(month, '01', '00:00:00')}`;
+    // Plus fee refunds, less the cancellation charge (not on an invoice).
+    expect(BigInt(r.current.netRevenue + 35_000 - 5_000)).toBe(direct?.v);
+    expect(r.chart).toHaveLength(12);
+    expect(r.chart.at(-1)).toEqual({
+      month,
+      premium: 18_000,
+      lotFees: 60_000,
+      storageFees: 0,
+      cancellationFees: 5_000,
+    });
+    // Reading and refreshing never moves money.
+    expect(await ledger.db.ledgerEntry.count()).toBe(entries);
+  });
+
+  it('shows wallet flows and a float equal to the wallet balances', async () => {
+    const r = await read(admin);
+    expect(r.wallets).toEqual({
+      available: 301_625,
+      held: 0,
+      topups: 500_000,
+      paidItems: 148_375,
+      withdrawn: 70_000,
+      walletRefunds: 20_000,
+    });
+    const wallet = await ledger.db.wallet.findFirstOrThrow();
+    const balance = await ledger.balances(wallet.id);
+    expect(BigInt(r.wallets.available)).toBe(balance.availableKobo);
+  });
+
+  it('adds up budgets for staff who may read expenses, only', async () => {
+    const r = await read(finance);
+    expect(r.canRecordExpense).toBe(true);
+    expect(r.budget?.budgetKobo).toBe(100_000);
+    expect(r.budget?.spentKobo).toBe(25_000);
+    expect(r.budget?.categories[0]).toMatchObject({
+      name: 'Rent',
+      budgetKobo: 100_000,
+      spentKobo: 25_000,
+    });
+    const limited = await read(ledgerOnly);
+    expect(limited.budget).toBeNull();
+    expect(limited.canRecordExpense).toBe(false);
+    expect(limited.current.netSales).toBe(182_000);
+  });
+
+  it('covers longer ranges against the equal-length range before', async () => {
+    const r = await read(finance, previous, month);
+    expect(r.previousFrom).toBe(shiftMonth(month, -3));
+    expect(r.current.netSales).toBe(182_000 + 66_000);
+    expect(r.current.expenses).toBe(40_000);
+    expect(r.previous.netSales).toBe(0);
+  });
+
+  it('refuses staff without finance access and bad ranges', async () => {
+    expect((await overview(support)).status).toBe(403);
+    expect((await overview(finance, month, previous)).status).toBe(400);
+    expect((await overview(finance, '2020-01', '2026-12')).status).toBe(400);
+    expect((await overview(finance, '2026-13', '2026-13')).status).toBe(400);
+  });
+});
+
+describe('finance periods', () => {
+  it('works out Lagos months, quarters and the period before', () => {
+    // 31 Dec 23:30 UTC is already 1 January in Lagos.
+    const newYear = new Date('2026-12-31T23:30:00Z');
+    expect(financeRange('this-month', newYear)).toEqual({
+      from: '2027-01',
+      to: '2027-01',
+    });
+    expect(financeRange('last-month', newYear)).toEqual({
+      from: '2026-12',
+      to: '2026-12',
+    });
+    const may = new Date('2026-05-15T12:00:00Z');
+    expect(financeRange('this-quarter', may)).toEqual({
+      from: '2026-04',
+      to: '2026-05',
+    });
+    expect(financeRange('this-year', may)).toEqual({
+      from: '2026-01',
+      to: '2026-05',
+    });
+    expect(previousFinanceRange('2026-01', '2026-03')).toEqual({
+      from: '2025-10',
+      to: '2025-12',
+    });
+  });
+});
