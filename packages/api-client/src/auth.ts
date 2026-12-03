@@ -40,6 +40,10 @@ export async function apiErrorFromResponse(response: Response) {
     'TWO_FACTOR_INVALID',
     'PURCHASE_UNLOCK_REQUIRED',
     'WITHDRAWAL_IN_PROGRESS',
+    'BVN_ALREADY_LINKED',
+    'BANK_ACCOUNT_ALREADY_LINKED',
+    'WITHDRAWAL_ACCOUNT_HELD',
+    'WITHDRAWAL_BUYER_SUSPENDED',
   ].includes(String(record.code))
     ? String(record.code)
     : undefined;
@@ -48,7 +52,11 @@ export async function apiErrorFromResponse(response: Response) {
     code,
     undefined,
     (code === 'PURCHASE_UNLOCK_REQUIRED' ||
-      code === 'WITHDRAWAL_IN_PROGRESS') &&
+      code === 'WITHDRAWAL_IN_PROGRESS' ||
+      code === 'BVN_ALREADY_LINKED' ||
+      code === 'BANK_ACCOUNT_ALREADY_LINKED' ||
+      code === 'WITHDRAWAL_ACCOUNT_HELD' ||
+      code === 'WITHDRAWAL_BUYER_SUSPENDED') &&
       typeof record.message === 'string'
       ? record.message
       : undefined,

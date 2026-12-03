@@ -1,4 +1,4 @@
-﻿import { beforeAll, afterAll, it, expect, vi } from 'vitest';
+﻿import { beforeAll, afterAll, describe, it, expect, vi } from 'vitest';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { LedgerService } from '../src/ledger/ledger-service';
 import { WithdrawalService } from '../src/withdrawals/withdrawal-service';
@@ -1705,4 +1705,103 @@ it('matches a retried start after the session is refreshed on the same device', 
   expect(
     await ledger.db.withdrawal.count({ where: { userId: f.user.id } }),
   ).toBe(1);
+});
+describe('one BVN and one bank account per buyer', () => {
+  const digits = (n: number) =>
+    String(
+      (BigInt('0x' + randomBytes(6).toString('hex')) %
+        (9n * 10n ** BigInt(n - 1))) +
+        10n ** BigInt(n - 1),
+    );
+  async function buyer() {
+    const email = randomUUID() + '@example.test';
+    return ledger.db.user.create({
+      data: {
+        name: 'Linked check',
+        emailHash: hashPii(email, 'email'),
+        emailCiphertext: encryptPii(email, 'email'),
+        emailVerifiedAt: new Date(),
+      },
+    });
+  }
+  function flowCounting() {
+    const calls = { resolve: 0 };
+    const provider = {
+      async resolvePayoutAccount() {
+        calls.resolve++;
+        return { accountName: 'AMINA YUSUF', bankName: 'Synthetic bank' };
+      },
+      async payoutCustomer() {
+        return 'CUS_' + randomUUID().replaceAll('-', '');
+      },
+      async validatePayoutCustomer() {},
+      async verifyPayoutCustomer() {
+        return false;
+      },
+    } as unknown as PaymentProvider;
+    return {
+      calls,
+      flow: new WithdrawalService(ledger, auth, provider, { enabled: true }),
+    };
+  }
+  const input = (bvn: string, accountNumber: string) => ({
+    bankCode: '058',
+    accountNumber,
+    bvn,
+    firstName: 'Amina',
+    lastName: 'Yusuf',
+    consent: true as const,
+  });
+  const code = (promise: Promise<unknown>) =>
+    promise.then(
+      () => 'accepted',
+      (error: unknown) =>
+        (error as { getResponse?: () => { code?: string } }).getResponse?.()
+          .code ?? 'other',
+    );
+
+  it('refuses a BVN or account already linked to another buyer before calling Paystack, with no penalty', async () => {
+    const { flow, calls } = flowCounting();
+    const [first, second] = [await buyer(), await buyer()];
+    const bvn = digits(11),
+      account = digits(10);
+    await flow.verifyBank(first.id, input(bvn, account));
+    expect(calls.resolve).toBe(1);
+
+    // Same BVN, another bank account (e.g. a second bank): refused.
+    expect(await code(flow.verifyBank(second.id, input(bvn, digits(10))))).toBe(
+      'BVN_ALREADY_LINKED',
+    );
+    // Another BVN, the same bank account: refused.
+    expect(
+      await code(flow.verifyBank(second.id, input(digits(11), account))),
+    ).toBe('BANK_ACCOUNT_ALREADY_LINKED');
+    expect(calls.resolve).toBe(1);
+    const after = await ledger.db.user.findUniqueOrThrow({
+      where: { id: second.id },
+    });
+    expect(after.bvnHash).toBeNull();
+    expect(after.status).toBe(first.status);
+    expect(
+      await ledger.db.withdrawalBank.count({ where: { userId: second.id } }),
+    ).toBe(0);
+
+    // Trying was not an offence: their own details still work.
+    const own = await flow.verifyBank(second.id, input(digits(11), digits(10)));
+    expect(own.status).toBe('pending');
+  });
+
+  it('lets exactly one of two buyers racing with the same BVN keep it', async () => {
+    const { flow } = flowCounting();
+    const [a, b] = [await buyer(), await buyer()];
+    const bvn = digits(11);
+    const results = await Promise.all([
+      code(flow.verifyBank(a.id, input(bvn, digits(10)))),
+      code(flow.verifyBank(b.id, input(bvn, digits(10)))),
+    ]);
+    expect(results.sort()).toEqual(['BVN_ALREADY_LINKED', 'accepted']);
+    expect(
+      await ledger.db.user.count({ where: { bvnHash: hashPii(bvn, 'bvn') } }),
+    ).toBe(1);
+  });
 });

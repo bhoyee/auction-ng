@@ -4,6 +4,7 @@ import {
   withdrawalAttempt,
   withdrawalStartError,
   withdrawalConfirmationError,
+  bankVerificationError,
 } from '../apps/mobile/lib/withdrawal-attempt';
 import { ApiError } from '../packages/api-client/src/auth';
 
@@ -83,4 +84,14 @@ it('snapshots the first request and returns stable exact retry values', () => {
   expect(first).toEqual(original);
   expect(first).not.toBe(original);
   expect(withdrawalAttempt(first, original)).toEqual(first);
+});
+it('explains an already-linked BVN or bank account and a busy bank service', () => {
+  expect(bankVerificationError(new ApiError(409, 'BVN_ALREADY_LINKED'))).toBe(
+    'This BVN is already linked to another GiddyDeal account. Contact support.',
+  );
+  expect(
+    bankVerificationError(new ApiError(409, 'BANK_ACCOUNT_ALREADY_LINKED')),
+  ).toContain('bank account is already linked');
+  expect(bankVerificationError(new ApiError(503))).toContain('busy');
+  expect(bankVerificationError(new Error('private'))).not.toContain('private');
 });

@@ -32,6 +32,7 @@ import {
   withdrawalStartError,
   withdrawalConfirmationError,
   isWithdrawalInProgress,
+  bankVerificationError,
 } from '../lib/withdrawal-attempt';
 export default function WithdrawScreen() {
   const { manager, session, online } = useSession();
@@ -291,10 +292,8 @@ export default function WithdrawScreen() {
         setAccount('');
         overview.refresh();
       }
-    } catch {
-      showError(
-        'Bank verification could not be completed. Check the details and retry.',
-      );
+    } catch (error) {
+      showError(bankVerificationError(error));
     } finally {
       setBusy(false);
     }

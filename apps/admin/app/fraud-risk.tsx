@@ -1,5 +1,11 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 import {
   RISK_RULE_ACTIONS,
@@ -20,7 +26,7 @@ import { Dialog } from '@auction-ng/ui/web/dialog';
 import { Select } from '@auction-ng/ui/web/select';
 import { Textarea } from '@auction-ng/ui/web/textarea';
 import { Input } from '@auction-ng/ui/web/input';
-import { ShieldAlert } from '@auction-ng/ui/web/icons';
+import { Info, ShieldAlert } from '@auction-ng/ui/web/icons';
 
 type Credentials = { apiUrl: string; accessToken: string; deviceId: string };
 type Client = ReturnType<typeof createRiskClient>;
@@ -382,7 +388,7 @@ function ListState({
     return (
       <div className="lv-risk-state" role="alert">
         <p>{error}</p>
-        <Button variant="secondary" onClick={onRetry}>
+        <Button variant="primary" onClick={onRetry}>
           Try again
         </Button>
       </div>
@@ -396,6 +402,39 @@ function ListState({
       </div>
     );
   return null;
+}
+
+/** Cursor pages of 20; says how many are shown once all are loaded. */
+function MoreButton({
+  page,
+  noun,
+}: {
+  page: {
+    items?: unknown[];
+    next: string | null;
+    loading: boolean;
+    read: (cursor?: string) => void;
+  };
+  noun: string;
+}) {
+  if (!page.items?.length) return null;
+  return (
+    <div className="lv-risk-more">
+      <span>
+        Showing {page.items.length}{' '}
+        {page.items.length === 1 ? noun.slice(0, -1) : noun}
+      </span>
+      {page.next && (
+        <Button
+          variant="ghost"
+          disabled={page.loading}
+          onClick={() => page.read(page.next ?? undefined)}
+        >
+          {page.loading ? 'Loading…' : 'Show 20 more'}
+        </Button>
+      )}
+    </div>
+  );
 }
 
 function FlagsPanel({
@@ -512,15 +551,7 @@ function FlagsPanel({
           ))}
         </ul>
       )}
-      {page.next && (
-        <Button
-          variant="secondary"
-          disabled={page.loading}
-          onClick={() => page.read(page.next ?? undefined)}
-        >
-          Show more flags
-        </Button>
-      )}
+      <MoreButton page={page} noun="flags" />
     </div>
   );
 }
@@ -590,15 +621,7 @@ function AccountsPanel({
           ))}
         </ul>
       )}
-      {page.next && (
-        <Button
-          variant="secondary"
-          disabled={page.loading}
-          onClick={() => page.read(page.next ?? undefined)}
-        >
-          Show more
-        </Button>
-      )}
+      <MoreButton page={page} noun="accounts" />
     </div>
   );
 }
@@ -660,16 +683,21 @@ function StrikesPanel({
                   <Actions
                     online={online}
                     onDone={onDone}
-                    actions={[
+                    groups={[
                       {
-                        label: 'Revoke strike',
-                        confirm: 'Revoke strike',
-                        run: (note) =>
-                          client.revokeStrike({
-                            id: s.id,
-                            note,
-                            idempotencyKey: crypto.randomUUID(),
-                          }),
+                        actions: [
+                          {
+                            label: 'Revoke strike',
+                            confirm: 'Revoke strike',
+                            tone: 'success',
+                            run: (note) =>
+                              client.revokeStrike({
+                                id: s.id,
+                                note,
+                                idempotencyKey: crypto.randomUUID(),
+                              }),
+                          },
+                        ],
                       },
                     ]}
                   />
@@ -679,44 +707,48 @@ function StrikesPanel({
           ))}
         </ul>
       )}
-      {page.next && (
-        <Button
-          variant="secondary"
-          disabled={page.loading}
-          onClick={() => page.read(page.next ?? undefined)}
-        >
-          Show more strikes
-        </Button>
-      )}
+      <MoreButton page={page} noun="strikes" />
     </div>
   );
 }
 
+// Action colours (owner, 2026-12-03): no white buttons. Solid indigo moves
+// work forward, green restores, red restricts, ghost backs off quietly.
+type Tone = 'primary' | 'ghost' | 'danger' | 'success';
 type Pending = {
   label: string;
   confirm: string;
-  danger?: boolean;
+  tone: Tone;
   run: (note: string) => Promise<{ message: string }>;
 };
+type Group = { label?: string; actions: (Pending | false)[] };
 function Actions({
   online,
-  actions,
+  groups,
   onDone,
+  footer = false,
 }: {
   online: boolean;
-  actions: (Pending | false)[];
+  groups: Group[];
   onDone: (message: string) => void;
+  footer?: boolean;
 }) {
   const [pending, setPending] = useState<Pending>();
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const list = actions.filter((a): a is Pending => !!a);
-  if (!list.length) return null;
+  const shown = groups
+    .map((g) => ({
+      ...g,
+      actions: g.actions.filter((a): a is Pending => !!a),
+    }))
+    .filter((g) => g.actions.length);
+  if (!shown.length) return null;
+  const className = footer ? 'lv-risk-footer' : 'lv-risk-inline';
   if (pending)
     return (
       <form
-        className="lv-risk-action-form"
+        className={className}
         onSubmit={(e) => {
           e.preventDefault();
           setBusy(true);
@@ -748,17 +780,17 @@ function Actions({
             {error}
           </p>
         )}
-        <div className="lv-risk-actions">
+        <div className="lv-risk-buttons">
           <Button
             type="submit"
-            variant={pending.danger ? 'danger' : 'primary'}
+            variant={pending.tone === 'ghost' ? 'primary' : pending.tone}
             disabled={busy || !online || note.trim().length < 5}
           >
             {pending.confirm}
           </Button>
           <Button
             type="button"
-            variant="secondary"
+            variant="ghost"
             disabled={busy}
             onClick={() => {
               setPending(undefined);
@@ -771,16 +803,23 @@ function Actions({
       </form>
     );
   return (
-    <div className="lv-risk-actions">
-      {list.map((a) => (
-        <Button
-          key={a.label}
-          variant={a.danger ? 'danger' : 'secondary'}
-          disabled={!online}
-          onClick={() => setPending(a)}
-        >
-          {a.label}
-        </Button>
+    <div className={className}>
+      {shown.map((g) => (
+        <div className="lv-risk-group" key={g.label ?? 'actions'}>
+          {g.label && <span className="lv-risk-group-label">{g.label}</span>}
+          <div className="lv-risk-buttons">
+            {g.actions.map((a) => (
+              <Button
+                key={a.label}
+                variant={a.tone}
+                disabled={!online}
+                onClick={() => setPending(a)}
+              >
+                {a.label}
+              </Button>
+            ))}
+          </div>
+        </div>
       ))}
     </div>
   );
@@ -790,7 +829,7 @@ function buyerActions(
   credentials: Credentials,
   buyer: { id: string; status: string; updatedAt: string },
   canBuyers: boolean,
-): (Pending | false)[] {
+): Pending[] {
   if (!canBuyers) return [];
   const staff = createStaffAdminClient(credentials.apiUrl, credentials);
   const run =
@@ -809,27 +848,244 @@ function buyerActions(
     {
       label: 'Add strike',
       confirm: 'Add strike',
-      danger: true,
+      tone: 'danger',
       run: run(
         'strike',
         'Strike added. Three active strikes suspend the account.',
       ),
     },
-    buyer.status !== 'suspended' && {
-      label: 'Suspend',
-      confirm: 'Suspend account',
-      danger: true,
-      run: run(
-        'suspend',
-        'Account suspended. Bidding, Buy Now and withdrawals are blocked.',
-      ),
+    buyer.status === 'suspended'
+      ? {
+          label: 'Reactivate',
+          confirm: 'Reactivate account',
+          tone: 'success',
+          run: run('activate', 'Account reactivated.'),
+        }
+      : {
+          label: 'Suspend',
+          confirm: 'Suspend account',
+          tone: 'danger',
+          run: run(
+            'suspend',
+            'Account suspended. Bidding, Buy Now and withdrawals are blocked.',
+          ),
+        },
+  ];
+}
+
+/**
+ * Account and buyer actions from the account's current state, shared by both
+ * pop-ups so neither offers a change that is already in place (2026-12-03).
+ */
+function accountGroups(
+  client: Client,
+  credentials: Credentials,
+  data: RiskAccount,
+  canManage: boolean,
+  canBuyers: boolean,
+): Group[] {
+  const act =
+    (operation: 'watch' | 'unwatch' | 'hold_withdrawals' | 'release_hold') =>
+    (note: string) =>
+      client.accountAction({
+        userId: data.buyer.id,
+        operation,
+        note,
+        idempotencyKey: crypto.randomUUID(),
+      });
+  return [
+    {
+      label: 'Account',
+      actions: canManage
+        ? [
+            data.watchedAt
+              ? {
+                  label: 'Stop watching',
+                  confirm: 'Stop watching',
+                  tone: 'ghost',
+                  run: act('unwatch'),
+                }
+              : {
+                  label: 'Watch account',
+                  confirm: 'Watch account',
+                  tone: 'primary',
+                  run: act('watch'),
+                },
+            data.withdrawalsHeldAt
+              ? {
+                  label: 'Release withdrawal hold',
+                  confirm: 'Release hold',
+                  tone: 'success',
+                  run: act('release_hold'),
+                }
+              : {
+                  label: 'Hold withdrawals',
+                  confirm: 'Hold withdrawals',
+                  tone: 'danger',
+                  run: act('hold_withdrawals'),
+                },
+          ]
+        : [],
     },
-    buyer.status === 'suspended' && {
-      label: 'Reactivate',
-      confirm: 'Reactivate account',
-      run: run('activate', 'Account reactivated.'),
+    {
+      label: 'Buyer',
+      actions: buyerActions(credentials, data.buyer, canBuyers),
     },
   ];
+}
+
+function useRiskAccount(client: Client, userId: string, version: number) {
+  const [data, setData] = useState<RiskAccount>();
+  const [error, setError] = useState('');
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setError('');
+    client
+      .account(userId)
+      .then((value) => active && setData(value))
+      .catch((cause: unknown) => {
+        unauthorized(cause);
+        if (active) setError(problem(cause));
+      });
+    return () => {
+      active = false;
+    };
+  }, [client, userId, version, again]);
+  return { data, error, retry: () => setAgain((v) => v + 1) };
+}
+
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase() ?? '')
+    .join('') || '?';
+
+function Identity({
+  buyer,
+  children,
+}: {
+  buyer: { name: string; email: string };
+  children?: ReactNode;
+}) {
+  return (
+    <div className="lv-risk-identity">
+      <span className="lv-risk-avatar" aria-hidden="true">
+        {initials(buyer.name)}
+      </span>
+      <span className="lv-risk-identity-text">
+        <strong>{buyer.name}</strong>
+        <small>{buyer.email}</small>
+      </span>
+      {children}
+    </div>
+  );
+}
+
+function StatusTiles({ data }: { data: RiskAccount }) {
+  const suspended = data.buyer.status === 'suspended';
+  const tiles: [string, string, 'good' | 'bad' | 'neutral', string?][] = [
+    [
+      'Account',
+      suspended ? 'Suspended' : 'Active',
+      suspended ? 'bad' : 'good',
+      suspended && data.suspendedByRule
+        ? 'By rule: ' + ruleLabel(data.suspendedByRule)
+        : undefined,
+    ],
+    [
+      'Withdrawals',
+      data.withdrawalsHeldAt ? 'On hold' : 'Not held',
+      data.withdrawalsHeldAt ? 'bad' : 'good',
+      data.withdrawalsHeldAt
+        ? 'Since ' + when(data.withdrawalsHeldAt)
+        : undefined,
+    ],
+    [
+      'Watched',
+      data.watchedAt ? 'Yes' : 'No',
+      data.watchedAt ? 'bad' : 'neutral',
+      data.watchedAt ? 'Since ' + when(data.watchedAt) : undefined,
+    ],
+    [
+      'Strikes',
+      `${data.activeStrikes} of 3`,
+      data.activeStrikes ? 'bad' : 'neutral',
+      'Three suspend the account',
+    ],
+  ];
+  return (
+    <dl className="lv-risk-tiles">
+      {tiles.map(([label, value, tone, note]) => (
+        <div key={label} data-tone={tone}>
+          <dt>{label}</dt>
+          <dd>
+            <span className="lv-risk-dot" aria-hidden="true" />
+            {value}
+          </dd>
+          {note && <dd className="lv-risk-tile-note">{note}</dd>}
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function AccountState({
+  error,
+  onRetry,
+}: {
+  error: string;
+  onRetry: () => void;
+}) {
+  return error ? (
+    <div className="lv-risk-callout" data-tone="danger" role="alert">
+      <p>{error}</p>
+      <Button variant="ghost" onClick={onRetry}>
+        Try again
+      </Button>
+    </div>
+  ) : (
+    <div
+      className="lv-risk-skeleton lv-risk-skeleton--tiles"
+      aria-label="Loading account"
+    />
+  );
+}
+
+/** A list inside a pop-up: scrolls on its own, says when it's capped. */
+function SheetList({
+  title,
+  count,
+  empty,
+  children,
+}: {
+  title: string;
+  count: number;
+  empty: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="lv-risk-section">
+      <h3>
+        {title}
+        <span className="lv-risk-tab-count">{count}</span>
+      </h3>
+      {count ? (
+        <>
+          <ul className="lv-risk-sheet-list" tabIndex={0} aria-label={title}>
+            {children}
+          </ul>
+          {count >= 20 && (
+            <p className="lv-risk-hint">Showing the latest 20.</p>
+          )}
+        </>
+      ) : (
+        <p className="lv-risk-hint">{empty}</p>
+      )}
+    </section>
+  );
 }
 
 function FlagDetail({
@@ -851,13 +1107,7 @@ function FlagDetail({
   onDone: (message: string) => void;
   onOpenAccount: (userId: string) => void;
 }) {
-  const account = (operation: 'watch' | 'hold_withdrawals') => (note: string) =>
-    client.accountAction({
-      userId: flag.buyer.id,
-      operation,
-      note,
-      idempotencyKey: crypto.randomUUID(),
-    });
+  const account = useRiskAccount(client, flag.buyer.id, 0);
   const resolve = (decision: 'dismissed' | 'actioned') => (note: string) =>
     client.resolveFlag({
       id: flag.id,
@@ -870,85 +1120,101 @@ function FlagDetail({
       <p className="lv-risk-meta">
         <span className="lv-risk-chip" data-severity={flag.severity}>
           {severityLabel[flag.severity]}
-        </span>{' '}
-        {autoText[flag.autoAction]} · {when(flag.createdAt)}
+        </span>
+        <span>
+          {autoText[flag.autoAction]} · {when(flag.createdAt)}
+        </span>
       </p>
-      <p>{RISK_RULE_INFO[flag.ruleKey].description}</p>
-      <h3>Buyer</h3>
-      <p>
-        <strong>{flag.buyer.name}</strong> · {flag.buyer.email}
-        {flag.buyer.status === 'suspended' ? ' · Suspended' : ''}
-      </p>
-      <Button variant="secondary" onClick={() => onOpenAccount(flag.buyer.id)}>
-        <ShieldAlert size={18} aria-hidden="true" />
-        View buyer risk
-      </Button>
-      {!!flag.related.length && (
-        <>
-          <h3>Linked accounts</h3>
-          <ul className="lv-risk-plain">
-            {flag.related.map((r) => (
-              <li key={r.id}>
-                {r.name} · {r.email}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      <h3>What happened</h3>
-      <dl className="lv-risk-evidence">
-        {flag.evidence.map((e) => (
-          <div key={e.label}>
-            <dt>{e.label}</dt>
-            <dd>
-              {/^\d{4}-\d{2}-\d{2}T/.test(e.value) ? when(e.value) : e.value}
-            </dd>
-          </div>
-        ))}
-      </dl>
-      {flag.autoAction === 'held' && (
-        <p className="lv-risk-hint">
-          The withdrawal waits in Finance → Withdrawals for approval or
-          rejection. Rejecting returns the money to the buyer’s wallet.
-        </p>
-      )}
-      {flag.status === 'open' ? (
-        <Actions
-          online={online}
-          onDone={onDone}
-          actions={[
-            canManage && {
-              label: 'Dismiss as false alarm',
-              confirm: 'Dismiss flag',
-              run: resolve('dismissed'),
-            },
-            canManage && {
-              label: 'Mark as dealt with',
-              confirm: 'Close flag',
-              run: resolve('actioned'),
-            },
-            canManage && {
-              label: 'Watch account',
-              confirm: 'Watch account',
-              run: account('watch'),
-            },
-            canManage && {
-              label: 'Hold withdrawals',
-              confirm: 'Hold withdrawals',
-              danger: true,
-              run: account('hold_withdrawals'),
-            },
-            ...buyerActions(credentials, flag.buyer, canBuyers),
-          ]}
-        />
+      <p className="lv-risk-lead">{RISK_RULE_INFO[flag.ruleKey].description}</p>
+      <Identity buyer={flag.buyer}>
+        <Button variant="ghost" onClick={() => onOpenAccount(flag.buyer.id)}>
+          <ShieldAlert size={18} aria-hidden="true" />
+          View buyer risk
+        </Button>
+      </Identity>
+      {account.data ? (
+        <StatusTiles data={account.data} />
       ) : (
-        <p className="lv-risk-hint">
-          {flag.status === 'dismissed' ? 'Dismissed' : 'Dealt with'}
-          {flag.resolvedBy ? ' by ' + flag.resolvedBy : ''}
-          {flag.resolvedAt ? ' · ' + when(flag.resolvedAt) : ''}
-          {flag.note ? ' · ' + flag.note : ''}
-        </p>
+        <AccountState error={account.error} onRetry={account.retry} />
       )}
+      <section className="lv-risk-section">
+        <h3>What happened</h3>
+        <dl className="lv-risk-evidence">
+          {flag.evidence.map((e) => (
+            <div key={e.label}>
+              <dt>{e.label}</dt>
+              <dd>
+                {/^\d{4}-\d{2}-\d{2}T/.test(e.value) ? when(e.value) : e.value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+      {flag.autoAction === 'held' && (
+        <div className="lv-risk-callout">
+          <Info size={20} aria-hidden="true" />
+          <p>
+            The withdrawal waits in Finance → Waiting for approval. Rejecting it
+            returns the money to the buyer’s wallet.
+          </p>
+        </div>
+      )}
+      {!!flag.related.length && (
+        <SheetList title="Linked accounts" count={flag.related.length} empty="">
+          {flag.related.map((r) => (
+            <li key={r.id}>
+              <strong>{r.name}</strong>
+              <small>{r.email}</small>
+            </li>
+          ))}
+        </SheetList>
+      )}
+      {flag.status !== 'open' && (
+        <div className="lv-risk-callout" data-tone="neutral">
+          <p>
+            {flag.status === 'dismissed' ? 'Dismissed' : 'Dealt with'}
+            {flag.resolvedBy ? ' by ' + flag.resolvedBy : ''}
+            {flag.resolvedAt ? ' · ' + when(flag.resolvedAt) : ''}
+            {flag.note ? ' · ' + flag.note : ''}
+          </p>
+        </div>
+      )}
+      <Actions
+        footer
+        online={online}
+        onDone={onDone}
+        groups={[
+          {
+            label: 'Flag',
+            actions:
+              flag.status === 'open' && canManage
+                ? [
+                    {
+                      label: 'Mark as dealt with',
+                      confirm: 'Close flag',
+                      tone: 'primary',
+                      run: resolve('actioned'),
+                    },
+                    {
+                      label: 'Dismiss as false alarm',
+                      confirm: 'Dismiss flag',
+                      tone: 'ghost',
+                      run: resolve('dismissed'),
+                    },
+                  ]
+                : [],
+          },
+          ...(account.data
+            ? accountGroups(
+                client,
+                credentials,
+                account.data,
+                canManage,
+                canBuyers,
+              )
+            : []),
+        ]}
+      />
     </div>
   );
 }
@@ -972,148 +1238,85 @@ function AccountDetail({
   version: number;
   onDone: (message: string) => void;
 }) {
-  const [data, setData] = useState<RiskAccount>();
-  const [error, setError] = useState('');
-  const [again, setAgain] = useState(0);
-  useEffect(() => {
-    let active = true;
-    setError('');
-    client
-      .account(userId)
-      .then((value) => active && setData(value))
-      .catch((cause: unknown) => {
-        unauthorized(cause);
-        if (active) setError(problem(cause));
-      });
-    return () => {
-      active = false;
-    };
-  }, [client, userId, version, again]);
-  if (error)
+  const { data, error, retry } = useRiskAccount(client, userId, version);
+  if (!data)
     return (
-      <div className="lv-risk-state" role="alert">
-        <p>{error}</p>
-        <Button variant="secondary" onClick={() => setAgain((v) => v + 1)}>
-          Try again
-        </Button>
+      <div className="lv-risk-detail">
+        <AccountState error={error} onRetry={retry} />
       </div>
     );
-  if (!data) return <div className="lv-risk-skeleton" aria-label="Loading" />;
-  const act =
-    (operation: 'watch' | 'unwatch' | 'hold_withdrawals' | 'release_hold') =>
-    (note: string) =>
-      client.accountAction({
-        userId,
-        operation,
-        note,
-        idempotencyKey: crypto.randomUUID(),
-      });
   return (
     <div className="lv-risk-detail">
-      <p>
-        <strong>{data.buyer.name}</strong> · {data.buyer.email}
-      </p>
-      <ul className="lv-risk-plain">
-        <li>
-          Account:{' '}
-          {data.buyer.status === 'suspended'
-            ? data.suspendedByRule
-              ? 'Suspended automatically (' +
-                ruleLabel(data.suspendedByRule) +
-                ')'
-              : 'Suspended'
-            : 'Active'}
-        </li>
-        <li>
-          Withdrawals:{' '}
-          {data.withdrawalsHeldAt
-            ? 'On hold since ' + when(data.withdrawalsHeldAt)
-            : 'Not held'}
-        </li>
-        <li>
-          Watched:{' '}
-          {data.watchedAt ? 'Yes, since ' + when(data.watchedAt) : 'No'}
-        </li>
-        <li>Active strikes: {data.activeStrikes}</li>
-      </ul>
+      <Identity buyer={data.buyer} />
+      <StatusTiles data={data} />
+      {(data.withdrawalsHeldReason || data.watchNote) && (
+        <div className="lv-risk-callout" data-tone="neutral">
+          <Info size={20} aria-hidden="true" />
+          <p>
+            {data.withdrawalsHeldReason
+              ? 'Hold reason: ' + data.withdrawalsHeldReason
+              : ''}
+            {data.withdrawalsHeldReason && data.watchNote ? ' · ' : ''}
+            {data.watchNote ? 'Watch note: ' + data.watchNote : ''}
+          </p>
+        </div>
+      )}
+      <SheetList
+        title="Linked accounts"
+        count={data.linked.length}
+        empty="No other buyer has signed in on this buyer’s phone or browser."
+      >
+        {data.linked.map((l) => (
+          <li key={l.id}>
+            <strong>{l.name}</strong>
+            <small>
+              {l.email}
+              {l.status === 'suspended' ? ' · Suspended' : ''}
+            </small>
+          </li>
+        ))}
+      </SheetList>
+      <SheetList title="Flags" count={data.flags.length} empty="No flags.">
+        {data.flags.map((f) => (
+          <li key={f.id} data-row="chip">
+            <span className="lv-risk-chip" data-severity={f.severity}>
+              {severityLabel[f.severity]}
+            </span>
+            <span>
+              <strong>{ruleLabel(f.ruleKey)}</strong>
+              <small>
+                {autoText[f.autoAction]} · {when(f.createdAt)}
+                {f.status !== 'open'
+                  ? f.status === 'dismissed'
+                    ? ' · dismissed'
+                    : ' · dealt with'
+                  : ''}
+              </small>
+            </span>
+          </li>
+        ))}
+      </SheetList>
+      <SheetList
+        title="Strikes"
+        count={data.strikes.length}
+        empty="No strikes."
+      >
+        {data.strikes.map((s) => (
+          <li key={s.id}>
+            <strong>{s.reason}</strong>
+            <small>
+              {when(s.createdAt)}
+              {s.revokedAt ? ' · revoked' : ''}
+            </small>
+          </li>
+        ))}
+      </SheetList>
       <Actions
+        footer
         online={online}
         onDone={onDone}
-        actions={[
-          canManage &&
-            !data.watchedAt && {
-              label: 'Watch account',
-              confirm: 'Watch account',
-              run: act('watch'),
-            },
-          canManage &&
-            !!data.watchedAt && {
-              label: 'Stop watching',
-              confirm: 'Stop watching',
-              run: act('unwatch'),
-            },
-          canManage &&
-            !data.withdrawalsHeldAt && {
-              label: 'Hold withdrawals',
-              confirm: 'Hold withdrawals',
-              danger: true,
-              run: act('hold_withdrawals'),
-            },
-          canManage &&
-            !!data.withdrawalsHeldAt && {
-              label: 'Release withdrawal hold',
-              confirm: 'Release hold',
-              run: act('release_hold'),
-            },
-          ...buyerActions(credentials, data.buyer, canBuyers),
-        ]}
+        groups={accountGroups(client, credentials, data, canManage, canBuyers)}
       />
-      <h3>Linked accounts</h3>
-      {data.linked.length ? (
-        <ul className="lv-risk-plain">
-          {data.linked.map((l) => (
-            <li key={l.id}>
-              {l.name} · {l.email}
-              {l.status === 'suspended' ? ' · Suspended' : ''}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="lv-risk-hint">
-          No other buyer has signed in on this buyer’s phone or browser.
-        </p>
-      )}
-      <h3>Flags</h3>
-      {data.flags.length ? (
-        <ul className="lv-risk-plain">
-          {data.flags.map((f) => (
-            <li key={f.id}>
-              {severityLabel[f.severity]} · {ruleLabel(f.ruleKey)} ·{' '}
-              {autoText[f.autoAction]} · {when(f.createdAt)}
-              {f.status !== 'open'
-                ? f.status === 'dismissed'
-                  ? ' · dismissed'
-                  : ' · dealt with'
-                : ''}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="lv-risk-hint">No flags.</p>
-      )}
-      <h3>Strikes</h3>
-      {data.strikes.length ? (
-        <ul className="lv-risk-plain">
-          {data.strikes.map((s) => (
-            <li key={s.id}>
-              {s.reason} · {when(s.createdAt)}
-              {s.revokedAt ? ' · revoked' : ''}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="lv-risk-hint">No strikes.</p>
-      )}
     </div>
   );
 }
@@ -1148,7 +1351,7 @@ function RulesPanel({
     return (
       <div className="lv-risk-state" role="alert">
         <p>{error}</p>
-        <Button variant="secondary" onClick={() => setAgain((v) => v + 1)}>
+        <Button variant="primary" onClick={() => setAgain((v) => v + 1)}>
           Try again
         </Button>
       </div>
