@@ -53,13 +53,20 @@ export const withdrawalInProgressMessage =
 // attempt is not penalised or flagged: trying is not an offence.
 export const BVN_ALREADY_LINKED = 'BVN_ALREADY_LINKED';
 export const BANK_ACCOUNT_ALREADY_LINKED = 'BANK_ACCOUNT_ALREADY_LINKED';
-/** 409 codes whose fixed, safe message the buyer is shown as-is. */
+// Staff approving a withdrawal for a held or suspended buyer.
+export const WITHDRAWAL_ACCOUNT_HELD = 'WITHDRAWAL_ACCOUNT_HELD';
+export const WITHDRAWAL_BUYER_SUSPENDED = 'WITHDRAWAL_BUYER_SUSPENDED';
+/** 409 codes whose fixed, safe message is shown as-is. */
 export const withdrawalConflictMessages = {
   [WITHDRAWAL_IN_PROGRESS]: withdrawalInProgressMessage,
   [BVN_ALREADY_LINKED]:
     'This BVN is already linked to another GiddyDeal account. Contact support.',
   [BANK_ACCOUNT_ALREADY_LINKED]:
     'This bank account is already linked to another GiddyDeal account. Contact support.',
+  [WITHDRAWAL_ACCOUNT_HELD]:
+    'Withdrawals are on hold for this account. Release the hold in Fraud and risk before approving, or reject it to return the money to their wallet.',
+  [WITHDRAWAL_BUYER_SUSPENDED]:
+    'This buyer is suspended. Reject the withdrawal to return the money to their wallet, or reactivate the account first.',
 } as const;
 export type WithdrawalConflictCode = keyof typeof withdrawalConflictMessages;
 export function withdrawalConflictCode(
