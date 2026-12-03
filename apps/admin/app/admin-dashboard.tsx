@@ -26,13 +26,37 @@ import {
 } from '@auction-ng/ui/web/staff-dashboard-view';
 import { OverviewDashboard } from './overview-dashboard';
 import { UnsoldNavBadge, UnsoldReview, useUnsoldCount } from './unsold-review';
+import { FraudRisk, RiskNavBadge, useRiskCount } from './fraud-risk';
 import { NavCounts } from './nav-counts';
 import { RelistSettingsCard } from './relist-settings';
 import { LotsArea } from './lots/lots-area';
+import { createInvoicesClient } from '@auction-ng/api-client/invoices';
+import { InvoicesArea } from './invoices/invoices-area';
+import { BuyersArea } from './buyers/buyers-area';
+import { EmailTemplatesSettings } from './buyers/email-templates';
+import { ExpensesArea } from './expenses/expenses-area';
+import { FinanceOverview } from './finance/finance-overview';
+import { ReconciliationArea } from './finance/reconciliation';
+import { LedgerArea } from './finance/ledger';
+import { StrikeReasonsSettings } from './buyers/strike-reasons-settings';
+import { CompanySettings } from './invoices/company-details';
+import { BatchesArea } from './batches/batches-area';
 import { LiveMonitor } from './live-monitor';
 import { Button } from '@auction-ng/ui/web/button';
 import { Input } from '@auction-ng/ui/web/input';
 import { Dialog } from '@auction-ng/ui/web/dialog';
+import { IconAction } from '@auction-ng/ui/web/icon-action';
+import {
+  Archive,
+  Check,
+  Copy,
+  Send,
+  Pencil,
+  Trash2,
+  UserCheck,
+  UserCog,
+  UserX,
+} from '@auction-ng/ui/web/icons';
 import { InventoryIntake, InventoryCsv } from './inventory-intake';
 import { PickupArrivals } from './pickup-arrivals';
 import { BidReview } from './bid-review';
@@ -46,7 +70,15 @@ import { AuctionFeeSettings } from './auction-fees';
 import { LotSetupWorkspace } from './lot-setup/workspace';
 import { lotSetupTabs, type LotSetupTab } from '@auction-ng/shared';
 import { StaffPersonalSettings } from './staff-personal-settings';
+import { StaffLiveStatus } from './staff-live-status';
+import { askStaffVersionCheck } from './staff-version';
 function errorText(cause: unknown) {
+  // Not an answer from the API: no connection, or this page is older than
+  // the server after a deploy. The version check offers a reload.
+  if (!(cause instanceof ApiError)) askStaffVersionCheck();
+  // A plain-language reason the API chose to show (FIELD_ERROR "form").
+  if (cause instanceof ApiError && cause.code === 'FIELD_ERROR' && cause.detail)
+    return cause.detail;
   return cause instanceof ApiError
     ? ({
         400: 'Check the fields and try again.',
@@ -57,23 +89,30 @@ function errorText(cause: unknown) {
         429: 'Too many requests. Please wait before retrying.',
       }[cause.status] ??
         'The server could not confirm the result. Retry this same action.')
-    : 'The request could not be confirmed. Check your connection and retry this same action.';
+    : 'The request could not be confirmed. Check your connection, or reload the page if a new version is ready, then retry.';
 }
+// A dropped connection, a server restart (deploys) or a slow answer.
+const transient = (cause: unknown) =>
+  !(cause instanceof ApiError) || cause.status >= 500 || cause.status === 429;
 function useStaffRead<T>(
   load: () => Promise<T>,
   enabled: boolean,
   key: string,
+  every = 5000,
 ) {
   const latest = useRef(load);
   latest.current = load;
   const [snapshot, setSnapshot] = useState<{ key: string; value: T }>(),
     [error, setError] = useState(''),
+    [reconnecting, setReconnecting] = useState(false),
     [revision, setRevision] = useState(0);
+  const shown = useRef<string | undefined>(undefined);
   const refresh = useCallback(() => setRevision((v) => v + 1), []);
   useEffect(() => {
     if (!enabled) return;
     let active = true,
-      running = false;
+      running = false,
+      failures = 0;
     const read = async () => {
       if (!active || running || document.hidden || !navigator.onLine) return;
       running = true;
@@ -81,27 +120,52 @@ function useStaffRead<T>(
         const value = await latest.current();
         if (active) {
           setSnapshot({ key, value });
+          shown.current = key;
+          failures = 0;
           setError('');
+          setReconnecting(false);
         }
       } catch (cause) {
         // A "not signed in" answer from any page asks the session watchdog
         // to confirm and, if the session ended, show sign-in straight away.
-        if (cause instanceof ApiError && cause.status === 401)
+        // "Not signed in" usually means the short-lived pass expired a moment
+        // before its silent renewal (owner report 2026-12-01: a red
+        // "session expired" flash). Ask the session watchdog to renew and
+        // show nothing; if renewal truly fails, it opens sign-in itself.
+        if (cause instanceof ApiError && cause.status === 401) {
           window.dispatchEvent(new Event('giddydeal:staff-unauthorized'));
-        if (active) {
+          return;
+        }
+        // Not an answer from the API: maybe this page is older than the
+        // server after a deploy, so the reload bar can show.
+        if (!(cause instanceof ApiError)) askStaffVersionCheck();
+        if (active && transient(cause)) {
+          // A background refresh that misses keeps the last good data on
+          // screen with no red message (owner request 2026-11-30): after a
+          // few misses a calm "reconnecting" line shows; with nothing on
+          // screen yet, it retries quickly before showing an error.
+          failures += 1;
+          if (shown.current === key) {
+            if (failures >= 3) setReconnecting(true);
+          } else if (failures >= 3) setError(errorText(cause));
+          else setTimeout(() => void read(), 1500 * failures);
+        } else if (active) {
           setError(errorText(cause));
+          setReconnecting(false);
           if (
             cause instanceof ApiError &&
             [401, 403, 404].includes(cause.status)
-          )
+          ) {
             setSnapshot(undefined);
+            shown.current = undefined;
+          }
         }
       } finally {
         running = false;
       }
     };
     void read();
-    const timer = setInterval(() => void read(), 5000);
+    const timer = setInterval(() => void read(), every);
     window.addEventListener('focus', read);
     window.addEventListener('online', read);
     window.addEventListener('giddydeal:staff-refresh', read);
@@ -114,10 +178,11 @@ function useStaffRead<T>(
       window.removeEventListener('giddydeal:staff-refresh', read);
       document.removeEventListener('visibilitychange', read);
     };
-  }, [enabled, key, revision]);
+  }, [enabled, key, revision, every]);
   return {
     data: enabled && snapshot?.key === key ? snapshot.value : undefined,
     error,
+    reconnecting: enabled && reconnecting,
     refresh,
   };
 }
@@ -126,9 +191,10 @@ type Action = {
     | 'role'
     | 'invite'
     | 'assign'
+    | 'rename'
+    | 'reinvite'
     | 'archive'
     | 'buyer'
-    | 'refund'
     | 'withdrawal'
     | 'intake'
     | 'csv';
@@ -146,6 +212,8 @@ type Props = {
   onSecurity: () => void;
 };
 const descriptions: Record<StaffSection, string> = {
+  invoices: 'What buyers paid, refunds and pickups.',
+  batches: 'Stock you bought, what it cost and how much has come back.',
   overview: 'A clear view of today’s auctions, sales and warehouse work.',
   'live-monitor':
     'Follow individual auctions and confirmed activity in real time.',
@@ -161,6 +229,8 @@ const descriptions: Record<StaffSection, string> = {
     'Verify auction participation, bidder history and final results.',
   pickup: 'Scan buyer passes and confirm exactly which items leave the centre.',
   buyers: 'Find buyer accounts and review access and account strikes.',
+  fraud:
+    'Review risky patterns, held withdrawals and suspended accounts, and set the rules.',
   support: 'Keep conversations moving and help buyers resolve their questions.',
   finance: 'Review paid orders, wallet refunds and withdrawal requests.',
   staff: 'Manage your team and decide exactly what each role can do.',
@@ -195,6 +265,7 @@ export function AdminDashboard({
     () => client.preferences(),
     true,
     owner + ':preferences',
+    60000,
   );
   const auditDetail = useStaffRead(
     () => client.auditDetail(auditId ?? ''),
@@ -234,7 +305,7 @@ export function AdminDashboard({
     [session.accessToken, deviceId],
   );
   const [section, setSection] = useState<StaffSection>('overview'),
-    [tab, setTab] = useState('invoices'),
+    [chosenTab, setTab] = useState('main'),
     [trashKind, setTrashKind] = useState<'lots' | 'buyers' | 'staff' | 'roles'>(
       'lots',
     ),
@@ -257,7 +328,14 @@ export function AdminDashboard({
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [message, setMessage] = useState(''),
-    [invitation, setInvitation] = useState('');
+    [invitation, setInvitation] = useState(''),
+    [copied, setCopied] = useState(false);
+  const inviteLink = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 3000);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
   const actionKey = useRef(crypto.randomUUID()),
     pending = useRef<
       | (() => Promise<{
@@ -314,6 +392,27 @@ export function AdminDashboard({
   const navigation = staffNavigation.filter((n) =>
     staffSectionAllowed(n, access.data?.permissions ?? []),
   );
+  // Finance opens on the first tab this person may see.
+  const tab =
+    section !== 'finance' ||
+    [
+      'overview',
+      'withdrawals',
+      'settings',
+      'expenses',
+      'reconciliation',
+      'ledger',
+      'company',
+      'email-templates',
+    ].includes(chosenTab)
+      ? chosenTab
+      : can('finance.read')
+        ? 'overview'
+        : can('expenses.read')
+          ? 'expenses'
+          : can('company.manage')
+            ? 'company'
+            : 'email-templates';
   const lastPage = useRef('');
   useEffect(() => {
     if (
@@ -349,7 +448,20 @@ export function AdminDashboard({
       history.replaceState(null, '', '/?section=lot-setup&tab=' + setupTab);
       return;
     }
-    setTab('invoices');
+    setTab('main');
+    if (next === 'batches' || next === 'invoices' || next === 'buyers') {
+      history.pushState(
+        null,
+        '',
+        next === 'batches'
+          ? '/batches'
+          : next === 'buyers'
+            ? '/buyers'
+            : '/orders/invoices',
+      );
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      return;
+    }
     if (next === 'inventory') {
       // Lots has its own pages (/lots, /lots/new, /lots/:id); tell an open
       // Lots area to go back to the list.
@@ -364,7 +476,11 @@ export function AdminDashboard({
   useEffect(() => {
     const open = (event: Event) => {
       const next = (event as CustomEvent<string>).detail as StaffSection;
-      if (staffNavigation.some((n) => n.id === next)) setSection(next);
+      if (!staffNavigation.some((n) => n.id === next)) return;
+      setSection(next);
+      // A link can name the tab too, e.g. Finance › Expenses.
+      const linked = new URLSearchParams(window.location.search).get('tab');
+      if (linked) setTab(linked);
     };
     window.addEventListener('giddydeal:open-section', open);
     return () => window.removeEventListener('giddydeal:open-section', open);
@@ -400,7 +516,23 @@ export function AdminDashboard({
       };
       request('inventory.read', 'lots', 'inventory', 'Item');
       request('buyers.read', 'buyers', 'buyers', 'Buyer');
-      request('finance.read', 'invoices', 'finance', 'Invoice', 'invoices');
+      if (access.data?.permissions.includes('invoices.read'))
+        jobs.push(
+          createInvoicesClient(apiUrl, {
+            accessToken: session.accessToken,
+            deviceId,
+          })
+            .list({ search: term })
+            .then((page) =>
+              page.items.slice(0, 5).map((row) => ({
+                id: row.id,
+                label: row.number,
+                hint: 'Invoice · ' + row.buyerName,
+                section: 'invoices' as const,
+                search: row.number,
+              })),
+            ),
+        );
       request(
         'finance.read',
         'withdrawals',
@@ -408,7 +540,7 @@ export function AdminDashboard({
         'Withdrawal',
         'withdrawals',
       );
-      request('staff.manage', 'staff', 'staff', 'Staff member', 'invoices');
+      request('staff.manage', 'staff', 'staff', 'Staff member', 'main');
       request('staff.manage', 'roles', 'staff', 'Role', 'roles');
       request('audit.read', 'audit', 'audit', 'Activity');
       if (access.data?.permissions.includes('setup.manage')) {
@@ -467,9 +599,14 @@ export function AdminDashboard({
       }[] = [
         {
           label: 'Invoices and refunds',
+          permission: 'invoices.read',
+          section: 'invoices',
+        },
+        {
+          label: 'Finance overview',
           permission: 'finance.read',
           section: 'finance',
-          tab: 'invoices',
+          tab: 'overview',
         },
         {
           label: 'Withdrawals',
@@ -513,12 +650,36 @@ export function AdminDashboard({
       );
       return [...records, ...pages];
     },
-    [client, access.data, onUnauthorized, session.accessToken],
+    [client, access.data, onUnauthorized, session.accessToken, deviceId],
   );
   useEffect(() => {
     const s = new URLSearchParams(window.location.search).get('section');
     if (window.location.pathname.startsWith('/lots')) setSection('inventory');
-    else if (s === 'inventory') {
+    else if (window.location.pathname.startsWith('/orders/invoices'))
+      setSection('invoices');
+    else if (window.location.pathname.startsWith('/batches'))
+      setSection('batches');
+    else if (window.location.pathname.startsWith('/buyers'))
+      setSection('buyers');
+    else if (s === 'buyers') {
+      // Older links open the Buyers list (2026-12-01), keeping a search;
+      // bell notices (note mentions) open one buyer's page and tab.
+      const params = new URLSearchParams(window.location.search);
+      const old = params.get('search');
+      const buyer = params.get('buyer') ?? '';
+      const tab = params.get('tab') ?? '';
+      const group = params.get('group') ?? '';
+      history.replaceState(
+        null,
+        '',
+        /^[0-9a-f-]{36}$/i.test(group)
+          ? '/buyers/email-group/' + group
+          : /^[0-9a-f-]{36}$/i.test(buyer)
+            ? '/buyers/' + buyer + (/^[a-z]{3,10}$/.test(tab) ? '/' + tab : '')
+            : '/buyers' + (old ? '?q=' + encodeURIComponent(old) : ''),
+      );
+      setSection('buyers');
+    } else if (s === 'inventory') {
       // Older links (e.g. from Lot setup bins) open the new Lots page with
       // the same filters.
       const old = new URLSearchParams(window.location.search);
@@ -540,9 +701,14 @@ export function AdminDashboard({
     if (
       initialTab &&
       [
-        'invoices',
+        'overview',
         'withdrawals',
         'settings',
+        'expenses',
+        'reconciliation',
+        'ledger',
+        'company',
+        'email-templates',
         'roles',
         ...lotSetupTabs,
       ].includes(initialTab)
@@ -584,12 +750,10 @@ export function AdminDashboard({
             ? 'audit'
             : section === 'trash'
               ? trashKind
-              : tab === 'withdrawals'
-                ? 'withdrawals'
-                : 'invoices';
+              : 'withdrawals';
   const isTable =
-    ['buyers', 'staff', 'audit', 'trash'].includes(section) ||
-    (section === 'finance' && tab !== 'settings');
+    ['staff', 'audit', 'trash'].includes(section) ||
+    (section === 'finance' && tab === 'withdrawals');
   const records = useStaffRead(
     () =>
       client.records({
@@ -620,13 +784,18 @@ export function AdminDashboard({
     setError('');
     setMessage('');
     setAction(next);
-    setName(next.kind === 'role' ? (next.row?.title ?? '') : '');
+    setName(
+      next.kind === 'role' || next.kind === 'rename'
+        ? (next.row?.title ?? '')
+        : '',
+    );
     setPermissions(next.row?.permissions ?? []);
     setRoleId(next.row?.roleId ?? roleOptions.data?.items[0]?.id ?? '');
-    setEmail('');
+    setEmail(next.kind === 'rename' ? (next.row?.email ?? '') : '');
     setReason('');
     setConfirmWord('');
     setInvitation('');
+    setCopied(false);
     actionKey.current = crypto.randomUUID();
     pending.current = undefined;
   }
@@ -650,6 +819,23 @@ export function AdminDashboard({
         else if (action.kind === 'invite')
           pending.current = () =>
             client.invite({ ...common, name, email, roleId });
+        else if (action.kind === 'rename' && row)
+          pending.current = () =>
+            client.rename({
+              ...common,
+              id: row.id,
+              name,
+              // Invites not yet set up: a changed email gets a new link.
+              ...(row.status === 'invited' && email ? { email } : {}),
+              expectedUpdatedAt: row.updatedAt,
+            });
+        else if (action.kind === 'reinvite' && row)
+          pending.current = () =>
+            client.reinvite({
+              ...common,
+              id: row.id,
+              expectedUpdatedAt: row.updatedAt,
+            });
         else if (action.kind === 'assign' && row)
           pending.current = () =>
             client.assign({
@@ -676,9 +862,6 @@ export function AdminDashboard({
               operation: action.operation as 'strike' | 'activate' | 'suspend',
               expectedUpdatedAt: row.updatedAt,
             });
-        else if (action.kind === 'refund' && row)
-          pending.current = () =>
-            client.refund({ ...common, invoiceId: row.id });
         else if (action.kind === 'withdrawal' && row)
           pending.current = async () => {
             const r = await createWithdrawalClient(apiUrl, {
@@ -727,15 +910,44 @@ export function AdminDashboard({
     online,
   };
   const unsoldCount = useUnsoldCount(credentials, can('lots.relist'));
+  const riskCounts = useRiskCount(credentials, can('risk.read'));
   const title =
     staffNavigation.find((n) => n.id === section)?.label ?? 'Workspace';
   return (
     <StaffShell
       currentTab={tab}
+      overviewStatus={
+        can('auctions.manage') ? (
+          <StaffLiveStatus
+            apiUrl={apiUrl}
+            accessToken={session.accessToken}
+            deviceId={deviceId}
+          />
+        ) : undefined
+      }
       onOverviewSearch={searchOverview}
       onOverviewSelect={(result) => {
         if (!navigation.some((item) => item.id === result.section)) return;
         navigate(result.section);
+        if (result.section === 'buyers') {
+          history.replaceState(
+            null,
+            '',
+            '/buyers' +
+              (result.search ? '?q=' + encodeURIComponent(result.search) : ''),
+          );
+          window.dispatchEvent(new PopStateEvent('popstate'));
+          return;
+        }
+        if (result.section === 'invoices' && result.search) {
+          history.replaceState(
+            null,
+            '',
+            '/orders/invoices?invoice=' + encodeURIComponent(result.search),
+          );
+          window.dispatchEvent(new PopStateEvent('popstate'));
+          return;
+        }
         if (result.tab) setTab(result.tab);
         setSearch(result.search);
         setQuery(result.search);
@@ -752,8 +964,10 @@ export function AdminDashboard({
           params.set('tab', nextTab);
           history.replaceState(null, '', '?' + params);
         }
-        if (nextAction === 'intake' && can('inventory.write'))
-          open({ kind: 'intake' });
+        if (nextAction === 'intake' && can('inventory.write')) {
+          history.pushState(null, '', '/lots/new');
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        }
       }}
       name={session.user.name}
       email={session.user.email}
@@ -786,7 +1000,13 @@ export function AdminDashboard({
             const target = params.get('section');
             if (navigation.some((n) => n.id === target)) {
               navigate(target as StaffSection);
-              if (params.get('tab') === 'withdrawals') setTab('withdrawals');
+              const noticeTab = params.get('tab');
+              if (
+                noticeTab === 'withdrawals' ||
+                noticeTab === 'expenses' ||
+                noticeTab === 'reconciliation'
+              )
+                setTab(noticeTab);
               setConversationId(params.get('conversation') ?? '');
               history.replaceState(null, '', href);
             }
@@ -812,7 +1032,10 @@ export function AdminDashboard({
       {section !== 'overview' &&
         section !== 'live-monitor' &&
         section !== 'lot-setup' &&
-        section !== 'inventory' && (
+        section !== 'inventory' &&
+        section !== 'batches' &&
+        section !== 'buyers' &&
+        section !== 'invoices' && (
           <StaffHeading title={title} description={descriptions[section]}>
             {section === 'pickup' && can('pickup.manage') && (
               <StaffPickupDeskAction
@@ -845,6 +1068,43 @@ export function AdminDashboard({
           permissions={access.data.permissions}
         />
       )}
+      {section === 'invoices' &&
+        (can('invoices.read') || can('pickup.manage')) &&
+        access.data && (
+          <InvoicesArea
+            key={owner}
+            apiUrl={apiUrl}
+            accessToken={session.accessToken}
+            deviceId={deviceId}
+            online={online}
+            permissions={access.data.permissions}
+          />
+        )}
+      {section === 'buyers' && can('buyers.read') && access.data && (
+        <BuyersArea
+          key={owner}
+          apiUrl={apiUrl}
+          accessToken={session.accessToken}
+          deviceId={deviceId}
+          online={online}
+          permissions={access.data.permissions}
+        />
+      )}
+      {section === 'batches' && can('batches.read') && access.data && (
+        <BatchesArea
+          key={owner}
+          apiUrl={apiUrl}
+          accessToken={session.accessToken}
+          deviceId={deviceId}
+          online={online}
+          permissions={access.data.permissions}
+          onSuppliers={() => {
+            navigate('lot-setup');
+            setTab('suppliers');
+            history.replaceState(null, '', '/?section=lot-setup&tab=suppliers');
+          }}
+        />
+      )}
       <StaffInventoryNavigation
         section={section}
         permissions={access.data?.permissions ?? []}
@@ -858,6 +1118,7 @@ export function AdminDashboard({
           deviceId={deviceId}
           online={online}
           canManage={can('setup.manage')}
+          canSeeSuppliers={can('suppliers.read') || can('setup.manage')}
           onUnauthorized={onUnauthorized}
           tab={
             lotSetupTabs.includes(tab as LotSetupTab)
@@ -955,6 +1216,14 @@ export function AdminDashboard({
           saving.
         </StaffMessage>
       )}
+      {(access.reconnecting || records.reconnecting) &&
+        !access.error &&
+        !records.error && (
+          <StaffMessage tone="warning">
+            Reconnecting… showing your last update. It refreshes by itself when
+            the connection is back.
+          </StaffMessage>
+        )}
       {(error || access.error) && !action && (
         <StaffMessage>{error || access.error}</StaffMessage>
       )}
@@ -962,6 +1231,7 @@ export function AdminDashboard({
         <StaffMessage tone="success">{message}</StaffMessage>
       )}
       <UnsoldNavBadge count={unsoldCount} />
+      <RiskNavBadge count={riskCounts?.openHigh} />
       <NavCounts
         apiUrl={apiUrl}
         accessToken={session.accessToken}
@@ -1041,6 +1311,15 @@ export function AdminDashboard({
           onSession={onSession}
         />
       )}
+      {section === 'fraud' && can('risk.read') && (
+        <FraudRisk
+          credentials={credentials}
+          online={online}
+          canManage={can('risk.manage')}
+          canBuyers={can('buyers.manage')}
+          isAdmin={session.user.role === 'admin'}
+        />
+      )}
       {section === 'auctions' && can('lots.relist') && (
         <UnsoldReview
           credentials={credentials}
@@ -1051,7 +1330,7 @@ export function AdminDashboard({
       {section === 'staff' && (
         <div className="lv-staff-tabs" role="tablist" aria-label="Team records">
           {[
-            ['invoices', 'Staff members'],
+            ['main', 'Staff members'],
             ['roles', 'Roles & permissions'],
           ].map(([id, label]) => (
             <button
@@ -1059,7 +1338,7 @@ export function AdminDashboard({
               role="tab"
               aria-selected={tab === id}
               onClick={() => {
-                setTab(id ?? 'invoices');
+                setTab(id ?? 'main');
                 resetPages();
               }}
             >
@@ -1068,33 +1347,76 @@ export function AdminDashboard({
           ))}
         </div>
       )}
-      {section === 'finance' && (
-        <div
-          className="lv-staff-tabs"
-          role="tablist"
-          aria-label="Finance records"
-        >
-          {[
-            ['invoices', 'Invoices & refunds'],
-            ['withdrawals', 'Withdrawals'],
-            ['settings', 'Fee & wallet settings'],
-          ].map(([id, label]) => (
-            <button
-              key={id}
-              role="tab"
-              aria-selected={tab === id}
-              onClick={() => {
-                setTab(id ?? 'invoices');
-                resetPages();
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+      {/* Finance pages are chosen from the sidebar (owner, 2026-12-03). */}
+      {section === 'finance' && tab === 'overview' && can('finance.read') && (
+        <FinanceOverview
+          key={owner}
+          apiUrl={apiUrl}
+          accessToken={session.accessToken}
+          deviceId={deviceId}
+          online={online}
+        />
+      )}
+      {section === 'finance' &&
+        tab === 'reconciliation' &&
+        can('finance.read') && (
+          <ReconciliationArea
+            key={owner}
+            apiUrl={apiUrl}
+            accessToken={session.accessToken}
+            deviceId={deviceId}
+            online={online}
+          />
+        )}
+      {section === 'finance' && tab === 'ledger' && can('finance.read') && (
+        <LedgerArea
+          key={owner}
+          apiUrl={apiUrl}
+          accessToken={session.accessToken}
+          deviceId={deviceId}
+          online={online}
+        />
+      )}
+      {section === 'finance' && tab === 'expenses' && can('expenses.read') && (
+        <ExpensesArea
+          key={owner}
+          apiUrl={apiUrl}
+          accessToken={session.accessToken}
+          deviceId={deviceId}
+          online={online}
+        />
+      )}
+      {section === 'finance' &&
+        tab === 'email-templates' &&
+        can('email.templates') && (
+          <EmailTemplatesSettings
+            key={owner}
+            apiUrl={apiUrl}
+            accessToken={session.accessToken}
+            deviceId={deviceId}
+            online={online}
+            canApprove={can('buyers.email_approve')}
+          />
+        )}
+      {section === 'finance' && tab === 'company' && can('company.manage') && (
+        <CompanySettings
+          key={owner}
+          apiUrl={apiUrl}
+          accessToken={session.accessToken}
+          deviceId={deviceId}
+          online={online}
+        />
       )}
       {section === 'finance' && tab === 'settings' && (
         <>
+          {can('fees.manage') && (
+            <StrikeReasonsSettings
+              apiUrl={apiUrl}
+              accessToken={session.accessToken}
+              deviceId={deviceId}
+              online={online}
+            />
+          )}
           {can('fees.manage') && (
             <RelistSettingsCard
               accessToken={session.accessToken}
@@ -1163,16 +1485,12 @@ export function AdminDashboard({
                   ? 'Search item name or full reference'
                   : kind === 'audit'
                     ? 'Search staff name, action or record ID'
-                    : kind === 'invoices'
-                      ? 'Search invoice reference'
-                      : kind === 'withdrawals'
-                        ? 'Search transfer reference'
-                        : 'Search name'
+                    : kind === 'withdrawals'
+                      ? 'Search transfer reference'
+                      : 'Search name'
               }
             />
-            {['lots', 'invoices', 'withdrawals', 'buyers', 'staff'].includes(
-              kind,
-            ) && (
+            {['lots', 'withdrawals', 'buyers', 'staff'].includes(kind) && (
               <select
                 aria-label="Filter status"
                 value={status}
@@ -1191,19 +1509,17 @@ export function AdminDashboard({
                       'closed',
                       'cancelled',
                     ]
-                  : kind === 'invoices'
-                    ? ['paid', 'pending', 'refunded']
-                    : kind === 'withdrawals'
-                      ? [
-                          'review',
-                          'queued',
-                          'processing',
-                          'pending',
-                          'success',
-                          'failed',
-                          'cancelled',
-                        ]
-                      : ['active', 'suspended']
+                  : kind === 'withdrawals'
+                    ? [
+                        'review',
+                        'queued',
+                        'processing',
+                        'pending',
+                        'success',
+                        'failed',
+                        'cancelled',
+                      ]
+                    : ['active', 'suspended']
                 ).map((s) => (
                   <option key={s} value={s}>
                     {s.replaceAll('_', ' ')}
@@ -1241,7 +1557,7 @@ export function AdminDashboard({
                       </th>
                       <th>{kind === 'audit' ? 'Record type' : 'Status'}</th>
                       <th>
-                        {['invoices', 'withdrawals', 'lots'].includes(kind)
+                        {['withdrawals', 'lots'].includes(kind)
                           ? 'Amount'
                           : kind === 'audit'
                             ? 'Staff member'
@@ -1352,7 +1668,7 @@ export function AdminDashboard({
                                     View changes
                                   </Button>
                                 )}
-                                {['staff', 'buyers'].includes(kind) &&
+                                {kind === 'buyers' &&
                                   row.id !== owner &&
                                   can('staff.manage') &&
                                   can('records.archive') && (
@@ -1429,36 +1745,98 @@ export function AdminDashboard({
                                     </Button>
                                   )}
                                 {kind === 'staff' && (
-                                  <>
-                                    <Button
-                                      size="small"
+                                  <span className="lv-icon-actions">
+                                    <IconAction
+                                      label="Edit name"
+                                      icon={Pencil}
+                                      tone="primary"
                                       onClick={() =>
-                                        open({ kind: 'assign', row })
+                                        open({ kind: 'rename', row })
                                       }
-                                    >
-                                      Change role
-                                    </Button>
-                                    {row.id !== owner && (
-                                      <Button
-                                        size="small"
-                                        variant="danger"
+                                    />
+                                    {row.status === 'invited' && (
+                                      <IconAction
+                                        label="Resend invite"
+                                        icon={Send}
+                                        tone="primary"
+                                        onClick={() =>
+                                          open({ kind: 'reinvite', row })
+                                        }
+                                      />
+                                    )}
+                                    {row.status === 'invited' ? (
+                                      // Not set up yet: it turns active by
+                                      // itself when setup is finished.
+                                      <IconAction
+                                        label="Delete invite"
+                                        icon={Trash2}
+                                        tone="danger"
                                         onClick={() =>
                                           open({
-                                            kind: 'buyer',
+                                            kind: 'archive',
                                             row,
-                                            operation:
-                                              row.status === 'active'
-                                                ? 'suspend'
-                                                : 'activate',
+                                            operation: 'purge',
                                           })
                                         }
-                                      >
-                                        {row.status === 'active'
-                                          ? 'Suspend'
-                                          : 'Activate'}
-                                      </Button>
+                                      />
+                                    ) : (
+                                      <IconAction
+                                        label="Change role"
+                                        icon={UserCog}
+                                        tone="primary"
+                                        onClick={() =>
+                                          open({ kind: 'assign', row })
+                                        }
+                                      />
                                     )}
-                                  </>
+                                    {row.id !== owner &&
+                                      row.status !== 'invited' && (
+                                        <IconAction
+                                          label={
+                                            row.status === 'active'
+                                              ? 'Suspend'
+                                              : 'Activate'
+                                          }
+                                          icon={
+                                            row.status === 'active'
+                                              ? UserX
+                                              : UserCheck
+                                          }
+                                          tone={
+                                            row.status === 'active'
+                                              ? 'danger'
+                                              : 'success'
+                                          }
+                                          onClick={() =>
+                                            open({
+                                              kind: 'buyer',
+                                              row,
+                                              operation:
+                                                row.status === 'active'
+                                                  ? 'suspend'
+                                                  : 'activate',
+                                            })
+                                          }
+                                        />
+                                      )}
+                                    {row.id !== owner &&
+                                      row.status !== 'invited' &&
+                                      can('staff.manage') &&
+                                      can('records.archive') && (
+                                        <IconAction
+                                          label="Archive"
+                                          icon={Archive}
+                                          tone="neutral"
+                                          onClick={() =>
+                                            open({
+                                              kind: 'archive',
+                                              row,
+                                              operation: 'archive',
+                                            })
+                                          }
+                                        />
+                                      )}
+                                  </span>
                                 )}
                                 {kind === 'buyers' && can('buyers.manage') && (
                                   <>
@@ -1499,19 +1877,6 @@ export function AdminDashboard({
                                     </Button>
                                   </>
                                 )}
-                                {kind === 'invoices' &&
-                                  row.status === 'paid' &&
-                                  can('refunds.manage') && (
-                                    <Button
-                                      size="small"
-                                      variant="danger"
-                                      onClick={() =>
-                                        open({ kind: 'refund', row })
-                                      }
-                                    >
-                                      Refund to wallet
-                                    </Button>
-                                  )}
                                 {kind === 'withdrawals' &&
                                   row.status === 'review' &&
                                   can('withdrawals.manage') && (
@@ -1591,21 +1956,25 @@ export function AdminDashboard({
               ? 'Invite a staff member'
               : action?.kind === 'assign'
                 ? 'Change staff role'
-                : action?.kind === 'refund'
-                  ? 'Refund purchase to wallet'
-                  : action?.kind === 'intake'
-                    ? 'Item intake'
-                    : action?.kind === 'csv'
-                      ? 'Bulk CSV intake'
-                      : action?.kind === 'archive'
-                        ? action.operation === 'purge'
-                          ? 'Permanently delete record'
-                          : action.operation === 'restore'
-                            ? 'Restore record'
-                            : 'Archive record'
-                        : action?.kind === 'withdrawal'
-                          ? 'Review withdrawal'
-                          : 'Review account action'
+                : action?.kind === 'rename'
+                  ? 'Edit staff member'
+                  : action?.kind === 'reinvite'
+                    ? 'Send a new setup link'
+                    : action?.kind === 'intake'
+                      ? 'Item intake'
+                      : action?.kind === 'csv'
+                        ? 'Bulk CSV intake'
+                        : action?.kind === 'archive'
+                          ? action.operation === 'purge'
+                            ? action.row?.status === 'invited'
+                              ? 'Delete invitation'
+                              : 'Permanently delete record'
+                            : action.operation === 'restore'
+                              ? 'Restore record'
+                              : 'Archive record'
+                          : action?.kind === 'withdrawal'
+                            ? 'Review withdrawal'
+                            : 'Review account action'
         }
         onClose={() => {
           if (!busy && !pending.current) setAction(undefined);
@@ -1626,20 +1995,51 @@ export function AdminDashboard({
             {invitation ? (
               <>
                 <p>
-                  Send this private setup link directly to the staff member. It
-                  expires in 24 hours and can be used once. Their password and
-                  authenticator are set privately.
+                  We’ve emailed this private setup link to the staff member. You
+                  can also copy it and send it another way. It works once and
+                  expires in 24 hours; they choose their own password.
                 </p>
-                <p className="lv-staff-invite-link">{invitation}</p>
+                <p className="lv-staff-invite-link" ref={inviteLink}>
+                  {invitation}
+                </p>
                 <Button
+                  variant={copied ? 'success' : 'primary'}
                   onClick={() =>
                     void navigator.clipboard
                       .writeText(invitation)
-                      .catch(() => setError('Copy the private link manually.'))
+                      .then(() => {
+                        setError('');
+                        setCopied(true);
+                      })
+                      .catch(() => {
+                        // Copying blocked: select the link to copy by hand.
+                        const node = inviteLink.current;
+                        const selection = window.getSelection();
+                        if (node && selection) {
+                          const range = document.createRange();
+                          range.selectNodeContents(node);
+                          selection.removeAllRanges();
+                          selection.addRange(range);
+                        }
+                        setError(
+                          'Your browser blocked copying. The link is selected: press Ctrl+C to copy it.',
+                        );
+                      })
                   }
                 >
-                  Copy private setup link
+                  {copied ? (
+                    <>
+                      <Check size={18} aria-hidden="true" /> Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy size={18} aria-hidden="true" /> Copy setup link
+                    </>
+                  )}
                 </Button>
+                <span className="agn-sr-only" role="status">
+                  {copied ? 'Setup link copied.' : ''}
+                </span>
               </>
             ) : (
               <>
@@ -1651,7 +2051,9 @@ export function AdminDashboard({
                       {action.row.reference}
                     </p>
                   )}
-                  {(action?.kind === 'role' || action?.kind === 'invite') && (
+                  {(action?.kind === 'role' ||
+                    action?.kind === 'invite' ||
+                    action?.kind === 'rename') && (
                     <Input
                       label={action.kind === 'role' ? 'Role name' : 'Full name'}
                       value={name}
@@ -1684,13 +2086,27 @@ export function AdminDashboard({
                       </div>
                     </fieldset>
                   )}
-                  {action?.kind === 'invite' && (
+                  {(action?.kind === 'invite' ||
+                    (action?.kind === 'rename' &&
+                      action.row?.status === 'invited')) && (
                     <Input
                       label="Staff email"
                       type="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
+                      hint={
+                        action.kind === 'rename'
+                          ? 'Changing the email sends a new setup link to the new address.'
+                          : undefined
+                      }
                     />
+                  )}
+                  {action?.kind === 'reinvite' && (
+                    <p>
+                      A new setup link will be emailed to{' '}
+                      <strong>{action.row?.email ?? 'this person'}</strong>. Any
+                      older link stops working.
+                    </p>
                   )}
                   {(action?.kind === 'invite' || action?.kind === 'assign') && (
                     <label>
@@ -1707,14 +2123,6 @@ export function AdminDashboard({
                         ))}
                       </select>
                     </label>
-                  )}
-                  {action?.kind === 'refund' && (
-                    <StaffMessage tone="warning">
-                      This credits {formatNaira(action.row?.amountKobo ?? 0)} to
-                      the buyer’s wallet. Only paid, uncollected and unrefunded
-                      purchases qualify. It does not send money to a bank or
-                      card.
-                    </StaffMessage>
                   )}
                   {action?.kind === 'archive' &&
                     action.operation === 'purge' && (
@@ -1743,7 +2151,6 @@ export function AdminDashboard({
                 </fieldset>
                 <Button
                   variant={
-                    action?.kind === 'refund' ||
                     action?.operation === 'purge' ||
                     action?.operation === 'suspend'
                       ? 'danger'

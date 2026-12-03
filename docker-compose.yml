@@ -87,6 +87,9 @@ services:
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
       SMTP_FROM_NAME: ${SMTP_FROM_NAME:-GiddyDeal}
+      BREVO_WEBHOOK_TOKEN: ${BREVO_WEBHOOK_TOKEN:-}
+      EMAIL_SEND_PER_MINUTE: ${EMAIL_SEND_PER_MINUTE:-300}
+      EMAIL_REPLY_TO: ${EMAIL_REPLY_TO:-}
       MAILPIT_URL: http://mailpit:8025
       AUTH_WEB_ORIGINS: ${AUTH_WEB_ORIGINS:-http://localhost:3300,http://localhost:3301}
     depends_on:

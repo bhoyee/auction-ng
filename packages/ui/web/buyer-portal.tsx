@@ -2,6 +2,7 @@
 import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import {
+  BellRing,
   ChevronLeft,
   ChevronRight,
   Clock3,
@@ -24,6 +25,7 @@ const links = [
   { href: '/awaiting-pickup', label: 'Awaiting pickup', icon: PackageCheck },
   { href: '/shipments', label: 'Shipments', icon: Truck },
   { href: '/watchlist', label: 'Watchlist', icon: Heart },
+  { href: '/saved-searches', label: 'Saved searches', icon: BellRing },
   { href: '/purchase-history', label: 'Purchase history', icon: Clock3 },
   { href: '/my-bids', label: 'Bid history', icon: Gavel },
   { href: '/account', label: 'Profile', icon: UserRound },
@@ -61,6 +63,8 @@ export function BuyerPortal({
   name,
   available,
   watchlistCount,
+  awaitingPickupCount,
+  savedSearchCount,
   onLogout,
   loggingOut,
 }: {
@@ -69,6 +73,8 @@ export function BuyerPortal({
   name: string;
   available?: number;
   watchlistCount?: number;
+  awaitingPickupCount?: number;
+  savedSearchCount?: number;
   onLogout: () => void;
   loggingOut: boolean;
 }) {
@@ -148,7 +154,12 @@ export function BuyerPortal({
                   aria-label={
                     href === '/watchlist' && watchlistCount !== undefined
                       ? `Watchlist, ${watchlistCount} saved items`
-                      : undefined
+                      : href === '/awaiting-pickup' &&
+                          awaitingPickupCount !== undefined
+                        ? `Awaiting pickup, ${awaitingPickupCount} orders`
+                        : href === '/saved-searches' && savedSearchCount
+                          ? `Saved searches, ${savedSearchCount} new deals`
+                          : undefined
                   }
                   aria-current={matches(href) ? 'page' : undefined}
                   onClick={() => setMobileOpen(false)}
@@ -158,6 +169,25 @@ export function BuyerPortal({
                   {href === '/watchlist' && (
                     <WatchlistCount count={watchlistCount} />
                   )}
+                  {href === '/saved-searches' && !!savedSearchCount && (
+                    <span
+                      className="agn-watch-count"
+                      aria-hidden="true"
+                      title={`${savedSearchCount} new deals`}
+                    >
+                      {savedSearchCount > 99 ? '99+' : savedSearchCount}
+                    </span>
+                  )}
+                  {href === '/awaiting-pickup' &&
+                    awaitingPickupCount !== undefined && (
+                      <span
+                        className="agn-watch-count"
+                        aria-hidden="true"
+                        title={`${awaitingPickupCount} awaiting pickup`}
+                      >
+                        {awaitingPickupCount > 99 ? '99+' : awaitingPickupCount}
+                      </span>
+                    )}
                 </a>
               </li>
             ))}

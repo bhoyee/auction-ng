@@ -7,6 +7,7 @@ import {
 import {
   HttpException,
   BadRequestException,
+  ConflictException,
   UnauthorizedException,
   ForbiddenException,
   ServiceUnavailableException,
@@ -24,7 +25,12 @@ import {
   type profilePatchSchema,
   type resetPasswordSchema,
   type changePasswordSchema,
+  staffPasswordChangeSchema,
   staffRoles,
+  staffSessionRules,
+  staffSessionStateSchema,
+  buyerSessionRules,
+  buyerSessionStateSchema,
   type staffSignInSchema,
   type staffRecoveryStartSchema,
   type staffRecoveryVerifySchema,
@@ -42,7 +48,7 @@ import {
   verifyTotp,
 } from './staff-crypto';
 import { consumeTwoFactor, factorError } from './two-factor-proof';
-import { supportRules } from '@auction-ng/shared';
+import { normalizeNigerianPhone, supportRules } from '@auction-ng/shared';
 import { staffAccess } from './staff-access';
 import type { StaffPermission } from '@auction-ng/shared';
 import { TwoFactorService } from './two-factor-service';
@@ -70,7 +76,15 @@ export type SessionTokens = {
   refreshToken: string;
   expiresInSeconds: number;
   user: Profile;
+  sessionState?: import('@auction-ng/shared').BuyerSessionState;
 };
+/**
+ * Buyers who may hold a session. Suspended buyers sign in view-only (owner
+ * decision 2026-11-30): bidding, Buy Now, top-ups and withdrawals check
+ * for an active account on their own paths.
+ */
+export const buyerCanSignIn = (user: { status: string }) =>
+  user.status === 'active' || user.status === 'suspended';
 export class AuthService {
   beforeSessionRevocation: ((ids: string[]) => Promise<void>) | undefined;
   readonly db: Db;
@@ -98,7 +112,9 @@ export class AuthService {
         this.provider = delivery
           ? {
               sendCode: (email, code, purpose) =>
-                delivery.send(email, signInEmail(code, purpose)),
+                delivery
+                  .send(email, signInEmail(code, purpose))
+                  .then(() => undefined),
             }
           : undefined;
       }
@@ -216,6 +232,10 @@ export class AuthService {
     await this.rate('payment-user', userId, 20);
     await this.rate('payment-ip', ip, 60);
   }
+  /** Recent-search writes: generous for real typing, closed to scripts. */
+  async limitSearchHistory(userId: string) {
+    await this.rate('search-history-user', userId, 300);
+  }
   async limitPaymentReads(userId: string, ip: string) {
     await this.rate('payment-read-user', userId, 240);
     await this.rate('payment-read-ip', ip, 720);
@@ -304,11 +324,26 @@ export class AuthService {
         user?.buyerPasswordHash ??
         'scrypt32768r8p3$' + '0'.repeat(32) + '$' + '0'.repeat(64);
       const valid = await verifyStaffPassword(input.password, encoded);
-      if (!valid || !user || user.role !== 'buyer' || user.status !== 'active')
+      if (!valid || !user || user.role !== 'buyer' || !buyerCanSignIn(user))
         throw new UnauthorizedException('Invalid email or password.');
       passwordHash = encoded;
     } else if (input.purpose === 'signup') {
       if (user) return acknowledgement;
+      // One account per phone number (owner, 2026-12-02).
+      if (
+        await this.db.user.findUnique({
+          where: {
+            phoneHash: hashPii(normalizeNigerianPhone(input.phone), 'phone'),
+          },
+          select: { id: true },
+        })
+      )
+        throw new ConflictException({
+          code: 'FIELD_ERROR',
+          field: 'phone',
+          message:
+            'This phone number is already on another account. Sign in, or use a different number.',
+        });
       passwordHash = await hashPassword(input.password);
     } else if (!user || user.role !== 'buyer' || user.status !== 'active')
       throw new BadRequestException(
@@ -322,7 +357,9 @@ export class AuthService {
           ? Boolean(current)
           : !current ||
             current.role !== 'buyer' ||
-            current.status !== 'active' ||
+            !(input.purpose === 'login'
+              ? buyerCanSignIn(current)
+              : current.status === 'active') ||
             (input.purpose === 'login' &&
               current.buyerPasswordHash !== passwordHash)
       )
@@ -342,6 +379,20 @@ export class AuthService {
           purpose: input.purpose,
           passwordHash,
           pendingName: input.purpose === 'signup' ? input.name : null,
+          pendingMarketingOptIn:
+            input.purpose === 'signup' && input.newsAndOffers === true,
+          ...(input.purpose === 'signup'
+            ? {
+                pendingPhoneCiphertext: encryptPii(
+                  normalizeNigerianPhone(input.phone),
+                  'phone',
+                ),
+                pendingPhoneHash: hashPii(
+                  normalizeNigerianPhone(input.phone),
+                  'phone',
+                ),
+              }
+            : {}),
           expiresAt: new Date(this.now() + CODE_MS),
         },
       });
@@ -410,6 +461,9 @@ export class AuthService {
     expiresAt = new Date(this.now() + SESSION_MS),
     staffAuthenticated = false,
     staffMfa = false,
+    staffLastActiveAt = new Date(this.now()),
+    buyerLastActiveAt = new Date(this.now()),
+    purchaseUnlockedUntil: Date | null = null,
   ): Promise<SessionTokens> {
     const accessToken = randomBytes(32).toString('base64url');
     const refreshToken = randomBytes(32).toString('base64url');
@@ -419,6 +473,8 @@ export class AuthService {
         userId,
         staffMfa,
         staffAuthenticated,
+        staffLastActiveAt,
+        buyerLastActiveAt,
         authenticatorVersion: user.authenticatorVersion,
         buyerMfa: !staffAuthenticated,
         deviceHash,
@@ -428,6 +484,7 @@ export class AuthService {
         refreshHash: this.digest(refreshToken),
         accessExpiresAt: new Date(this.now() + ACCESS_MS),
         expiresAt,
+        purchaseUnlockedUntil,
       },
     });
     return {
@@ -435,6 +492,20 @@ export class AuthService {
       refreshToken,
       expiresInSeconds: ACCESS_MS / 1000,
       user: this.profile(user),
+      ...(!staffAuthenticated && user.role === 'buyer'
+        ? {
+            sessionState: {
+              serverTime: new Date(this.now()).toISOString(),
+              idleExpiresAt: new Date(
+                Math.min(
+                  buyerLastActiveAt.getTime() + buyerSessionRules.idleMs,
+                  expiresAt.getTime(),
+                ),
+              ).toISOString(),
+              expiresAt: expiresAt.toISOString(),
+            },
+          }
+        : {}),
     };
   }
   async verifyCode(input: VerifyCodeInput, ip: string): Promise<SessionTokens> {
@@ -496,23 +567,53 @@ export class AuthService {
       if (challenge.purpose === 'signup') {
         if (user || !challenge.passwordHash || !challenge.pendingName)
           return null;
+        // The number may have been taken since the code was sent.
+        if (
+          challenge.pendingPhoneHash &&
+          (await tx.user.findUnique({
+            where: { phoneHash: challenge.pendingPhoneHash },
+            select: { id: true },
+          }))
+        )
+          throw new ConflictException({
+            code: 'FIELD_ERROR',
+            field: 'phone',
+            message:
+              'This phone number is already on another account. Sign in, or start again with a different number.',
+          });
         user = await tx.user.create({
           data: {
             name: challenge.pendingName,
+            ...(challenge.pendingPhoneHash && challenge.pendingPhoneCiphertext
+              ? {
+                  phoneHash: challenge.pendingPhoneHash,
+                  phoneCiphertext: Buffer.from(
+                    challenge.pendingPhoneCiphertext,
+                  ),
+                }
+              : {}),
             emailHash: challenge.emailHash,
             emailCiphertext: Buffer.from(challenge.emailCiphertext),
             emailVerifiedAt: now,
             buyerPasswordHash: challenge.passwordHash,
+            ...(challenge.pendingMarketingOptIn
+              ? { marketingOptIn: true, marketingOptInAt: now }
+              : {}),
           },
         });
         // Committed with the account; sent later by the notification loop.
         await queueWelcomeEmail(tx, user);
       }
-      if (!user || user.role !== 'buyer' || user.status !== 'active')
-        return null;
+      // Suspended buyers sign in to view orders and pickup passes only
+      // (owner decision 2026-11-30); every other purpose needs an active account.
+      const allowed = (u: { status: string }) =>
+        challenge.purpose === 'login'
+          ? buyerCanSignIn(u)
+          : u.status === 'active';
+      if (!user || user.role !== 'buyer' || !allowed(user)) return null;
       await tx.$queryRaw`SELECT id FROM users WHERE id=${user.id}::uuid FOR UPDATE`;
       user = await tx.user.findUniqueOrThrow({ where: { id: user.id } });
-      if (user.role !== 'buyer' || user.status !== 'active') return null;
+      if (user.role !== 'buyer' || !allowed(user)) return null;
       if (
         challenge.purpose === 'login' &&
         (!user.buyerPasswordHash ||
@@ -524,6 +625,7 @@ export class AuthService {
         user.id,
         input.factor,
         this.now(),
+        { allowSuspended: challenge.purpose === 'login' },
       );
       if (factor === 'required' || factor === 'invalid') return { factor };
       await tx.authChallenge.update({
@@ -622,7 +724,7 @@ export class AuthService {
         this.device(input.deviceId, 'web'),
         'web',
         randomUUID(),
-        new Date(this.now() + 8 * 60 * 60 * 1000),
+        new Date(this.now() + staffSessionRules.maximumMs),
         true,
         user.authenticatorEnabled,
       );
@@ -742,7 +844,7 @@ export class AuthService {
         row.deviceHash,
         'web',
         randomUUID(),
-        new Date(this.now() + 8 * 60 * 60 * 1000),
+        new Date(this.now() + staffSessionRules.maximumMs),
         true,
         true,
       );
@@ -765,6 +867,12 @@ export class AuthService {
     await this.rate('search-ip', ip, 120, 60000);
   }
   // Contact form: a few messages per hour per network and per email address.
+  /** No-login unsubscribe links (2026-12-01). */
+  async limitUnsubscribe(ip: string) {
+    // Links are signed, so this only stops floods; Gmail one-click posts
+    // arrive through the website, so one address carries many buyers.
+    await this.rate('unsubscribe-ip', ip, 600, 3600000);
+  }
   async limitContactRequests(ip: string, email: string) {
     await this.rate('contact-ip', ip, 5, 3600000);
     await this.rate('contact-email', email.trim().toLowerCase(), 3, 3600000);
@@ -782,9 +890,15 @@ export class AuthService {
     if (
       !session ||
       session.revokedAt ||
+      ((session.staffAuthenticated || session.staffMfa) &&
+        session.staffLastActiveAt.getTime() + staffSessionRules.idleMs <=
+          this.now()) ||
+      (session.user.role === 'buyer' &&
+        session.buyerLastActiveAt.getTime() + buyerSessionRules.idleMs <=
+          this.now()) ||
       session.authenticatorVersion !== session.user.authenticatorVersion ||
       (session.user.role === 'buyer' &&
-        (!session.buyerMfa || session.user.status !== 'active')) ||
+        (!session.buyerMfa || !buyerCanSignIn(session.user))) ||
       session.accessExpiresAt.getTime() <= this.now() ||
       session.expiresAt.getTime() <= this.now() ||
       session.deviceHash !== this.device(deviceId, session.client) ||
@@ -839,9 +953,114 @@ export class AuthService {
         Math.min(
           session.accessExpiresAt.getTime(),
           session.expiresAt.getTime(),
+          session.staffAuthenticated || session.staffMfa
+            ? session.staffLastActiveAt.getTime() + staffSessionRules.idleMs
+            : session.buyerLastActiveAt.getTime() + buyerSessionRules.idleMs,
         ),
       ).toISOString(),
     };
+  }
+  async staffSession(identity: AuthIdentity, activity = false) {
+    if (!staffRoles.some((role) => role === identity.user.role))
+      throw new ForbiddenException();
+    return this.db.$transaction(async (tx) => {
+      // Same lock order as token rotation: activity and refresh cannot lose an
+      // accepted activity update or revive a session which has already expired.
+      await tx.$queryRaw`SELECT id FROM users WHERE id=${identity.user.id}::uuid FOR UPDATE`;
+      const candidate = await tx.authSession.findUniqueOrThrow({
+        where: { id: identity.sessionId },
+      });
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${candidate.familyId},1))`;
+      const session = await tx.authSession.findUniqueOrThrow({
+        where: { id: candidate.id },
+        include: { user: true },
+      });
+      const now = this.now();
+      if (
+        session.userId !== identity.user.id ||
+        session.revokedAt ||
+        !(session.staffAuthenticated || session.staffMfa) ||
+        session.accessExpiresAt.getTime() <= now ||
+        session.expiresAt.getTime() <= now ||
+        session.staffLastActiveAt.getTime() + staffSessionRules.idleMs <= now ||
+        session.user.status !== 'active' ||
+        session.user.archivedAt ||
+        !staffRoles.some((role) => role === session.user.role) ||
+        session.authenticatorVersion !== session.user.authenticatorVersion ||
+        (session.user.authenticatorEnabled && !session.staffMfa)
+      )
+        throw new UnauthorizedException();
+      const lastActive = activity ? new Date(now) : session.staffLastActiveAt;
+      if (activity)
+        await tx.authSession.update({
+          where: { id: session.id },
+          data: { staffLastActiveAt: lastActive },
+        });
+      return staffSessionStateSchema.parse({
+        serverTime: new Date(now).toISOString(),
+        idleExpiresAt: new Date(
+          Math.min(
+            lastActive.getTime() + staffSessionRules.idleMs,
+            session.expiresAt.getTime(),
+          ),
+        ).toISOString(),
+        expiresAt: session.expiresAt.toISOString(),
+      });
+    });
+  }
+  async buyerSessionRate(userId: string, ip: string) {
+    await this.rate(
+      'buyer-activity-user',
+      userId,
+      buyerSessionRules.activityUserLimit,
+    );
+    await this.rate('buyer-activity-ip', ip, buyerSessionRules.activityIpLimit);
+  }
+  async buyerSession(identity: AuthIdentity, activity = false) {
+    if (identity.user.role !== 'buyer') throw new ForbiddenException();
+    return this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM users WHERE id=${identity.user.id}::uuid FOR UPDATE`;
+      const candidate = await tx.authSession.findUniqueOrThrow({
+        where: { id: identity.sessionId },
+      });
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${candidate.familyId},1))`;
+      const session = await tx.authSession.findUniqueOrThrow({
+        where: { id: candidate.id },
+        include: { user: true },
+      });
+      const now = this.now();
+      if (
+        session.userId !== identity.user.id ||
+        session.revokedAt ||
+        !session.buyerMfa ||
+        session.staffAuthenticated ||
+        session.staffMfa ||
+        session.accessExpiresAt.getTime() <= now ||
+        session.expiresAt.getTime() <= now ||
+        session.buyerLastActiveAt.getTime() + buyerSessionRules.idleMs <= now ||
+        session.user.role !== 'buyer' ||
+        !buyerCanSignIn(session.user) ||
+        session.user.archivedAt ||
+        session.authenticatorVersion !== session.user.authenticatorVersion
+      )
+        throw new UnauthorizedException();
+      const lastActive = activity ? new Date(now) : session.buyerLastActiveAt;
+      if (activity)
+        await tx.authSession.update({
+          where: { id: session.id },
+          data: { buyerLastActiveAt: lastActive },
+        });
+      return buyerSessionStateSchema.parse({
+        serverTime: new Date(now).toISOString(),
+        idleExpiresAt: new Date(
+          Math.min(
+            lastActive.getTime() + buyerSessionRules.idleMs,
+            session.expiresAt.getTime(),
+          ),
+        ).toISOString(),
+        expiresAt: session.expiresAt.toISOString(),
+      });
+    });
   }
   async refresh(
     input: RefreshInput,
@@ -884,6 +1103,12 @@ export class AuthService {
       }
       if (
         session.expiresAt.getTime() <= this.now() ||
+        (staff &&
+          session.staffLastActiveAt.getTime() + staffSessionRules.idleMs <=
+            this.now()) ||
+        (!staff &&
+          session.buyerLastActiveAt.getTime() + buyerSessionRules.idleMs <=
+            this.now()) ||
         session.authenticatorVersion !== session.user.authenticatorVersion ||
         (staff
           ? !(session.staffAuthenticated || session.staffMfa) ||
@@ -893,7 +1118,7 @@ export class AuthService {
           : session.staffAuthenticated ||
             session.staffMfa ||
             !session.buyerMfa ||
-            session.user.status !== 'active' ||
+            !buyerCanSignIn(session.user) ||
             session.user.role !== 'buyer')
       )
         return null;
@@ -902,7 +1127,7 @@ export class AuthService {
         where: { id: session.id },
         data: { revokedAt: new Date(this.now()) },
       });
-      return this.issue(
+      const tokens = await this.issue(
         tx,
         session.userId,
         session.deviceHash,
@@ -911,7 +1136,26 @@ export class AuthService {
         session.expiresAt,
         session.staffAuthenticated || session.staffMfa,
         session.staffMfa,
+        session.staffLastActiveAt,
+        session.buyerLastActiveAt,
+        // A routine token refresh keeps the bid and Buy Now confirmation
+        // (owner decision 2026-11-27); a reused refresh token or sign-out
+        // ends the whole sign-in instead.
+        session.purchaseUnlockedUntil,
       );
+      const next = await tx.authSession.findUniqueOrThrow({
+        where: { refreshHash: this.digest(tokens.refreshToken) },
+        select: { id: true },
+      });
+      await tx.accountSecurityChallenge.updateMany({
+        where: {
+          sessionId: session.id,
+          purpose: 'purchase-unlock',
+          consumedAt: null,
+        },
+        data: { sessionId: next.id },
+      });
+      return tokens;
     });
     if (!result)
       throw new UnauthorizedException(
@@ -1010,7 +1254,7 @@ export class AuthService {
       });
       if (
         current.buyerPasswordHash !== candidate.buyerPasswordHash ||
-        current.status !== 'active' ||
+        !buyerCanSignIn(current) ||
         current.role !== 'buyer' ||
         !session ||
         session.revokedAt ||
@@ -1026,6 +1270,92 @@ export class AuthService {
           input.factor,
         );
       await this.replacePassword(tx, current.id, encoded);
+    });
+  }
+  async changeStaffPassword(
+    identity: AuthIdentity,
+    input: z.infer<typeof staffPasswordChangeSchema>,
+    ip: string,
+  ) {
+    if (!staffRoles.some((role) => role === identity.user.role))
+      throw new ForbiddenException();
+    const value = staffPasswordChangeSchema.parse(input);
+    await this.rate('staff-password-change-user', identity.user.id, 5);
+    await this.rate('staff-password-change-ip', ip, 20);
+    const candidate = await this.db.user.findUniqueOrThrow({
+      where: { id: identity.user.id },
+      include: { staffCredential: true },
+    });
+    const previousHash = candidate.staffCredential?.passwordHash;
+    if (
+      !previousHash ||
+      !(await verifyStaffPassword(value.currentPassword, previousHash))
+    )
+      throw new UnauthorizedException('Check your current password.');
+    const passwordHash = await hashPassword(value.newPassword);
+    await this.db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${candidate.emailHash},0))`;
+      await tx.$queryRaw`SELECT id FROM users WHERE id=${candidate.id}::uuid FOR UPDATE`;
+      const current = await tx.user.findUniqueOrThrow({
+        where: { id: candidate.id },
+        include: { staffCredential: true },
+      });
+      const session = await tx.authSession.findFirst({
+        where: {
+          id: identity.sessionId,
+          userId: current.id,
+          revokedAt: null,
+          accessExpiresAt: { gt: new Date(this.now()) },
+          expiresAt: { gt: new Date(this.now()) },
+          authenticatorVersion: current.authenticatorVersion,
+          OR: [{ staffAuthenticated: true }, { staffMfa: true }],
+        },
+      });
+      if (
+        !session ||
+        current.status !== 'active' ||
+        current.archivedAt ||
+        !staffRoles.some((role) => role === current.role) ||
+        current.staffCredential?.passwordHash !== previousHash ||
+        (current.authenticatorEnabled && !session.staffMfa)
+      )
+        throw new UnauthorizedException(
+          'Sign in again before changing your password.',
+        );
+      // Email proof is required for every staff password change, even without TOTP.
+      await new TwoFactorService(this).authorisePassword(
+        tx,
+        identity,
+        value.securityChallengeId,
+        value.newPassword,
+        value.factor,
+      );
+      await this.fenceSessions(tx, { userId: current.id, revokedAt: null });
+      await tx.staffCredential.update({
+        where: { userId: current.id },
+        data: { passwordHash },
+      });
+      await tx.authSession.updateMany({
+        where: { userId: current.id, revokedAt: null },
+        data: { revokedAt: new Date(this.now()) },
+      });
+      if (current.emailHash)
+        await tx.authChallenge.updateMany({
+          where: { emailHash: current.emailHash, consumedAt: null },
+          data: { consumedAt: new Date(this.now()) },
+        });
+      await tx.accountSecurityChallenge.updateMany({
+        where: { userId: current.id, consumedAt: null },
+        data: { consumedAt: new Date(this.now()) },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: current.id,
+          action: 'staff.password_changed',
+          entityType: 'user',
+          entityId: current.id,
+        },
+      });
     });
   }
   async updateProfile(

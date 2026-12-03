@@ -28,6 +28,47 @@ export const STAFF_PERMISSIONS = [
   'lots.relist',
   // Delete lots (soft delete, restorable by an admin for 30 days).
   'lots.delete',
+  // Inventory batches (T15e): names and item counts; mark received; add, edit,
+  // close and write off; and what stock cost and earned.
+  'batches.read',
+  'batches.receive',
+  'batches.manage',
+  'batches.costs',
+  // Supplier contacts and totals, and their bank details.
+  'suppliers.read',
+  'suppliers.bank',
+  // What one lot cost.
+  'lots.cost',
+  // Invoices (T15f): see; resend, note; ask for a refund (refunds.manage
+  // approves it, once, and never your own request; 2026-12-02); company
+  // details printed on invoices.
+  'invoices.read',
+  'invoices.manage',
+  'refunds.request',
+  'company.manage',
+  // Fraud and risk (2026-11-30): see flags and accounts; act on them.
+  'risk.read',
+  'risk.manage',
+  // Buyers module (2026-12-01): see full phone numbers and email addresses
+  // (and reveal a phone); export the list; email one buyer; write group
+  // emails; approve group emails sent by someone else. Admins hold them all.
+  'buyers.contact',
+  'buyers.export',
+  'buyers.email',
+  'buyers.email_group',
+  'buyers.email_approve',
+  // Edit the email templates staff start from (Settings › Email templates).
+  'email.templates',
+  // Expenses (Finance part 2, 2026-12-02): see them; record them; approve
+  // large ones (never your own); set budgets, categories and thresholds.
+  'expenses.read',
+  'expenses.record',
+  'expenses.approve',
+  'expenses.budget',
+  // Paystack reconciliation (Finance part 4, 2026-12-03): explain or apply
+  // exceptions and close days. Viewing needs finance.read. Admins hold it and
+  // can give it to others; no role has it by default.
+  'reconciliation.manage',
 ] as const;
 export type StaffPermission = (typeof STAFF_PERMISSIONS)[number];
 const staff = ['admin', 'manager', 'intake', 'warehouse', 'finance', 'support'];
@@ -43,11 +84,49 @@ const defaults: Record<string, readonly StaffPermission[]> = {
     'setup.read',
     'lots.relist',
     'lots.delete',
+    'batches.read',
+    'batches.receive',
+    'batches.manage',
+    'batches.costs',
+    'suppliers.read',
+    'invoices.read',
+    'invoices.manage',
+    'refunds.request',
+    'refunds.manage',
+    'expenses.read',
   ],
-  support: ['dashboard.view', 'buyers.read', 'support.manage', 'setup.read'],
-  intake: ['inventory.read', 'inventory.write', 'setup.read'],
-  warehouse: ['pickup.manage', 'setup.read'],
-  finance: ['finance.read', 'withdrawals.manage', 'setup.read'],
+  support: [
+    'dashboard.view',
+    'buyers.read',
+    'support.manage',
+    'setup.read',
+    'invoices.read',
+    'invoices.manage',
+    'refunds.request',
+  ],
+  intake: [
+    'inventory.read',
+    'inventory.write',
+    'setup.read',
+    'batches.read',
+    'batches.receive',
+  ],
+  warehouse: ['pickup.manage', 'setup.read', 'batches.read', 'batches.receive'],
+  finance: [
+    'finance.read',
+    'withdrawals.manage',
+    'setup.read',
+    'batches.read',
+    'batches.costs',
+    'suppliers.read',
+    'suppliers.bank',
+    'lots.cost',
+    'invoices.read',
+    'invoices.manage',
+    'refunds.request',
+    'expenses.read',
+    'expenses.record',
+  ],
 };
 export function staffPermissionsFor(
   role: string,

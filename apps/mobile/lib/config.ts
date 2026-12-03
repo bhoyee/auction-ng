@@ -18,18 +18,4 @@ function origin(value: string | undefined, port: number) {
 export const apiUrl = origin(process.env.EXPO_PUBLIC_API_URL, 4000);
 export const webUrl = origin(process.env.EXPO_PUBLIC_WEB_URL, 3300);
 export const realtimeUrl = origin(process.env.EXPO_PUBLIC_REALTIME_URL, 4001);
-export function safeMobilePath(value: unknown): string {
-  if (
-    typeof value !== 'string' ||
-    !value.startsWith('/') ||
-    value.startsWith('//') ||
-    /[\\\s]/.test(value) ||
-    /^\/(sign-in|design)(\?|$)/.test(value)
-  )
-    return '/';
-  return /^\/(lots\/[0-9a-f-]{36}|invoices\/[0-9a-f-]{36}|wallet|watchlist|account|orders|bids|notifications|support|check-in|upcoming|browse)(\?|$)/.test(
-    value,
-  )
-    ? value
-    : '/';
-}
+export { safeMobilePath } from './mobile-path';

@@ -35,12 +35,32 @@ export async function apiErrorFromResponse(response: Response) {
       record.field,
       record.message,
     );
-  const code = ['TWO_FACTOR_REQUIRED', 'TWO_FACTOR_INVALID'].includes(
-    String(record.code),
-  )
+  const code = [
+    'TWO_FACTOR_REQUIRED',
+    'TWO_FACTOR_INVALID',
+    'PURCHASE_UNLOCK_REQUIRED',
+    'WITHDRAWAL_IN_PROGRESS',
+    'BVN_ALREADY_LINKED',
+    'BANK_ACCOUNT_ALREADY_LINKED',
+    'WITHDRAWAL_ACCOUNT_HELD',
+    'WITHDRAWAL_BUYER_SUSPENDED',
+  ].includes(String(record.code))
     ? String(record.code)
     : undefined;
-  return new ApiError(response.status, code);
+  return new ApiError(
+    response.status,
+    code,
+    undefined,
+    (code === 'PURCHASE_UNLOCK_REQUIRED' ||
+      code === 'WITHDRAWAL_IN_PROGRESS' ||
+      code === 'BVN_ALREADY_LINKED' ||
+      code === 'BANK_ACCOUNT_ALREADY_LINKED' ||
+      code === 'WITHDRAWAL_ACCOUNT_HELD' ||
+      code === 'WITHDRAWAL_BUYER_SUSPENDED') &&
+      typeof record.message === 'string'
+      ? record.message
+      : undefined,
+  );
 }
 export type AuthClientOptions = {
   client: 'web' | 'mobile';
@@ -84,12 +104,26 @@ export function createAuthClient(baseUrl: string, options: AuthClientOptions) {
     return result;
   }
   return {
+    async session(accessToken: string, activity = false) {
+      const { buyerSessionStateSchema, buyerActivitySchema } =
+        await import('@auction-ng/shared/buyer-session');
+      return buyerSessionStateSchema.parse(
+        await request(
+          activity ? 'activity' : 'session',
+          activity ? 'POST' : 'GET',
+          activity ? buyerActivitySchema.parse({}) : undefined,
+          accessToken,
+        ),
+      );
+    },
     async requestCode(
       email: string,
       password?: string,
       purpose: 'login' | 'signup' | 'reset' = 'login',
       name = 'GiddyDeal buyer',
       website = '',
+      newsAndOffers = false,
+      phone = '',
     ) {
       const { codeRequestedSchema, requestCodeSchema } =
         await import('@auction-ng/shared/auth-schemas');
@@ -102,7 +136,14 @@ export function createAuthClient(baseUrl: string, options: AuthClientOptions) {
             email,
             purpose,
             ...(purpose === 'reset' ? {} : { password }),
-            ...(purpose === 'signup' ? { name, website } : {}),
+            ...(purpose === 'signup'
+              ? {
+                  name,
+                  phone,
+                  website,
+                  ...(newsAndOffers ? { newsAndOffers } : {}),
+                }
+              : {}),
           }),
         ),
       );

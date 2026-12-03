@@ -19,6 +19,8 @@ import {
   FileSpreadsheet,
   Trash2,
 } from '@auction-ng/ui/web/icons';
+import type { BatchesClient } from '@auction-ng/api-client/batches';
+import { BatchFilter } from '../batches/batch-select';
 import { conditionLabel } from './lots-ui';
 
 /**
@@ -43,6 +45,8 @@ export type DeleteTarget = {
   lotNumber: string;
   title: string;
   stageLabel: string;
+  /** Live lots stop at once and can't be restored. */
+  live?: boolean;
   bids: number;
   binCode: string | null;
   updatedAt: string;
@@ -140,9 +144,19 @@ export function DeleteLotDialog({
         </span>
         <p>
           {target.title} · {target.stageLabel} ·{' '}
-          {target.bids ? `${target.bids} bids` : 'no bids'}. It moves to{' '}
-          <strong>Deleted</strong> and an admin can restore it for{' '}
-          {LOT_RESTORE_DAYS} days.
+          {target.bids ? `${target.bids} bids` : 'no bids'}.{' '}
+          {target.live ? (
+            <>
+              Bidding stops straight away and buyers can no longer see it.
+              Watchers are told. It moves to <strong>Deleted</strong> and can’t
+              be restored; duplicate it to sell the item again.
+            </>
+          ) : (
+            <>
+              It moves to <strong>Deleted</strong> and an admin can restore it
+              for {LOT_RESTORE_DAYS} days.
+            </>
+          )}
         </p>
         <Select
           label="Reason"
@@ -227,7 +241,7 @@ export function LotBlockedDialog({
           <Button type="button" variant="secondary" onClick={onClose}>
             Close
           </Button>
-          {(kind === 'never' || kind === 'cancelfirst') && (
+          {kind === 'never' && (
             <Button type="button" onClick={() => openLiveMonitor(target.id)}>
               Cancel in Live monitor
             </Button>
@@ -238,12 +252,15 @@ export function LotBlockedDialog({
   );
 }
 
-export type BulkAction = 'edit' | 'move' | 'archive' | 'delete';
+export type BulkAction =
+  'edit' | 'move' | 'archive' | 'delete' | 'restore' | 'purge';
 const bulkTitle: Record<BulkAction, string> = {
   edit: 'Edit fields',
   move: 'Move location',
   archive: 'Archive lots',
   delete: 'Delete lots',
+  restore: 'Restore lots',
+  purge: 'Delete permanently',
 };
 
 /** Bulk changes; the result lists every skipped lot and why. */
@@ -251,6 +268,7 @@ export function BulkDialog({
   action,
   ids,
   options,
+  batches,
   client,
   onClose,
   onDone,
@@ -258,6 +276,7 @@ export function BulkDialog({
   action: BulkAction;
   ids: string[];
   options: LotSetupOptions | undefined;
+  batches?: BatchesClient;
   client: LotsClient;
   onClose: () => void;
   onDone: () => void;
@@ -267,7 +286,9 @@ export function BulkDialog({
   const [locationId, setLocationId] = useState('');
   const [price, setPrice] = useState<number>();
   const [hours, setHours] = useState('');
+  const [batchId, setBatchId] = useState('');
   const [reason, setReason] = useState('');
+  const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] =
@@ -283,9 +304,12 @@ export function BulkDialog({
     ...(locationId ? { locationId } : {}),
     ...(price ? { startPriceKobo: price } : {}),
     ...(hours ? { runTimeMinutes: Number(hours) * 60 } : {}),
+    ...(batchId ? { batchId } : {}),
   };
   const ready =
     action === 'archive' ||
+    action === 'restore' ||
+    (action === 'purge' && typed.trim() === 'DELETE') ||
     (action === 'delete' && reason.trim().length >= 3) ||
     (action === 'move' && !!locationId) ||
     (action === 'edit' && Object.keys(changes).length > 0);
@@ -300,6 +324,7 @@ export function BulkDialog({
         ...(action === 'delete' || action === 'archive'
           ? { reason: reason.trim() || undefined }
           : {}),
+        ...(action === 'purge' ? { confirmation: 'DELETE' as const } : {}),
         idempotencyKey: key,
       });
       setResult(r);
@@ -325,11 +350,21 @@ export function BulkDialog({
       {result ? (
         <div className="lv-lots-dialog">
           <p className="lv-lots-toast" role="status">
-            {result.done} {result.done === 1 ? 'lot' : 'lots'} changed.
+            {result.done} {result.done === 1 ? 'lot' : 'lots'}{' '}
+            {action === 'purge'
+              ? 'deleted permanently'
+              : action === 'restore'
+                ? 'restored'
+                : 'changed'}
+            .
           </p>
           {result.skipped.length > 0 && (
             <div className="lv-lots-skips">
-              <strong>{result.skipped.length} skipped</strong>
+              <strong>
+                {result.skipped.length}{' '}
+                {result.skipped.length === 1 ? 'lot' : 'lots'} left as they
+                were:
+              </strong>
               <ul>
                 {result.skipped.slice(0, 20).map((s) => (
                   <li key={s.id}>
@@ -400,6 +435,14 @@ export function BulkDialog({
                   </option>
                 ))}
               </Select>
+              {batches && (
+                <BatchFilter
+                  client={batches}
+                  value={batchId}
+                  any="Keep each lot’s batch"
+                  onChange={setBatchId}
+                />
+              )}
             </>
           )}
           {(action === 'edit' || action === 'move') && (
@@ -429,6 +472,28 @@ export function BulkDialog({
               and in reports. Only drafts and ended lots can be archived; the
               rest are skipped.
             </p>
+          )}
+          {action === 'restore' && (
+            <p>
+              Restore {count} as drafts? Lots deleted more than{' '}
+              {LOT_RESTORE_DAYS} days ago, deleted while live or with bid
+              history stay deleted, and you’ll see which and why.
+            </p>
+          )}
+          {action === 'purge' && (
+            <>
+              <p>
+                Permanently delete {count}? This can’t be undone. Lots with sale
+                or money records (bids, pre-bids, an invoice, a payment or a
+                relist) stay as records, and you’ll see which and why.
+              </p>
+              <Input
+                label="Type DELETE to confirm"
+                value={typed}
+                autoComplete="off"
+                onChange={(e) => setTyped(e.target.value)}
+              />
+            </>
           )}
           {action === 'delete' && (
             <>
@@ -461,15 +526,21 @@ export function BulkDialog({
             </Button>
             <Button
               type="submit"
-              variant={action === 'delete' ? 'danger' : 'primary'}
+              variant={
+                action === 'delete' || action === 'purge' ? 'danger' : 'primary'
+              }
               busy={busy}
               disabled={!ready}
             >
               {action === 'delete'
                 ? `Delete ${count}`
-                : action === 'archive'
-                  ? `Archive ${count}`
-                  : `Change ${count}`}
+                : action === 'purge'
+                  ? `Delete ${count} permanently`
+                  : action === 'restore'
+                    ? `Restore ${count}`
+                    : action === 'archive'
+                      ? `Archive ${count}`
+                      : `Change ${count}`}
             </Button>
           </div>
         </form>
@@ -681,17 +752,20 @@ export type MoreFilterValues = {
   priceMinKobo?: string;
   priceMaxKobo?: string;
   supplierIds?: string;
+  batchIds?: string;
 };
 
 export function MoreFiltersDialog({
   values,
   options,
+  batches,
   staff,
   onClose,
   onApply,
 }: {
   values: MoreFilterValues;
   options: LotSetupOptions | undefined;
+  batches?: BatchesClient;
   staff: { id: string; name: string }[];
   onClose: () => void;
   onApply: (values: MoreFilterValues) => void;
@@ -767,6 +841,13 @@ export function MoreFiltersDialog({
             }
           />
         </div>
+        {batches && (
+          <BatchFilter
+            client={batches}
+            value={v.batchIds ?? ''}
+            onChange={(value) => set('batchIds', value)}
+          />
+        )}
         <Select
           label="Supplier"
           value={v.supplierIds ?? ''}

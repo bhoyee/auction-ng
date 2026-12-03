@@ -83,4 +83,8 @@ export interface PaymentProvider {
   getAccount(email: string): Promise<ProviderAccount | null>;
   verifyTransfer(reference: string): Promise<VerifiedTransfer>;
   listTransfers(from: Date, to: Date): Promise<string[]>;
+  /** Null when the provider has no payment with this reference. */
+  findTransfer?(reference: string): Promise<VerifiedTransfer | null>;
+  /** Withdrawal transfer references created in [from, to). */
+  listPayouts?(from: Date, to: Date): Promise<string[]>;
 }

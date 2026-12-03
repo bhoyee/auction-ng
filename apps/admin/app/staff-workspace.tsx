@@ -1,18 +1,29 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { createStaffAuthClient } from '@auction-ng/api-client/staff-auth';
-import { createTwoFactorClient } from '@auction-ng/api-client/two-factor';
 import { createStaffAdminClient } from '@auction-ng/api-client/staff-admin';
 import { ApiError } from '@auction-ng/api-client/auth';
 import { type TokenResponse, webRefreshSchema } from '@auction-ng/shared';
 import { StaffSignIn } from '@auction-ng/ui/web/staff-sign-in';
 import { BrandLogo } from '@auction-ng/ui/web/brand-logo';
 import { Gavel, Package, ScanLine } from '@auction-ng/ui/web/icons';
-import { TwoFactorSettings } from '@auction-ng/ui/web/two-factor-settings';
+import { Toast } from '@auction-ng/ui/web/toast';
+import { StaffAccountSecurity } from './staff-account-security';
+import { StaffInactivity } from './staff-inactivity';
 import { Dialog } from '@auction-ng/ui/web/dialog';
 import { StaffMessage } from '@auction-ng/ui/web/staff-dashboard-view';
 import { StaffRecovery } from './staff-recovery';
-import { AdminDashboard } from './admin-dashboard';
+import { PickupWorkspace } from './pickup/pickup-workspace';
+import {
+  STAFF_VERSION_CHECK,
+  StaffVersionBanner,
+  askStaffVersionCheck,
+  useStaffVersion,
+} from './staff-version';
+const AdminDashboard = dynamic(() =>
+  import('./admin-dashboard').then((module) => module.AdminDashboard),
+);
 const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 // How often an open admin page confirms the staff session is still valid.
 const SESSION_CHECK_MS = 30_000;
@@ -40,7 +51,22 @@ function startupRefresh(device: string) {
   return promise;
 }
 
-export function StaffWorkspace() {
+/** The staff portal, with a "new version, reload" bar after deploys. */
+export function StaffWorkspace({
+  pickupOnly = false,
+}: {
+  pickupOnly?: boolean;
+}) {
+  const stale = useStaffVersion();
+  return (
+    <>
+      <StaffVersionBanner stale={stale} />
+      <Workspace pickupOnly={pickupOnly} />
+    </>
+  );
+}
+
+function Workspace({ pickupOnly }: { pickupOnly: boolean }) {
   const [device, setDevice] = useState(''),
     [session, setSession] = useState<TokenResponse | null>(null),
     [ready, setReady] = useState(false),
@@ -49,6 +75,7 @@ export function StaffWorkspace() {
     [online, setOnline] = useState(true),
     [security, setSecurity] = useState(false);
   const [requiresCode, setRequiresCode] = useState(false);
+  const [passwordNotice, setPasswordNotice] = useState('');
   const generation = useRef(0);
   const currentSession = useRef(session);
   currentSession.current = session;
@@ -60,18 +87,21 @@ export function StaffWorkspace() {
       }
     | undefined
   >(undefined);
-  const expire = useCallback((token: string) => {
-    if (currentSession.current?.accessToken !== token) return;
-    generation.current++;
-    currentSession.current = null;
-    setSession(null);
-    setSecurity(false);
-    setRequiresCode(false);
-    setBusy(false);
-    setError('Your staff session expired. Sign in again.');
-    window.history.replaceState(null, '', '/');
-    announce('ended');
-  }, []);
+  const expire = useCallback(
+    (token: string, message = 'Your staff session expired. Sign in again.') => {
+      if (currentSession.current?.accessToken !== token) return;
+      generation.current++;
+      currentSession.current = null;
+      setSession(null);
+      setSecurity(false);
+      setRequiresCode(false);
+      setBusy(false);
+      setError(message);
+      window.history.replaceState(null, '', pickupOnly ? '/pickup/desk' : '/');
+      announce('ended');
+    },
+    [pickupOnly],
+  );
   const renew = useCallback(
     (token: string, failClosed = false) => {
       if (currentSession.current?.accessToken !== token)
@@ -156,6 +186,11 @@ export function StaffWorkspace() {
       window.removeEventListener('offline', update);
     };
   }, []);
+  // Signing in or renewing is a good moment to notice a newer deploy: an
+  // old open page would otherwise only say it can't reach the server.
+  useEffect(() => {
+    if (session?.accessToken) askStaffVersionCheck();
+  }, [session?.accessToken]);
   useEffect(() => {
     if (!session || !device) return;
     const token = session.accessToken;
@@ -259,9 +294,29 @@ export function StaffWorkspace() {
     );
   if (!session)
     return (
-      <main className="lv-staff-login">
-        <StaffLoginBrand />
+      <main
+        className={
+          pickupOnly ? 'lv-pickup-app lv-pickup-login' : 'lv-staff-login'
+        }
+      >
+        {pickupOnly ? (
+          <header>
+            <BrandLogo />
+            <p>Pickup desk · Staff access</p>
+          </header>
+        ) : (
+          <StaffLoginBrand />
+        )}
         <div className="lv-staff-login-panel">
+          {passwordNotice && (
+            <Toast
+              tone="success"
+              emphasis
+              onClose={() => setPasswordNotice('')}
+            >
+              {passwordNotice}
+            </Toast>
+          )}
           <StaffSignIn
             requiresCode={requiresCode}
             onIdentityChange={() => {
@@ -281,6 +336,7 @@ export function StaffWorkspace() {
                 ).signIn(email, password, code);
                 generation.current++;
                 setSession(value);
+                setPasswordNotice('');
               } catch (cause) {
                 if (
                   cause instanceof ApiError &&
@@ -296,10 +352,16 @@ export function StaffWorkspace() {
                   );
                   return;
                 }
+                // Not an answer from the API: no connection, or this page is
+                // older than the server (after a deploy).
+                if (!(cause instanceof ApiError))
+                  window.dispatchEvent(new Event(STAFF_VERSION_CHECK));
                 setError(
                   cause instanceof ApiError && cause.status === 429
                     ? 'Too many attempts. Wait 15 minutes before trying again.'
-                    : 'Check your staff email and password.',
+                    : cause instanceof ApiError
+                      ? 'Check your staff email and password.'
+                      : 'We couldn’t confirm your sign-in. Check your connection, reload the page and try again.',
                 );
               } finally {
                 setBusy(false);
@@ -317,29 +379,73 @@ export function StaffWorkspace() {
   return (
     <>
       {error && <StaffMessage>{error}</StaffMessage>}
-      <AdminDashboard
-        key={session.user.id}
+      {pickupOnly ? (
+        <PickupWorkspace
+          session={session}
+          deviceId={device}
+          online={online}
+          onSignOut={() => void signOut()}
+        />
+      ) : (
+        <AdminDashboard
+          key={session.user.id}
+          apiUrl={apiUrl}
+          session={session}
+          deviceId={device}
+          online={online}
+          onSession={setSession}
+          onUnauthorized={(token: string) => {
+            void renew(token, true);
+          }}
+          onSignOut={() => void signOut()}
+          onSecurity={() => setSecurity(true)}
+        />
+      )}
+      <StaffInactivity
         apiUrl={apiUrl}
-        session={session}
+        accessToken={session.accessToken}
         deviceId={device}
-        online={online}
-        onSession={setSession}
-        onUnauthorized={(token) => {
-          void renew(token, true);
+        onExpired={() =>
+          expire(
+            session.accessToken,
+            'You were signed out after inactivity or the maximum session time. Sign in again.',
+          )
+        }
+        onSignOut={() => {
+          void signOut();
         }}
-        onSignOut={() => void signOut()}
-        onSecurity={() => setSecurity(true)}
       />
       <Dialog
         open={security}
         title="Account security"
         onClose={() => setSecurity(false)}
       >
-        <TwoFactorSettings
-          client={createTwoFactorClient(apiUrl, {
-            accessToken: session.accessToken,
-            deviceId: device,
-          })}
+        <StaffAccountSecurity
+          apiUrl={apiUrl}
+          accessToken={session.accessToken}
+          deviceId={device}
+          online={online}
+          onPasswordChanged={() => {
+            generation.current++;
+            currentSession.current = null;
+            setSession(null);
+            setSecurity(false);
+            setRequiresCode(false);
+            setError('');
+            setPasswordNotice(
+              'Your password has been changed. Sign in with your new password.',
+            );
+            announce('ended');
+          }}
+          onRequireSignIn={() => {
+            generation.current++;
+            currentSession.current = null;
+            setSession(null);
+            setSecurity(false);
+            setRequiresCode(false);
+            setError('');
+            setPasswordNotice('');
+          }}
         />
       </Dialog>
     </>

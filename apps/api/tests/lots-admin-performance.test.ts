@@ -65,7 +65,17 @@ beforeAll(async () => {
       (ARRAY['${statuses.join("','")}'])[1 + g % 5],
       '${adminId}'::uuid, now() - (g % 20000) * interval '1 minute'
     FROM generate_series(${from}, ${from + 1999}) g`);
+  // Realistic bids: every fifth lot has four (40,000 bids), so the price and
+  // bid-count sorts are timed against real data, not an empty bids table.
+  await ledger.db.$executeRawUnsafe(`
+    INSERT INTO bids (lot_id, user_id, amount_kobo, max_kobo, idempotency_key)
+    SELECT l.id, '${adminId}'::uuid, l.start_price_kobo + n * 10000,
+      l.start_price_kobo + n * 10000, 'perf-' || l.id || '-' || n
+    FROM (SELECT id, start_price_kobo, row_number() OVER (ORDER BY id) AS r FROM lots) l
+    CROSS JOIN generate_series(1, 4) n
+    WHERE l.r % 5 = 0`);
   await ledger.db.$executeRawUnsafe('ANALYZE lots');
+  await ledger.db.$executeRawUnsafe('ANALYZE bids');
 }, 600_000);
 afterAll(async () => {
   await ledger?.close();

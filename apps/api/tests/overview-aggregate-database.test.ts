@@ -142,6 +142,7 @@ beforeAll(async () => {
           invoiceId: invoice.id,
           actorId: user.id,
           amountKobo: invoice.totalKobo,
+          feeKobo: invoice.premiumKobo + invoice.lotFeeKobo,
           reasonCiphertext: Buffer.from('synthetic'),
           createdAt: new Date('2025-01-03T01:00:00Z'),
         },
@@ -228,13 +229,34 @@ it('is idempotent, groups category totals exactly and never invents expense/cost
   expect(categories.data?.rows).toEqual([
     { label: 'Synthetic electronics', value: 30000 },
   ]);
-  for (const widget of ['monthly-finance', 'stock-age'] as const) {
-    const result = await ledger.db.$transaction((tx) =>
-      readAggregateOverview(tx, widget, q),
-    );
-    expect(result.mode).toBe('unavailable');
-    expect(result.data).toBeUndefined();
-  }
+  const finance = await ledger.db.$transaction((tx) =>
+    readAggregateOverview(tx, 'monthly-finance', q),
+  );
+  // Twelve months ending in the selected one; no expenses were recorded.
+  expect(finance.mode).toBe('aggregate');
+  const months = finance.data?.series ?? [];
+  expect(months).toHaveLength(12);
+  expect(months.at(-1)).toEqual({
+    day: '2025-01',
+    value: 3300,
+    previous: null,
+    extra: 0,
+  });
+  expect(months.slice(0, -1).every((m) => !m.value && !m.extra)).toBe(true);
+  // Stock at cost comes from inventory batches only: none here, so no figures.
+  const stock = await ledger.db.$transaction((tx) =>
+    readAggregateOverview(tx, 'stock-age', q),
+  );
+  expect(stock.data?.rows.map((r) => [r.value, r.secondary])).toEqual([
+    [0, 0],
+    [0, 0],
+    [0, 0],
+    [0, 0],
+  ]);
+  const suppliers = await ledger.db.$transaction((tx) =>
+    readAggregateOverview(tx, 'supplier-recovery', q),
+  );
+  expect(suppliers.data?.rows).toEqual([]);
 }, 30000);
 it('maintains one refresh writer and retains consistent projections under concurrent jobs', async () => {
   const results = await Promise.all([

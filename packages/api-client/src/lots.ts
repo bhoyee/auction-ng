@@ -17,6 +17,7 @@ import {
   lotDuplicateResultSchema,
   lotFileSchema,
   lotMessageResultSchema,
+  supplierLabelCheckSchema,
   type LotBulk,
   type LotSave,
 } from '@auction-ng/shared/lots-admin';
@@ -58,6 +59,11 @@ export function createLotsClient(
     list: async (input: Record<string, string | number | undefined>) =>
       lotListPageSchema.parse(await request(`lots?${query(input)}`)),
     setup: async () => lotListSetupSchema.parse(await request('setup')),
+    // Duplicate supplier label check as staff leave the field (2026-12-01).
+    supplierLabelCheck: async (label: string, lotId?: string) =>
+      supplierLabelCheckSchema.parse(
+        await request(`supplier-label-check?${query({ label, lotId })}`),
+      ),
     saveView: async (name: string, q: Record<string, string>) =>
       lotSavedViewSchema.parse(
         await request('views', 'POST', { name, query: q }),
@@ -146,6 +152,14 @@ export function createLotsClient(
       lotMessageResultSchema.parse(
         await request(`lots/${id(lotId)}/restore`, 'POST', {
           expectedUpdatedAt,
+        }),
+      ),
+    /** Permanently delete a deleted lot (admins; lots without sale records). */
+    purge: async (lotId: string, expectedUpdatedAt: string) =>
+      lotMessageResultSchema.parse(
+        await request(`lots/${id(lotId)}/purge`, 'POST', {
+          expectedUpdatedAt,
+          confirmation: 'DELETE',
         }),
       ),
     bulk: async (input: LotBulk) =>

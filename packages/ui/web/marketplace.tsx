@@ -1,19 +1,9 @@
 'use client';
 import { BrandLogo } from './brand-logo';
-import { productImageSource } from './demo-image';
-import { type ReactNode } from 'react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
+
+const CategoryMenuIcon = lazy(() => import('./category-menu-icon'));
 import {
-  Smartphone,
-  Headphones,
-  Laptop,
-  CookingPot,
-  Armchair,
-  Shirt,
-  Sparkles,
-  Drill,
-  Blocks,
-  Dumbbell,
-  BriefcaseBusiness,
   Grid2X2,
   ChevronDown,
   Tags,
@@ -27,41 +17,11 @@ import {
   MessageCircle,
 } from 'lucide-react';
 
-export const categoryIcons = [
-  Headphones,
-  Smartphone,
-  Laptop,
-  CookingPot,
-  CookingPot,
-  Armchair,
-  Shirt,
-  Sparkles,
-  Drill,
-  Blocks,
-  Dumbbell,
-  BriefcaseBusiness,
-];
-function categoryIcon(name: string) {
-  const lower = name.toLowerCase();
-  const index = [
-    'electronics',
-    'phone',
-    'computer',
-    'appliance',
-    'kitchen',
-    'furniture',
-    'fashion',
-    'beauty',
-    'tool',
-    'children',
-    'sport',
-    'office',
-  ].findIndex((part) => lower.includes(part));
-  return categoryIcons[index] ?? Grid2X2;
-}
 export type MarketplaceCategory = {
   id: string;
   name: string;
+  /** The icon staff chose (see category-icons.tsx). */
+  icon?: string;
   image?: string;
   count?: number;
 };
@@ -105,9 +65,15 @@ export function CategoryMenu({
 }: {
   categories: MarketplaceCategory[];
 }) {
+  // Compact icon tiles, six to a row on desktop (2026-11-29). The links are
+  // in the page HTML; the icon bank loads when the menu is first opened.
+  const [opened, setOpened] = useState(false);
   return (
     <details
       className="agn-menu agn-category-menu"
+      onToggle={(event) => {
+        if (event.currentTarget.open) setOpened(true);
+      }}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.currentTarget.open = false;
@@ -121,40 +87,35 @@ export function CategoryMenu({
         <ChevronDown size={15} aria-hidden="true" />
       </summary>
       <div className="agn-mega-menu">
-        <a href="/categories">
-          <Grid2X2 size={18} aria-hidden="true" />
-          <span>Browse all categories</span>
-        </a>
-        {categories.map((category) => {
-          const Icon = categoryIcon(category.name);
-          return (
+        <p className="agn-mega-menu-head">
+          <span>Categories</span>
+          <a href="/categories">Browse all categories</a>
+        </p>
+        <div className="agn-category-chips">
+          {categories.map((category) => (
             <a
               key={category.id}
+              className="agn-category-chip"
               href={`/categories/${category.id}`}
               onClick={(event) => {
                 const details = event.currentTarget.closest('details');
                 if (details) details.open = false;
               }}
             >
-              {category.image && (
-                <img
-                  src={productImageSource(category.image)}
-                  alt=""
-                  width={64}
-                  height={48}
-                  loading="lazy"
-                />
-              )}
-              <Icon size={18} aria-hidden="true" />
-              <span>
-                {category.name}
-                {category.count !== undefined && (
-                  <small>{category.count} open lots</small>
+              <span className="agn-category-chip-icon" aria-hidden="true">
+                {opened && (
+                  <Suspense fallback={null}>
+                    <CategoryMenuIcon
+                      name={category.name}
+                      icon={category.icon}
+                    />
+                  </Suspense>
                 )}
               </span>
+              <span className="agn-category-chip-name">{category.name}</span>
             </a>
-          );
-        })}
+          ))}
+        </div>
       </div>
     </details>
   );

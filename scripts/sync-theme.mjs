@@ -9,10 +9,13 @@ import { signInEmailTemplate } from '../packages/ui/emails/sign-in-email.ts';
 import { winnerEmailTemplate } from '../packages/ui/emails/winner-email.ts';
 import { watchLostEmailTemplate } from '../packages/ui/emails/watch-lost-email.ts';
 import { withdrawalEmailTemplate } from '../packages/ui/emails/withdrawal-email.ts';
+import { walletFundedEmailTemplate } from '../packages/ui/emails/wallet-funded-email.ts';
 import { preBidEmailTemplate } from '../packages/ui/emails/prebid-email.ts';
 import { bidCancellationEmailTemplate } from '../packages/ui/emails/bid-cancellation-email.ts';
 import { refundEmailTemplate } from '../packages/ui/emails/refund-email.ts';
 import { welcomeEmailTemplate } from '../packages/ui/emails/welcome-email.ts';
+import { savedSearchEmailTemplate } from '../packages/ui/emails/saved-search-email.ts';
+import { watchEndingEmailTemplate } from '../packages/ui/emails/watch-ending-email.ts';
 writeFileSync(
   new URL(
     '../apps/api/src/staff-admin/refund-email.generated.json',
@@ -25,6 +28,9 @@ writeFileSync(
   await format(
     JSON.stringify({
       html: emailBrandHeader(),
+      // Colours and corners for emails built in the API (2026-12-01).
+      colors: tokens.colors,
+      radius: tokens.radius,
       logo: {
         cid: EMAIL_LOGO_CID,
         filename: 'giddydeal-logo.png',
@@ -67,6 +73,24 @@ writeFileSync(
     import.meta.url,
   ),
   await format(JSON.stringify(watchLostEmailTemplate('outbid')), {
+    parser: 'json',
+  }),
+);
+writeFileSync(
+  new URL(
+    '../apps/api/src/closing/bid-placed-email.generated.json',
+    import.meta.url,
+  ),
+  await format(JSON.stringify(watchLostEmailTemplate('bid-placed')), {
+    parser: 'json',
+  }),
+);
+writeFileSync(
+  new URL(
+    '../apps/api/src/payments/wallet-funded-email.generated.json',
+    import.meta.url,
+  ),
+  await format(JSON.stringify(walletFundedEmailTemplate()), {
     parser: 'json',
   }),
 );
@@ -123,4 +147,18 @@ writeFileSync(
     import.meta.url,
   ),
   await format(JSON.stringify(watchLostEmailTemplate()), { parser: 'json' }),
+);
+writeFileSync(
+  new URL(
+    '../apps/api/src/saved-searches/saved-search-email.generated.json',
+    import.meta.url,
+  ),
+  await format(JSON.stringify(savedSearchEmailTemplate()), { parser: 'json' }),
+);
+writeFileSync(
+  new URL(
+    '../apps/api/src/closing/watch-ending-email.generated.json',
+    import.meta.url,
+  ),
+  await format(JSON.stringify(watchEndingEmailTemplate()), { parser: 'json' }),
 );

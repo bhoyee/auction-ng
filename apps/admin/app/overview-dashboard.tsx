@@ -1,8 +1,8 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { Dialog } from '@auction-ng/ui/web/dialog';
 import { Download, ScanLine } from '@auction-ng/ui/admin/overview-widgets';
+import { shareLiveStatus } from './staff-live-status';
 import { ApiError } from '@auction-ng/api-client/auth';
 import { createStaffAdminClient } from '@auction-ng/api-client/staff-admin';
 import {
@@ -30,6 +30,7 @@ import {
   KpiGrid,
   LiveSummary,
   StockAge,
+  SupplierRecovery,
   TopLots,
   WidgetFrame,
   exportRows,
@@ -264,6 +265,16 @@ export function OverviewDashboard({
   const states = Object.fromEntries(
     overviewWidgets.map((widget) => [widget, state(widget)]),
   ) as Record<OverviewWidget, WidgetState>;
+  const liveData = states.live.value;
+  useEffect(() => {
+    // The top bar shows these on every page (2026-12-02).
+    if (!liveData?.data) return;
+    shareLiveStatus({
+      live: liveData.data.rows[0]?.value ?? 0,
+      hour: liveData.data.rows[1]?.value ?? 0,
+      demo: liveData.mode === 'demo',
+    });
+  }, [liveData]);
   const demo = Object.values(states).some((s) => s.value?.mode === 'demo');
   const previous = comparisonRange(query);
   const period = `${query.from} – ${query.to}`;
@@ -297,6 +308,14 @@ export function OverviewDashboard({
         params.set(key, value),
       );
       window.history.replaceState(null, '', '?' + params);
+      // Finance now opens on its overview; these links are about withdrawals.
+      if (destination === 'finance') {
+        params.set('tab', 'withdrawals');
+        window.history.replaceState(null, '', '?' + params);
+        window.dispatchEvent(
+          new CustomEvent('giddydeal:open-section', { detail: 'finance' }),
+        );
+      }
     }
   };
   const action = (label: string, destination: string) => (
@@ -309,10 +328,6 @@ export function OverviewDashboard({
     </button>
   );
   const full = permissions.includes('finance.read');
-  const liveTarget = ready
-    ? document.getElementById('staff-overview-live-status')
-    : null;
-  const live = states.live.value?.data;
   return (
     <div className="lv-admin-overview">
       <Dialog
@@ -385,16 +400,6 @@ export function OverviewDashboard({
           </>
         )}
       </Dialog>
-      {liveTarget &&
-        live &&
-        createPortal(
-          <span className="lv-admin-top-live">
-            {states.live.value?.mode === 'demo' ? 'Demo · ' : ''}
-            {live.rows[0]?.value.toLocaleString('en-NG')} lots live ·{' '}
-            {live.rows[1]?.value.toLocaleString('en-NG')} end in the next hour
-          </span>,
-          liveTarget,
-        )}
       <header className="lv-admin-overview-heading lv-staff-heading">
         <div className="lv-admin-overview-greeting">
           <h1>
@@ -617,11 +622,11 @@ export function OverviewDashboard({
           </WidgetFrame>
         )}
       </div>
-      {full && (
-        <div className="lv-admin-row is-bottom">
+      {full && permissions.includes('batches.costs') && (
+        <div className="lv-admin-row is-halves">
           <WidgetFrame
             title="Unsold stock by age"
-            subtitle="Current unsold stock · cost values where recorded"
+            subtitle="Current unsold stock at cost, from inventory batches"
             state={states['stock-age']}
           >
             {(data) => (
@@ -631,6 +636,17 @@ export function OverviewDashboard({
               </>
             )}
           </WidgetFrame>
+          <WidgetFrame
+            title="Recovery by supplier"
+            subtitle="Money back ÷ cost, batches that have started selling"
+            state={states['supplier-recovery']}
+          >
+            {(data) => <SupplierRecovery data={data} />}
+          </WidgetFrame>
+        </div>
+      )}
+      {full && (
+        <div className="lv-admin-row">
           <WidgetFrame
             title="Net revenue and expenses by month"
             subtitle="Last 12 months ending in the selected period"

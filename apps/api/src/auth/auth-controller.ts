@@ -29,6 +29,12 @@ import {
   profilePatchSchema,
   resetPasswordSchema,
   changePasswordSchema,
+  staffPasswordChangeSchema,
+  staffActivitySchema,
+  staffSessionStateSchema,
+  buyerSessionStateSchema,
+  buyerActivitySchema,
+  staffRoles,
   refreshSchema,
   requestCodeSchema,
   verifyCodeSchema,
@@ -42,7 +48,7 @@ import {
   webRefreshSchema,
 } from '@auction-ng/shared';
 import { AuthService, type SessionTokens } from './auth-service';
-import { Public, type AuthRequest } from './auth-guard';
+import { Public, Roles, type AuthRequest } from './auth-guard';
 
 // Request/response schemas in OpenAPI are explicit because runtime validation uses Zod.
 const deviceProperties = {
@@ -187,6 +193,96 @@ export class AuthController {
         true,
       ),
     );
+  }
+  private async buyerBrowser(request: AuthRequest) {
+    if (!request.identity) throw new UnauthorizedException();
+    const session = await this.auth.db.authSession.findUnique({
+      where: { id: request.identity.sessionId },
+      select: { client: true },
+    });
+    if (!session) throw new UnauthorizedException();
+    this.browser(request, session.client);
+    return request.identity;
+  }
+  @Get('session')
+  @Roles('buyer')
+  @ApiBearerAuth()
+  @ApiHeader({ name: 'X-Device-Id', required: true })
+  @ApiOkResponse({ schema: responseSchema(buyerSessionStateSchema) })
+  @ApiOperation({
+    summary:
+      'Read buyer inactivity and absolute deadlines without extending them.',
+  })
+  async buyerSession(
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    const who = await this.buyerBrowser(request);
+    response.setHeader('Cache-Control', 'no-store');
+    return this.auth.buyerSession(who);
+  }
+  @Post('activity')
+  @HttpCode(200)
+  @Roles('buyer')
+  @ApiBearerAuth()
+  @ApiHeader({ name: 'X-Device-Id', required: true })
+  @ApiBody({ schema: responseSchema(buyerActivitySchema) })
+  @ApiOkResponse({ schema: responseSchema(buyerSessionStateSchema) })
+  @ApiOperation({
+    summary:
+      'Record explicit buyer interaction using server time; never revive an expired session.',
+  })
+  async buyerActivity(
+    @Body() body: unknown,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    this.parse(buyerActivitySchema, body);
+    const who = await this.buyerBrowser(request);
+    await this.auth.buyerSessionRate(who.user.id, this.ip(request));
+    response.setHeader('Cache-Control', 'no-store');
+    return this.auth.buyerSession(who, true);
+  }
+  @Get('staff/session')
+  @Roles(...staffRoles)
+  @ApiBearerAuth()
+  @ApiHeader({ name: 'X-Device-Id', required: true })
+  @ApiOkResponse({ schema: responseSchema(staffSessionStateSchema) })
+  @ApiOperation({
+    summary:
+      'Read staff inactivity and absolute deadlines without extending them.',
+  })
+  async staffSession(
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    this.staffBrowser(request);
+    if (!request.identity) throw new UnauthorizedException();
+    response.setHeader('Cache-Control', 'no-store');
+    return this.auth.staffSession(request.identity);
+  }
+  @Post('staff/activity')
+  @Roles(...staffRoles)
+  @HttpCode(200)
+  @ApiBearerAuth()
+  @ApiHeader({ name: 'X-Device-Id', required: true })
+  @ApiBody({ schema: responseSchema(staffActivitySchema) })
+  @ApiOkResponse({ schema: responseSchema(staffSessionStateSchema) })
+  @ApiOperation({
+    summary:
+      'Record explicit staff interaction using server time; never revive an expired session.',
+  })
+  async staffActivity(
+    @Body() body: unknown,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    this.staffBrowser(request);
+    this.parse(staffActivitySchema, body);
+    if (!request.identity) throw new UnauthorizedException();
+    await this.auth.staffActionRate(request.identity.user.id, this.ip(request));
+    response.setHeader('Cache-Control', 'no-store');
+    return this.auth.staffSession(request.identity, true);
   }
   @Public()
   @Post('staff/logout')
@@ -431,6 +527,33 @@ export class AuthController {
     await this.auth.changePassword(request.identity, input, this.ip(request));
     response.setHeader('Cache-Control', 'no-store');
     this.setCookie(response, '', 0);
+  }
+  @Post('staff/change-password')
+  @HttpCode(204)
+  @ApiBearerAuth()
+  @ApiHeader({ name: 'X-Device-Id', required: true })
+  @ApiOperation({
+    summary:
+      'Change own staff password after verified email and enrolled factor; revoke all own sessions.',
+  })
+  @ApiBody({ schema: responseSchema(staffPasswordChangeSchema) })
+  async changeStaffPassword(
+    @Body() body: unknown,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    this.staffBrowser(request);
+    if (!request.identity) throw new UnauthorizedException();
+    await this.auth.changeStaffPassword(
+      request.identity,
+      this.parse(staffPasswordChangeSchema, body),
+      this.ip(request),
+    );
+    response.setHeader('Cache-Control', 'no-store');
+    response.setHeader(
+      'Set-Cookie',
+      `auction_staff_refresh=; HttpOnly; SameSite=Strict; Path=/auth/staff; Max-Age=0${this.auth.local ? '' : '; Secure'}`,
+    );
   }
   @Post('realtime-session')
   @HttpCode(200)

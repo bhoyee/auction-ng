@@ -1,4 +1,5 @@
 'use client';
+import { SupplierLabelTag } from '@auction-ng/ui/web/supplier-label';
 import { useEffect, useRef, useState } from 'react';
 import { formatNaira, type LotView } from '@auction-ng/shared';
 import { ApiError } from '@auction-ng/api-client/auth';
@@ -19,11 +20,13 @@ import {
 import { categoryIconOf } from '../lot-setup/category-icon';
 import {
   apiMessage,
+  BulkDialog,
   DeleteLotDialog,
   openLiveMonitor,
   type DeleteTarget,
 } from './lot-dialogs';
 import { ConditionBadge } from '@auction-ng/ui/web/auction';
+import { openStaffPage } from '../batches/batches-area';
 import { useLotLabels } from './lot-labels';
 import { MessageBuyersDialog } from './message-buyers';
 import {
@@ -63,6 +66,7 @@ export function LotViewPage({
   const [menu, setMenu] = useState(false);
   const [toast, setToast] = useState('');
   const [deleting, setDeleting] = useState<DeleteTarget>();
+  const [purging, setPurging] = useState(false);
   const [messaging, setMessaging] = useState(false);
   const labels = useLotLabels(client);
   const now = useServerNow(view?.serverTime);
@@ -151,6 +155,7 @@ export function LotViewPage({
     lotNumber: e.lotNumber,
     title: lot.title,
     stageLabel: stageLabel[e.stage],
+    live: e.stage === 'live',
     bids: view.bids,
     binCode: view.binCode,
     updatedAt: e.updatedAt,
@@ -175,8 +180,9 @@ export function LotViewPage({
             }}
           />
           <p className="lv-lot-meta">
-            <b>{e.lotNumber}</b> · {view.categoryPath} ·{' '}
-            {conditionLabel(lot.condition)} · {view.locationName}
+            <b>{e.lotNumber}</b> <SupplierLabelTag label={lot.supplierLabel} />{' '}
+            · {view.categoryPath} · {conditionLabel(lot.condition)} ·{' '}
+            {view.locationName}
             {view.binCode ? `, bin ${view.binCode}` : ', no bin'}
             {view.supplierName ? ` · ${view.supplierName}` : ''}
           </p>
@@ -221,7 +227,8 @@ export function LotViewPage({
           {(can('archive') ||
             can('unarchive') ||
             can('delete') ||
-            can('restore')) && (
+            can('restore') ||
+            can('purge')) && (
             <div className="lv-lots-rowacts">
               <Button
                 variant="secondary"
@@ -276,6 +283,19 @@ export function LotViewPage({
                       }}
                     >
                       Restore
+                    </button>
+                  )}
+                  {can('purge') && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-danger
+                      onClick={() => {
+                        setMenu(false);
+                        setPurging(true);
+                      }}
+                    >
+                      Delete permanently
                     </button>
                   )}
                   {can('delete') && (
@@ -568,6 +588,19 @@ export function LotViewPage({
           }}
         />
       )}
+      {purging && (
+        <BulkDialog
+          action="purge"
+          ids={[e.id]}
+          options={undefined}
+          client={client}
+          onClose={() => {
+            setPurging(false);
+            setVersion((v) => v + 1);
+          }}
+          onDone={() => undefined}
+        />
+      )}
       {deleting && (
         <DeleteLotDialog
           target={deleting}
@@ -705,6 +738,38 @@ function LotDetails({ view, onEdit }: { view: LotView; onEdit?: () => void }) {
           </dd>
           <dt>Supplier</dt>
           <dd>{view.supplierName ?? '—'}</dd>
+          <dt>Batch</dt>
+          <dd>
+            {view.batch ? (
+              <button
+                type="button"
+                className="lv-setup-link"
+                onClick={() =>
+                  openStaffPage('batches', `/batches/${view.batch?.id}`)
+                }
+              >
+                {view.batch.code} · {view.batch.name}
+              </button>
+            ) : (
+              'No batch (added before batches)'
+            )}
+          </dd>
+          {view.unitCostKobo !== null && (
+            <>
+              <dt>Unit cost</dt>
+              <dd>
+                {formatNaira(view.unitCostKobo)}
+                {view.unitCostIsEstimate &&
+                  ' · estimate until intake is finished'}
+              </dd>
+            </>
+          )}
+          {view.writtenOffAt && (
+            <>
+              <dt>Written off</dt>
+              <dd>{wat.dateTime(view.writtenOffAt)}</dd>
+            </>
+          )}
           <dt>Added by</dt>
           <dd>
             {view.addedBy?.name ?? 'Not recorded'} ·{' '}

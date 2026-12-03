@@ -64,6 +64,8 @@ export const pickupVisitItemSchema = z
     id: z.uuid(),
     lotId: z.uuid(),
     itemNumber: z.string(),
+    /** Staff-only supplier sticker code (2026-11-28). */
+    supplierLabel: z.string().nullable().default(null),
     title: z.string(),
     invoiceNumber: z.string(),
   })
@@ -122,6 +124,15 @@ export const collectionHistoryInputSchema = z
     q: z.string().trim().max(120).default(''),
   })
   .strict();
+// Counts beside the staff pickup desk tabs (2026-12-01).
+export const pickupDeskCountsSchema = z
+  .object({
+    queue: z.number().int().nonnegative(),
+    awaitingCollection: z.number().int().nonnegative(),
+    collectedToday: z.number().int().nonnegative(),
+  })
+  .strict();
+export type PickupDeskCounts = z.infer<typeof pickupDeskCountsSchema>;
 export const collectionHistoryPageSchema = z
   .object({
     items: z
@@ -130,6 +141,7 @@ export const collectionHistoryPageSchema = z
           .object({
             id: z.uuid(),
             itemNumber: z.string(),
+            supplierLabel: z.string().nullable().default(null),
             title: z.string(),
             invoiceNumber: z.string(),
             buyerName: z.string(),

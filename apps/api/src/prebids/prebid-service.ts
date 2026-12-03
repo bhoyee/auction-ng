@@ -1,3 +1,4 @@
+import { requirePurchaseUnlock } from '../auth/purchase-unlock';
 import { fieldError } from '../lot-setup/lot-setup-base';
 import { publishProblems } from '../lot-setup/publish-rules';
 import { requireStaffPermission } from '../auth/staff-access';
@@ -173,6 +174,7 @@ export class PreBidService {
           request,
         );
         if (prior) return preBidResponseSchema.parse(prior);
+        await requirePurchaseUnlock(tx, who.sessionId);
         const lot = await this.lockedLot(tx, lotId);
         if (
           !canChangePreBid(
@@ -414,6 +416,10 @@ export class PreBidService {
         );
       if (lot.updatedAt.toISOString() !== value.expectedUpdatedAt)
         throw new ConflictException('This deal changed. Reload it first.');
+      if (value.action === 'unschedule' && lot.status !== 'scheduled')
+        throw new ConflictException(
+          'Only a scheduled deal can move back to Coming soon.',
+        );
       if (
         value.action === 'schedule' &&
         (!value.startsAt ||
@@ -432,10 +438,17 @@ export class PreBidService {
       const row = await tx.lot.update({
         where: { id: lotId },
         data: {
-          status: value.action === 'cancel' ? 'cancelled' : 'scheduled',
-          // Leaves "Coming soon" behind: a lot that later returns to draft
-          // is never public again without staff choosing it.
-          comingSoonAt: null,
+          status:
+            value.action === 'cancel'
+              ? 'cancelled'
+              : value.action === 'unschedule'
+                ? 'draft'
+                : 'scheduled',
+          // Scheduling or cancelling leaves "Coming soon" behind, so a lot
+          // that later returns to draft is never public without staff
+          // choosing it. Moving back to Coming soon is that choice; the new
+          // schedule version below releases every active pre-bid.
+          comingSoonAt: value.action === 'unschedule' ? new Date() : null,
           ...(value.action === 'schedule'
             ? {
                 startAt: new Date(value.startsAt ?? ''),
@@ -461,7 +474,9 @@ export class PreBidService {
           action:
             value.action === 'cancel'
               ? 'lots.upcoming_cancelled'
-              : 'lots.scheduled',
+              : value.action === 'unschedule'
+                ? 'lots.unscheduled'
+                : 'lots.scheduled',
           entityType: 'lot',
           entityId: lotId,
           beforeCiphertext: encryptPii(
@@ -513,7 +528,9 @@ export class PreBidService {
           lot,
           lot.status === 'cancelled'
             ? 'The upcoming deal was cancelled. Your reserved funds have been released.'
-            : 'The launch time changed. Your reserved funds have been released. Review the new schedule before placing another pre-bid.',
+            : lot.status === 'draft'
+              ? 'The go-live time was removed and this deal is now coming soon, date to be announced. Your reserved funds have been released. Watch it to hear when a new time is set.'
+              : 'The launch time changed. Your reserved funds have been released. Review the new schedule before placing another pre-bid.',
         );
       });
   }

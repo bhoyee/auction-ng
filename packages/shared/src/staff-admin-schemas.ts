@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { STAFF_PERMISSIONS } from './staff-permissions';
+import { STAFF_PERMISSIONS, type StaffPermission } from './staff-permissions';
 import { emailSchema } from './auth-session-schemas';
 import {
   catalogueImageSchema,
@@ -8,11 +8,22 @@ import {
 import { koboSchema } from './kobo-schema';
 import { staffPasswordSchema } from './staff-auth-schemas';
 export const staffPermissionSchema = z.enum(STAFF_PERMISSIONS);
+const knownPermission = (p: string): p is StaffPermission =>
+  (STAFF_PERMISSIONS as readonly string[]).includes(p);
+/**
+ * Permissions read from the API. A staff page loaded before a deploy that
+ * added a permission skips the names it doesn't know instead of failing to
+ * sign in (2026-12-02); the version check then offers a reload.
+ */
+export const knownStaffPermissionsSchema = z
+  .array(z.string().max(80))
+  .max(200)
+  .transform((list) => list.filter(knownPermission));
 export const staffAccessSchema = z
   .object({
     name: z.string(),
     roleName: z.string(),
-    permissions: z.array(staffPermissionSchema),
+    permissions: knownStaffPermissionsSchema,
   })
   .strict();
 const reason = z.string().trim().min(5).max(1000);
@@ -42,6 +53,25 @@ export const staffAssignmentSchema = z
     expectedUpdatedAt: z.iso.datetime(),
   })
   .strict();
+/** Edit a staff member's name (2026-11-28). */
+export const staffRenameSchema = z
+  .object({
+    ...command,
+    id: z.uuid(),
+    name: z.string().trim().min(2).max(120),
+    /** Invites not yet set up only; a new link goes to the new address. */
+    email: emailSchema.optional(),
+    expectedUpdatedAt: z.iso.datetime(),
+  })
+  .strict();
+/** Send a fresh setup link to an invite that hasn't been set up. */
+export const staffReinviteSchema = z
+  .object({
+    ...command,
+    id: z.uuid(),
+    expectedUpdatedAt: z.iso.datetime(),
+  })
+  .strict();
 export const staffArchiveSchema = z
   .object({
     ...command,
@@ -57,11 +87,23 @@ export const staffBuyerActionSchema = z
     id: z.uuid(),
     operation: z.enum(['suspend', 'activate', 'strike']),
     expectedUpdatedAt: z.iso.datetime(),
+    // Buyer page (2026-12-01): why a strike was given, and an optional date
+    // a suspension ends by itself.
+    reasonCode: z
+      .string()
+      .regex(/^[a-z][a-z0-9_]{1,23}$/)
+      .optional(),
+    until: z.iso.datetime().optional(),
   })
-  .strict();
-export const staffRefundSchema = z
-  .object({ ...command, invoiceId: z.uuid() })
-  .strict();
+  .strict()
+  .refine((v) => v.operation === 'strike' || v.reasonCode === undefined, {
+    message: 'Only strikes take a strike reason.',
+    path: ['reasonCode'],
+  })
+  .refine((v) => v.operation === 'suspend' || v.until === undefined, {
+    message: 'Only a suspension takes an end date.',
+    path: ['until'],
+  });
 export const staffCsvSchema = z
   .object({ ...command, rows: z.array(createLotInputSchema).min(1).max(50) })
   .strict();
@@ -118,12 +160,14 @@ export const staffRowSchema = z
     detail: z.string(),
     amountKobo: koboSchema.optional(),
     roleId: z.string().optional(),
-    permissions: z.array(staffPermissionSchema).optional(),
+    permissions: knownStaffPermissionsSchema.optional(),
     revision: z.number().int().optional(),
     imageUrl: z.string().nullable().optional(),
     condition: z.string().optional(),
     // Lots only: the bin code, or null when the lot has no bin yet.
     bin: z.string().nullable().optional(),
+    // Invited staff only: the address the setup link goes to.
+    email: z.string().max(254).optional(),
   })
   .strict();
 export const staffRecordPageSchema = z
@@ -171,8 +215,9 @@ export const staffIdSchema = z.uuid();
 export type StaffRoleSave = z.input<typeof staffRoleSaveSchema>;
 export type StaffInvite = z.input<typeof staffInviteSchema>;
 export type StaffAssignment = z.input<typeof staffAssignmentSchema>;
+export type StaffRename = z.input<typeof staffRenameSchema>;
+export type StaffReinvite = z.input<typeof staffReinviteSchema>;
 export type StaffArchive = z.input<typeof staffArchiveSchema>;
 export type StaffBuyerAction = z.input<typeof staffBuyerActionSchema>;
-export type StaffRefund = z.input<typeof staffRefundSchema>;
 export type StaffCsv = z.input<typeof staffCsvSchema>;
 export type StaffEnrollmentFinish = z.input<typeof staffEnrollmentFinishSchema>;

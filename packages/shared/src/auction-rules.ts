@@ -16,6 +16,10 @@ export const DEFAULT_INCREMENT_TIERS: readonly IncrementTier[] = Object.freeze(
 );
 export const SOFT_CLOSE_MS = 120000;
 export const WATCH_LAUNCH_REMINDER_MS = 10 * 60 * 1000;
+/** Ending-soon reminder: about an hour before a watched item ends. */
+export const WATCH_ENDING_REMINDER_MS = 60 * 60 * 1000;
+/** Too late to be useful (for example after downtime): no reminder. */
+export const WATCH_ENDING_MIN_MS = 5 * 60 * 1000;
 export const CANCELLATION_REBID_MS = 10 * 60 * 1000;
 export const BID_MODES = ['direct', 'automatic'] as const;
 export type BidMode = (typeof BID_MODES)[number];

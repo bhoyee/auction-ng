@@ -31,6 +31,7 @@ const FROM = sql`FROM lots l
   JOIN categories c ON c.id = l.category_id
   LEFT JOIN bins b ON b.id = l.bin_id
   LEFT JOIN suppliers sp ON sp.id = l.supplier_id
+  LEFT JOIN batches ba ON ba.id = l.batch_id
   LEFT JOIN lot_settlements s ON s.lot_id = l.id`;
 
 const tabSql: Record<LotTab, Prisma.Sql> = {
@@ -54,7 +55,7 @@ export function filterSql(f: LotListFilters) {
   if (f.search) {
     const like = `%${f.search.replace(/[\\%_]/g, '\\$&')}%`;
     parts.push(
-      sql`(l.title ILIKE ${like} OR l.lot_number ILIKE ${like} OR b.code ILIKE ${like} OR sp.name ILIKE ${like})`,
+      sql`(l.title ILIKE ${like} OR l.lot_number ILIKE ${like} OR l.supplier_label ILIKE ${like} OR b.code ILIKE ${like} OR sp.name ILIKE ${like} OR ba.code ILIKE ${like})`,
     );
   }
   if (f.categoryIds?.length)
@@ -68,6 +69,10 @@ export function filterSql(f: LotListFilters) {
   if (f.supplierIds?.length)
     parts.push(
       sql`l.supplier_id IN (${join(f.supplierIds.map((id) => sql`${id}::uuid`))})`,
+    );
+  if (f.batchIds?.length)
+    parts.push(
+      sql`l.batch_id IN (${join(f.batchIds.map((id) => sql`${id}::uuid`))})`,
     );
   if (f.addedByIds?.length)
     parts.push(
@@ -150,6 +155,7 @@ async function readSummary(tx: Tx) {
   const [ended] = await tx.$queryRaw<
     {
       waiting: bigint;
+      to_relist: bigint;
       waiting_retail: bigint | null;
       sold30: bigint;
       sold30_hammer: bigint | null;
@@ -160,6 +166,7 @@ async function readSummary(tx: Tx) {
   >`
     SELECT
       count(*) FILTER (WHERE waiting) AS waiting,
+      count(*) FILTER (WHERE waiting AND d.lot_id IS NULL) AS to_relist,
       sum(l.retail_price_kobo) FILTER (WHERE waiting) AS waiting_retail,
       count(*) FILTER (WHERE sold AND recent) AS sold30,
       sum(s.hammer_kobo) FILTER (WHERE sold AND recent) AS sold30_hammer,
@@ -169,6 +176,7 @@ async function readSummary(tx: Tx) {
     FROM lot_settlements s
     JOIN lots l ON l.id = s.lot_id
     LEFT JOIN unsold_relists r ON r.lot_id = s.lot_id
+    LEFT JOIN unsold_dismissals d ON d.lot_id = s.lot_id
     CROSS JOIN LATERAL (SELECT
       s.status IN ('paid','frozen','payment_due') AS sold,
       s.closed_at >= now() - interval '30 days' AS recent,
@@ -176,7 +184,8 @@ async function readSummary(tx: Tx) {
         AND l.deleted_at IS NULL AND l.archived_at IS NULL) AS waiting) f`;
   const n = (v: bigint | null | undefined) => Number(v ?? 0);
   return {
-    // In stock: everything not yet ended, plus unsold items waiting to relist.
+    // In stock: everything not yet ended, plus unsold items not relisted yet.
+    // Items deleted from Unsold review are still on the shelf, so they count.
     inStock: n(stock?.active) + n(ended?.waiting),
     inStockRetailKobo: n(stock?.active_retail) + n(ended?.waiting_retail),
     live: n(stock?.live),
@@ -186,7 +195,7 @@ async function readSummary(tx: Tx) {
     sold30d: n(ended?.sold30),
     sold30dHammerKobo: n(ended?.sold30_hammer),
     sold30dRetailKobo: n(ended?.sold30_retail),
-    unsoldToRelist: n(ended?.waiting),
+    unsoldToRelist: n(ended?.to_relist),
     ended30d: n(ended?.ended30),
     unsold30d: n(ended?.unsold30),
   };
@@ -201,9 +210,15 @@ const sortKey = {
     WHEN l.status = 'scheduled' THEN 100000000000 + EXTRACT(EPOCH FROM l.start_at)
     ELSE 300000000000 - EXTRACT(EPOCH FROM l.created_at) END`,
   newest: sql`-EXTRACT(EPOCH FROM l.created_at)`,
-  price: sql`-COALESCE((SELECT max(bd.amount_kobo) FROM bids bd WHERE bd.lot_id = l.id), l.start_price_kobo)::float8`,
-  bids: sql`-(SELECT count(*) FROM bids bd WHERE bd.lot_id = l.id)::float8`,
+  price: sql`-COALESCE(bs.top, l.start_price_kobo)::float8`,
+  bids: sql`-COALESCE(bs.n, 0)::float8`,
 };
+// Price and bid-count sorts read every lot's bids at once (one grouped pass)
+// instead of one lookup per lot, which kept the 50,000-lot list near its
+// 300 ms budget (2026-11-30).
+const BID_TOTALS = sql`LEFT JOIN (
+    SELECT lot_id, count(*) AS n, max(amount_kobo) AS top FROM bids GROUP BY lot_id
+  ) bs ON bs.lot_id = l.id`;
 
 const cursorShape = z.object({ k: z.number(), id: z.uuid() }).strict();
 export const lotCursor = {
@@ -228,6 +243,7 @@ export async function pageIds(tx: Tx, f: LotListFilters) {
   const rows = await tx.$queryRaw<{ id: string; k: number }[]>`
     SELECT id, k FROM (
       SELECT l.id, (${key})::float8 AS k ${FROM}
+      ${f.sort === 'price' || f.sort === 'bids' ? BID_TOTALS : sql``}
       WHERE ${tabSql[f.tab]} ${filterSql(f)}
     ) page
     WHERE ${after ? sql`(k, id) > (${after.k}::float8, ${after.id}::uuid)` : sql`true`}
@@ -254,6 +270,7 @@ export type LotRowData = {
   location_name: string;
   location_code: string;
   bin_code: string | null;
+  batch_code: string | null;
   stage: LotStage;
   status: string;
   archived_at: Date | null;
@@ -276,17 +293,18 @@ export type LotRowData = {
   created_at: Date;
   updated_at: Date;
   coming_soon_at: Date | null;
+  supplier_label: string | null;
 };
 
 /** The page's rows, with counts per lot from indexed lookups. */
 export async function rowDetails(tx: Tx, ids: string[]) {
   if (!ids.length) return [];
   const rows = await tx.$queryRaw<LotRowData[]>`
-    SELECT l.id::text, l.lot_number, l.title,
+    SELECT l.id::text, l.lot_number, l.supplier_label, l.title,
       (SELECT COALESCE(i.thumbnail_url, i.url) FROM lot_images i WHERE i.lot_id = l.id ORDER BY i.sort_order LIMIT 1) AS thumbnail_url,
       c.name AS category_name, c.icon AS category_icon,
       COALESCE(c.min_photos, pc.min_photos) AS min_photos,
-      l.condition, loc.name AS location_name, loc.code AS location_code, b.code AS bin_code,
+      l.condition, loc.name AS location_name, loc.code AS location_code, b.code AS bin_code, ba.code AS batch_code,
       ${STAGE_SQL} AS stage, l.status, l.archived_at, l.deleted_at, l.delete_reason,
       l.start_at, l.end_at, l.run_time_minutes,
       l.start_price_kobo,
@@ -304,6 +322,7 @@ export async function rowDetails(tx: Tx, ids: string[]) {
     LEFT JOIN categories pc ON pc.id = c.parent_id
     JOIN locations loc ON loc.id = l.location_id
     LEFT JOIN bins b ON b.id = l.bin_id
+    LEFT JOIN batches ba ON ba.id = l.batch_id
     LEFT JOIN lot_settlements s ON s.lot_id = l.id
     LEFT JOIN users wu ON wu.id = s.winner_id
     LEFT JOIN users cu ON cu.id = l.created_by_id

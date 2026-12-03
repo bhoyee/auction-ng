@@ -1,3 +1,6 @@
+import { holdQueuedWithdrawals } from '../risk/risk-engine';
+import { queueSuspensionEmail } from '../buyers/buyer-account-email';
+import { signalBuyerChanged } from '../buyers/buyer-signal';
 import type { CatalogueService } from '../catalogue/catalogue-service';
 import { buildOverviewDemo, overviewDemoAllowed } from './overview-demo';
 import { readAggregateOverview } from './overview-aggregates';
@@ -7,7 +10,7 @@ import {
   type OverviewQuery,
   type OverviewWidget,
 } from '@auction-ng/shared';
-import { staffCsvSchema } from '@auction-ng/shared';
+import { staffCsvSchema, emailSchema } from '@auction-ng/shared';
 import {
   BadRequestException,
   ConflictException,
@@ -21,9 +24,11 @@ import {
   staffRoleSaveSchema,
   staffInviteSchema,
   staffAssignmentSchema,
+  staffRenameSchema,
+  staffReinviteSchema,
   staffArchiveSchema,
   staffBuyerActionSchema,
-  staffRefundSchema,
+  MAX_SUSPENSION_DAYS,
   staffRecordQuerySchema,
   staffRecordPageSchema,
   staffDashboardSchema,
@@ -43,6 +48,7 @@ import type { LedgerService } from '../ledger/ledger-service';
 import { requireStaffPermission, staffAccess } from '../auth/staff-access';
 import { encryptPii, decryptPii, hashPii } from '../security/pii';
 import { newTotpSecret, hashStaffPassword } from '../auth/staff-crypto';
+import { STAFF_INVITE_TEMPLATE } from './staff-invite-email';
 type Tx = Prisma.TransactionClient;
 type Fence = { fenceEligibility: (tx: Tx, id: string) => Promise<unknown> };
 const encode = (value: unknown) => encryptPii(JSON.stringify(value), 'audit');
@@ -177,6 +183,54 @@ export class StaffAdminService {
       });
     });
   }
+  // Server operator command only. There is deliberately no HTTP endpoint or UI toggle.
+  async setDirectoryVisibility(who: AuthIdentity, input: unknown) {
+    const value = z
+      .object({
+        email: emailSchema,
+        hidden: z.boolean(),
+        reason: z.string().trim().min(5).max(300),
+      })
+      .strict()
+      .parse(input);
+    return this.ledger.db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(715,1)`;
+      const operator = await this.actor(tx, who, 'staff.manage');
+      if (operator.user.role !== 'admin')
+        throw new ForbiddenException('Administrator access is required.');
+      const target = await tx.user.findUnique({
+        where: { emailHash: hashPii(value.email, 'email') },
+        include: { staffCredential: { select: { userId: true } } },
+      });
+      if (!target || target.role !== 'admin' || !target.staffCredential)
+        throw new NotFoundException(
+          'An existing administrator with staff credentials is required.',
+        );
+      if (target.hiddenFromStaffDirectory === value.hidden)
+        return { id: target.id, changed: false };
+      await tx.user.update({
+        where: { id: target.id },
+        data: { hiddenFromStaffDirectory: value.hidden },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: who.user.id,
+          action: 'staff.directory_visibility_changed',
+          entityType: 'user',
+          entityId: target.id,
+          beforeCiphertext: encode({
+            hiddenFromStaffDirectory: target.hiddenFromStaffDirectory,
+          }),
+          afterCiphertext: encode({
+            hiddenFromStaffDirectory: value.hidden,
+            reason: value.reason,
+            method: 'authenticated_server_operator',
+          }),
+        },
+      });
+      return { id: target.id, changed: true };
+    });
+  }
   async mutation(
     who: AuthIdentity,
     value: { idempotencyKey: string; reason: string; id?: string },
@@ -224,15 +278,6 @@ export class StaffAdminService {
                 archivedAt: true,
               },
             });
-          if (action === 'purchase_refunded')
-            return tx.invoice
-              .findUnique({
-                where: { id },
-                select: { id: true, status: true, totalKobo: true },
-              })
-              .then((r) =>
-                r ? { ...r, totalKobo: r.totalKobo.toString() } : null,
-              );
           if (
             ['staff_invited', 'role_assigned'].includes(action) ||
             action.startsWith('buyer_')
@@ -341,6 +386,108 @@ export class StaffAdminService {
       return { id: role.id, message: 'Role created.' };
     });
   }
+  /**
+   * A new one-time setup link: earlier unused links stop working, and the
+   * link is emailed (encrypted in the queue, removed once sent).
+   */
+  private async issueInvitation(
+    tx: Tx,
+    who: AuthIdentity,
+    to: { userId: string; name: string; email: string; role: string },
+  ) {
+    await tx.staffInvitation.updateMany({
+      where: { userId: to.userId, usedAt: null },
+      data: { usedAt: new Date() },
+    });
+    const token = randomBytes(32).toString('base64url');
+    const invitation = await tx.staffInvitation.create({
+      data: {
+        userId: to.userId,
+        tokenHash: hashPii(token, 'staff-invite'),
+        secretCiphertext: encryptPii(newTotpSecret(), 'staff-invite'),
+        expiresAt: new Date(Date.now() + 86400000),
+      },
+    });
+    await tx.notification.create({
+      data: {
+        userId: to.userId,
+        channel: 'email',
+        template: STAFF_INVITE_TEMPLATE,
+        reference: `staff-invite:${invitation.id}`,
+        payloadCiphertext: encryptPii(
+          JSON.stringify({
+            emailCiphertext: encryptPii(to.email, 'email').toString('base64'),
+            message: {
+              name: to.name,
+              role: to.role,
+              invitedBy: who.user.name,
+              token,
+              expiresAt: invitation.expiresAt.toISOString(),
+            },
+          }),
+          'notification',
+        ),
+      },
+    });
+    return token;
+  }
+  /** The invited staff account behind a row, checked as unchanged. */
+  private async pendingInvite(tx: Tx, id: string, expectedUpdatedAt: string) {
+    const target = await tx.user.findUnique({
+      where: { id },
+      include: {
+        staffCredential: { select: { userId: true } },
+        staffMembership: { include: { role: true } },
+      },
+    });
+    if (
+      !target ||
+      target.role === 'buyer' ||
+      target.role === 'supplier' ||
+      target.archivedAt ||
+      !target.staffMembership
+    )
+      throw new ConflictException('Select an active staff account.');
+    if (target.updatedAt.toISOString() !== expectedUpdatedAt)
+      throw new ConflictException('Reload the staff account.');
+    return target;
+  }
+  async reinvite(who: AuthIdentity, input: unknown) {
+    const v = staffReinviteSchema.parse(input);
+    return this.mutation(
+      who,
+      v,
+      'staff.manage',
+      'staff_reinvited',
+      async (tx) => {
+        const target = await this.pendingInvite(tx, v.id, v.expectedUpdatedAt);
+        if (target.staffCredential || !target.emailCiphertext)
+          throw new ConflictException({
+            code: 'FIELD_ERROR',
+            field: 'form',
+            message:
+              'This person has already set up their account. Ask them to sign in instead.',
+          });
+        const email = decryptPii(Buffer.from(target.emailCiphertext), 'email');
+        const token = await this.issueInvitation(tx, who, {
+          userId: target.id,
+          name: target.name,
+          email,
+          role: target.staffMembership?.role.name ?? 'staff',
+        });
+        // Touch the row so other open screens reload it.
+        await tx.user.update({
+          where: { id: target.id },
+          data: { updatedAt: new Date() },
+        });
+        return {
+          id: target.id,
+          message: `New setup link created and emailed to ${email}. Older links no longer work.`,
+          invitationToken: token,
+        };
+      },
+    );
+  }
   async invite(who: AuthIdentity, input: unknown) {
     const v = staffInviteSchema.parse(input);
     return this.mutation(
@@ -356,14 +503,25 @@ export class StaffAdminService {
           where: { emailHash: hashPii(v.email, 'email') },
           include: { staffCredential: true, staffMembership: true },
         });
-        if (
-          existing &&
-          (existing.staffCredential ||
-            !existing.staffMembership ||
-            existing.status !== 'suspended' ||
-            existing.archivedAt)
-        )
-          throw new ConflictException('This email already has an account.');
+        // Shown to the admin as plain-language reasons.
+        const refuse = (message: string) =>
+          new ConflictException({
+            code: 'FIELD_ERROR',
+            field: 'form',
+            message,
+          });
+        if (existing && (existing.staffCredential || !existing.staffMembership))
+          throw refuse(
+            existing.role === 'buyer' || existing.role === 'supplier'
+              ? 'This email belongs to a customer account. Use a different email for staff access.'
+              : 'This email already belongs to a staff account that has been set up. Restore or change that account instead of inviting it again.',
+          );
+        const staffRole =
+          role.key === 'admin'
+            ? 'admin'
+            : role.key === 'support'
+              ? 'support'
+              : 'manager';
         const user =
           existing ??
           (await tx.user.create({
@@ -371,39 +529,42 @@ export class StaffAdminService {
               name: v.name,
               emailHash: hashPii(v.email, 'email'),
               emailCiphertext: encryptPii(v.email, 'email'),
-              role:
-                role.key === 'admin'
-                  ? 'admin'
-                  : role.key === 'support'
-                    ? 'support'
-                    : 'manager',
+              role: staffRole,
               status: 'suspended',
               staffMembership: { create: { roleId: role.id } },
             },
           }));
         if (existing) {
-          if (existing.staffMembership?.roleId !== role.id)
-            throw new ConflictException(
-              'Reissue with the existing role; change the role after setup.',
-            );
+          // Never set up (pending or archived): invite again with the name
+          // and role now chosen, and a fresh link replacing the old one.
+          await this.bids.fenceEligibility(tx, user.id);
+          await tx.user.update({
+            where: { id: user.id },
+            data: {
+              name: v.name,
+              role: staffRole,
+              status: 'suspended',
+              archivedAt: null,
+            },
+          });
+          await tx.staffMembership.update({
+            where: { userId: user.id },
+            data: { roleId: role.id },
+          });
           await tx.staffInvitation.updateMany({
             where: { userId: user.id, usedAt: null },
             data: { usedAt: new Date() },
           });
         }
-        const token = randomBytes(32).toString('base64url');
-        await tx.staffInvitation.create({
-          data: {
-            userId: user.id,
-            tokenHash: hashPii(token, 'staff-invite'),
-            secretCiphertext: encryptPii(newTotpSecret(), 'staff-invite'),
-            expiresAt: new Date(Date.now() + 86400000),
-          },
+        const token = await this.issueInvitation(tx, who, {
+          userId: user.id,
+          name: v.name,
+          email: v.email,
+          role: role.name,
         });
         return {
           id: user.id,
-          message:
-            'Staff invitation created. Share the private setup link securely.',
+          message: `Invitation created. We’re emailing the setup link to ${v.email}.`,
           invitationToken: token,
         };
       },
@@ -488,6 +649,80 @@ export class StaffAdminService {
       id: 'enrolled',
       message: 'Staff account created. Sign in with your password.',
     };
+  }
+  async rename(who: AuthIdentity, input: unknown) {
+    const v = staffRenameSchema.parse(input);
+    return this.mutation(
+      who,
+      v,
+      'staff.manage',
+      'staff_renamed',
+      async (tx) => {
+        const target = await tx.user.findUnique({ where: { id: v.id } });
+        if (
+          !target ||
+          target.role === 'buyer' ||
+          target.role === 'supplier' ||
+          target.archivedAt
+        )
+          throw new ConflictException('Select an active staff account.');
+        if (target.updatedAt.toISOString() !== v.expectedUpdatedAt)
+          throw new ConflictException('Reload the staff account.');
+        const current = target.emailCiphertext
+          ? decryptPii(Buffer.from(target.emailCiphertext), 'email')
+          : null;
+        const newEmail =
+          v.email && v.email !== current?.toLowerCase() ? v.email : undefined;
+        if (!newEmail) {
+          await tx.user.update({
+            where: { id: target.id },
+            data: { name: v.name },
+          });
+          return { id: target.id, message: 'Details updated.' };
+        }
+        const refuse = (message: string) =>
+          new ConflictException({
+            code: 'FIELD_ERROR',
+            field: 'form',
+            message,
+          });
+        // A set-up account's email is its sign-in identity: not changed here.
+        const pending = await this.pendingInvite(tx, v.id, v.expectedUpdatedAt);
+        if (pending.staffCredential)
+          throw refuse(
+            'This person has already set up their account, so their sign-in email can’t be changed here.',
+          );
+        if (
+          await tx.user.findFirst({
+            where: {
+              emailHash: hashPii(newEmail, 'email'),
+              id: { not: target.id },
+            },
+            select: { id: true },
+          })
+        )
+          throw refuse('That email already belongs to another account.');
+        await tx.user.update({
+          where: { id: target.id },
+          data: {
+            name: v.name,
+            emailHash: hashPii(newEmail, 'email'),
+            emailCiphertext: encryptPii(newEmail, 'email'),
+          },
+        });
+        const token = await this.issueInvitation(tx, who, {
+          userId: target.id,
+          name: v.name,
+          email: newEmail,
+          role: pending.staffMembership?.role.name ?? 'staff',
+        });
+        return {
+          id: target.id,
+          message: `Details updated. A new setup link was emailed to ${newEmail}; the old link no longer works.`,
+          invitationToken: token,
+        };
+      },
+    );
   }
   async assign(who: AuthIdentity, input: unknown) {
     const v = staffAssignmentSchema.parse(input);
@@ -595,10 +830,44 @@ export class StaffAdminService {
               where: { userId: user.id },
             }))
           )
-            throw new ConflictException('Complete staff enrollment first.');
+            // Shown to the admin: invited staff become active by finishing
+            // setup from their link, not from this button.
+            throw new ConflictException({
+              code: 'FIELD_ERROR',
+              field: 'form',
+              message:
+                'This person hasn’t finished setting up yet. Their account turns active by itself when they open the setup link and choose a password. If the link has expired, invite them again with the same email.',
+            });
         }
         if (user.updatedAt.toISOString() !== v.expectedUpdatedAt)
           throw new ConflictException('Reload the buyer before saving.');
+        let until: Date | null = null;
+        if (v.operation === 'suspend' && v.until) {
+          until = new Date(v.until);
+          const now = Date.now();
+          if (
+            user.role !== 'buyer' ||
+            until.getTime() <= now + 3_600_000 ||
+            until.getTime() > now + MAX_SUSPENSION_DAYS * 86_400_000
+          )
+            throw new BadRequestException({
+              code: 'FIELD_ERROR',
+              field: 'until',
+              message: `Choose an end date at least an hour from now and within ${MAX_SUSPENSION_DAYS} days, or leave it empty.`,
+            });
+        }
+        if (
+          v.reasonCode &&
+          !(await tx.strikeReason.findFirst({
+            where: { code: v.reasonCode, archivedAt: null },
+            select: { code: true },
+          }))
+        )
+          throw new BadRequestException({
+            code: 'FIELD_ERROR',
+            field: 'reasonCode',
+            message: 'Pick a reason from the list.',
+          });
         await this.bids.fenceEligibility(tx, user.id);
         if (v.operation === 'strike') {
           await tx.strike.create({
@@ -607,6 +876,7 @@ export class StaffAdminService {
               issuedById: who.user.id,
               reference: 'staff:' + v.idempotencyKey,
               reason: encryptPii(v.reason, 'audit').toString('base64'),
+              reasonCode: v.reasonCode ?? null,
             },
           });
           if (
@@ -614,9 +884,10 @@ export class StaffAdminService {
               where: { userId: user.id, revokedAt: null },
             })) >= 3
           )
+            // Three strikes suspend with no end date (existing rule).
             await tx.user.update({
               where: { id: user.id },
-              data: { status: 'suspended' },
+              data: { status: 'suspended', suspendedUntil: null },
             });
         } else {
           if (
@@ -632,16 +903,138 @@ export class StaffAdminService {
             where: { id: user.id },
             data: {
               status: v.operation === 'activate' ? 'active' : 'suspended',
+              suspendedUntil: v.operation === 'activate' ? null : until,
             },
           });
         }
+        const now = await tx.user.findUniqueOrThrow({
+          where: { id: user.id },
+          select: { status: true, suspendedUntil: true },
+        });
+        // The buyer is told by email when their account becomes suspended
+        // (owner brief, 2026-12-01); the staff reason stays internal.
+        if (
+          user.role === 'buyer' &&
+          user.status !== 'suspended' &&
+          now.status === 'suspended'
+        )
+          await queueSuspensionEmail(tx, {
+            userId: user.id,
+            until: now.suspendedUntil,
+            key: v.idempotencyKey,
+          });
+        // A suspended buyer's unsent withdrawals wait for finance review
+        // instead of sitting stuck in the transfer queue (2026-11-30).
+        if (now.status === 'suspended')
+          await holdQueuedWithdrawals(tx, user.id);
+        else
+          await tx.riskAccountState.updateMany({
+            where: { userId: user.id, suspendedByRule: { not: null } },
+            data: { suspendedByRule: null, updatedAt: new Date() },
+          });
         await tx.authSession.updateMany({
           where: { userId: user.id, revokedAt: null },
           data: { revokedAt: new Date() },
         });
+        if (user.role === 'buyer')
+          await signalBuyerChanged(tx, user.id, 'action:' + v.idempotencyKey);
         return { id: user.id, message: 'Buyer account updated.' };
       },
     );
+  }
+  /**
+   * Ends suspensions whose chosen end date has passed (owner brief,
+   * 2026-12-01). A buyer with three active strikes, or suspended by a Fraud
+   * and risk rule, stays suspended: only the date is cleared and staff
+   * reactivate them by hand.
+   */
+  async reactivateDue(limit = 50) {
+    const due = await this.ledger.db.user.findMany({
+      where: {
+        role: 'buyer',
+        status: 'suspended',
+        archivedAt: null,
+        suspendedUntil: { lte: new Date() },
+      },
+      select: { id: true },
+      orderBy: { suspendedUntil: 'asc' },
+      take: limit,
+    });
+    let reactivated = 0;
+    let failed = 0;
+    for (const { id } of due) {
+      // One buyer's failure (e.g. Redis briefly down) never blocks the rest;
+      // they are picked up again on the next run.
+      const done = await this.ledger.db
+        .$transaction(
+          async (tx) => {
+            // Same order as staff actions: admin lock, then the bid fence.
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(715,1)`;
+            const user = await tx.user.findUnique({
+              where: { id },
+              select: { status: true, suspendedUntil: true, archivedAt: true },
+            });
+            if (
+              !user ||
+              user.status !== 'suspended' ||
+              user.archivedAt ||
+              !user.suspendedUntil ||
+              user.suspendedUntil.getTime() > Date.now()
+            )
+              return false;
+            const strikes = await tx.strike.count({
+              where: { userId: id, revokedAt: null },
+            });
+            const risk = await tx.riskAccountState.findUnique({
+              where: { userId: id },
+              select: { suspendedByRule: true },
+            });
+            const keep = strikes >= 3 || !!risk?.suspendedByRule;
+            if (!keep) await this.bids.fenceEligibility(tx, id);
+            await tx.user.update({
+              where: { id },
+              data: keep
+                ? { suspendedUntil: null }
+                : { status: 'active', suspendedUntil: null },
+            });
+            if (!keep)
+              await tx.authSession.updateMany({
+                where: { userId: id, revokedAt: null },
+                data: { revokedAt: new Date() },
+              });
+            await tx.auditLog.create({
+              data: {
+                actorId: null,
+                action: keep
+                  ? 'buyer.suspension_date_cleared'
+                  : 'buyer.reactivated_on_date',
+                entityType: 'user',
+                entityId: id,
+                afterCiphertext: encryptPii(
+                  JSON.stringify(
+                    keep
+                      ? {
+                          status: 'suspended',
+                          activeStrikes: strikes,
+                          rule: risk?.suspendedByRule ?? null,
+                        }
+                      : { status: 'active' },
+                  ),
+                  'audit',
+                ),
+              },
+            });
+            return !keep;
+          },
+          { timeout: 30000 },
+        )
+        .catch(() => {
+          failed++;
+          return false;
+        });
+      if (done) reactivated++;
+    }
+    return { reactivated, reactivationFailed: failed };
   }
   async archive(who: AuthIdentity, input: unknown) {
     const v = staffArchiveSchema.parse(input);
@@ -687,6 +1080,10 @@ export class StaffAdminService {
             throw new ConflictException(
               'Only inactive, unchanged lots can be archived.',
             );
+          if (r.writtenOffAt)
+            throw new ConflictException(
+              'Written-off items stay archived: their cost counts against the batch.',
+            );
           if (v.operation === 'purge') {
             if (r.status !== 'draft' || !r.archivedAt)
               throw new ConflictException(
@@ -720,15 +1117,48 @@ export class StaffAdminService {
             r.id === who.user.id
           )
             throw new ConflictException('Select another unchanged account.');
-          if (v.operation === 'purge')
-            throw new ConflictException(
-              'Accounts retain security and transaction history and cannot be permanently deleted.',
-            );
+          if (v.operation === 'purge') {
+            // Only an invitation that was never set up can be deleted (to
+            // fix a mistake or start again). Every other account keeps its
+            // history and is archived instead; the database refuses the
+            // delete if anything else references the account.
+            const credential = await tx.staffCredential.findUnique({
+              where: { userId: r.id },
+            });
+            if (
+              credential ||
+              r.role === 'buyer' ||
+              r.role === 'supplier' ||
+              r.status !== 'suspended'
+            )
+              throw new ConflictException(
+                'Accounts retain security and transaction history and cannot be permanently deleted.',
+              );
+            // Its invitation emails (and their delivery log) go too; any
+            // other linked record blocks the delete below.
+            await tx.email.deleteMany({
+              where: { userId: r.id, templateKey: STAFF_INVITE_TEMPLATE },
+            });
+            await tx.notification.deleteMany({
+              where: { userId: r.id, template: STAFF_INVITE_TEMPLATE },
+            });
+            await tx.staffInvitation.deleteMany({ where: { userId: r.id } });
+            await tx.staffMembership.deleteMany({ where: { userId: r.id } });
+            try {
+              await tx.user.delete({ where: { id: r.id } });
+            } catch {
+              throw new ConflictException(
+                'This account has history and can only be archived.',
+              );
+            }
+            return { id: v.id, message: 'Invitation deleted.' };
+          }
           await this.protectLastAdmin(tx, r.id, r.role);
           await this.bids.fenceEligibility(tx, r.id);
           await tx.user.update({
             where: { id: r.id },
-            data: { archivedAt, status: 'suspended' },
+            // Archiving or restoring never leaves a timed suspension behind.
+            data: { archivedAt, status: 'suspended', suspendedUntil: null },
           });
           await tx.authSession.updateMany({
             where: { userId: r.id, revokedAt: null },
@@ -743,136 +1173,6 @@ export class StaffAdminService {
               : v.operation === 'purge'
                 ? 'Unused record permanently deleted.'
                 : 'Record archived.',
-        };
-      },
-    );
-  }
-  async refund(who: AuthIdentity, input: unknown) {
-    const v = staffRefundSchema.parse(input);
-    return this.mutation(
-      who,
-      v,
-      'refunds.manage',
-      'purchase_refunded',
-      async (tx) => {
-        await tx.$queryRaw`SELECT id FROM invoices WHERE id=${v.invoiceId}::uuid FOR UPDATE`;
-        const invoice = await tx.invoice.findUnique({
-          where: { id: v.invoiceId },
-          include: {
-            purchase: true,
-            lines: true,
-            fulfilment: true,
-            user: { select: { emailCiphertext: true } },
-          },
-        });
-        if (
-          !invoice ||
-          invoice.status !== 'paid' ||
-          (await tx.staffRefund.findUnique({
-            where: { invoiceId: v.invoiceId },
-          }))
-        )
-          throw new ConflictException(
-            'Only paid, unrefunded invoices can be refunded.',
-          );
-        if (
-          invoice.fulfilment?.collectedAt ||
-          (await tx.pickupCollectionItem.count({
-            where: {
-              invoiceLineId: { in: invoice.lines.map((line) => line.id) },
-            },
-          }))
-        )
-          throw new ConflictException(
-            'Collected goods are not eligible for this refund workflow.',
-          );
-        const wallet = await tx.wallet.findUniqueOrThrow({
-          where: { userId: invoice.userId },
-        });
-        await this.ledger.lockedBalances(tx, wallet.id);
-        const references: Prisma.LedgerTransactionWhereInput[] =
-          invoice.purchase
-            ? [{ reference: 'purchase:debit:' + invoice.purchase.id }]
-            : invoice.lines.flatMap((l) => [
-                { reference: 'settlement:debit:' + l.lotId },
-                { reference: { startsWith: 'settlement:' + l.lotId + ':' } },
-              ]);
-        if (!references.length)
-          throw new ConflictException('Original charge needs finance review.');
-        const charges = await tx.ledgerTransaction.findMany({
-          where: {
-            walletId: wallet.id,
-            operation: { in: ['debit', 'capture'] },
-            OR: references,
-          },
-          orderBy: { id: 'asc' },
-          take: 501,
-        });
-        if (
-          charges.length > 500 ||
-          charges.reduce((sum, r) => sum + (r.amountKobo ?? 0n), 0n) !==
-            invoice.totalKobo
-        )
-          throw new ConflictException(
-            'Original charges do not match the invoice.',
-          );
-        for (const charge of charges) {
-          if (charge.amountKobo === null) throw new ConflictException();
-          await this.ledger.refundInTransaction(tx, {
-            walletId: wallet.id,
-            sourceTransactionId: charge.id,
-            amountKobo: charge.amountKobo,
-            idempotencyKey: 'staff-refund:' + invoice.id + ':' + charge.id,
-            reference: 'staff-refund:' + invoice.id,
-          });
-        }
-        await tx.staffRefund.create({
-          data: {
-            invoiceId: invoice.id,
-            actorId: who.user.id,
-            amountKobo: invoice.totalKobo,
-            reasonCiphertext: encode({ reason: v.reason }),
-          },
-        });
-        await tx.invoice.update({
-          where: { id: invoice.id },
-          data: { status: 'refunded' },
-        });
-        if (invoice.fulfilment)
-          await tx.fulfilment.update({
-            where: { id: invoice.fulfilment.id },
-            data: {
-              status: 'cancelled',
-              qrTokenHash: null,
-              qrTokenCiphertext: null,
-            },
-          });
-        await tx.notification.create({
-          data: {
-            userId: invoice.userId,
-            channel: 'email',
-            template: 'staff-refund-v1',
-            reference: 'staff-refund:' + invoice.id,
-            payloadCiphertext: encryptPii(
-              JSON.stringify({
-                emailCiphertext: invoice.user.emailCiphertext
-                  ? Buffer.from(invoice.user.emailCiphertext).toString('base64')
-                  : null,
-                message: {
-                  reference: invoice.number,
-                  amountKobo: money(invoice.totalKobo),
-                  walletUrl:
-                    (process.env.PAYMENT_RETURN_ORIGIN ??
-                      'http://localhost:3300') + '/wallet',
-                },
-              }),
-              'notification',
-            ),
-          },
-        });
-        return {
-          id: invoice.id,
-          message: 'Purchase refunded to the buyer wallet.',
         };
       },
     );
@@ -994,6 +1294,7 @@ export class StaffAdminService {
         const rows = await tx.user.findMany({
           where: {
             archivedAt,
+            ...(v.kind === 'staff' ? { hiddenFromStaffDirectory: false } : {}),
             role:
               v.kind === 'buyers'
                 ? 'buyer'
@@ -1015,6 +1316,7 @@ export class StaffAdminService {
           },
           include: {
             staffMembership: { include: { role: true } },
+            staffCredential: { select: { userId: true } },
             _count: { select: { strikes: { where: { revokedAt: null } } } },
           },
           orderBy: { id: 'asc' },
@@ -1024,7 +1326,19 @@ export class StaffAdminService {
           ...base(r),
           title: r.name,
           reference: r.id.slice(0, 8).toUpperCase(),
-          status: r.status,
+          // Invited staff who haven't set a password yet.
+          status:
+            v.kind === 'staff' && !r.staffCredential && r.status === 'suspended'
+              ? 'invited'
+              : r.status,
+          ...(v.kind === 'staff' &&
+          !r.staffCredential &&
+          r.status === 'suspended' &&
+          r.emailCiphertext
+            ? {
+                email: decryptPii(Buffer.from(r.emailCiphertext), 'email'),
+              }
+            : {}),
           detail:
             v.kind === 'buyers'
               ? `${r._count.strikes} active strikes`
@@ -1043,7 +1357,15 @@ export class StaffAdminService {
           },
           orderBy: { id: 'asc' },
           take,
-          include: { _count: { select: { members: true } } },
+          include: {
+            _count: {
+              select: {
+                members: {
+                  where: { user: { hiddenFromStaffDirectory: false } },
+                },
+              },
+            },
+          },
         });
         items = rows.map((r) => ({
           ...base(r),

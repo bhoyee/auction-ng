@@ -1,3 +1,4 @@
+import { ACCOUNT_REVIEW_MESSAGE } from '@auction-ng/shared/withdrawal-review';
 import { ConditionBadge } from '../components/ui/condition-badge';
 import { DiscountBadge } from '../components/ui/discount-badge';
 import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
@@ -15,7 +16,11 @@ import {
   Trophy,
 } from 'lucide-react-native';
 import { createCatalogueClient } from '@auction-ng/api-client';
-import { readUpcomingDeals } from '@auction-ng/api-client/prebids';
+import {
+  readComingSoonDeals,
+  readUpcomingDeals,
+} from '@auction-ng/api-client/prebids';
+import { homeUpcoming } from '@auction-ng/shared/home-upcoming';
 import { createBuyerClient } from '@auction-ng/api-client/buyers';
 import {
   formatNaira,
@@ -40,6 +45,12 @@ import logo from '../assets/giddydeal-logo.png';
 import { HomeHero } from '../components/ui/home-hero';
 import { homePrice } from '../lib/home-price';
 import { homeRailWidth } from '../lib/home-rail-width';
+import { mobileTheme } from '@auction-ng/ui';
+import {
+  HOME_TWO_ROW_MAX,
+  homeColumnWidth,
+  homeRows,
+} from '../lib/home-columns';
 import { useBuyerActivity } from '../lib/buyer-activity';
 import { CountBadge } from '../components/ui/count-badge';
 import { PhotoBidStatus } from '../components/ui/bid-status-pill';
@@ -164,12 +175,19 @@ const HomeLot = memo(function HomeLot({
           </View>
         )}
         <PhotoBidStatus status={status} />
-        <HomeCountdown
-          endsAt={ends}
-          live={fresh}
-          upcoming={upcoming}
-          pausedAt={live.lot?.pausedAt}
-        />
+        {lot.comingSoon ? (
+          // No date yet: no countdown (2026-11-29).
+          <View style={h.soonBadge}>
+            <Body style={h.soonText}>Coming soon · date to be announced</Body>
+          </View>
+        ) : (
+          <HomeCountdown
+            endsAt={ends}
+            live={fresh}
+            upcoming={upcoming}
+            pausedAt={live.lot?.pausedAt}
+          />
+        )}
       </View>
       <View style={h.cardCopy}>
         <Body numberOfLines={2} style={h.cardTitle}>
@@ -191,7 +209,11 @@ const HomeLot = memo(function HomeLot({
       </View>
       <View style={[h.bidLink, h.bidAction]}>
         <Body numberOfLines={1} style={[h.bidText, h.grow, h.bidActionText]}>
-          {upcoming ? 'View pre-bid' : 'Bid now'}
+          {lot.comingSoon
+            ? 'View and watch'
+            : upcoming
+              ? 'View pre-bid'
+              : 'Bid now'}
         </Body>
         <ArrowRight size={16} color={colors.surface} />
       </View>
@@ -211,10 +233,14 @@ export default function HomeScreen() {
   const { width } = useWindowDimensions();
   const read = useLiveRead(async () => {
     const api = createCatalogueClient(apiUrl);
-    const [live, featured, upcoming] = await Promise.all([
+    const [live, featured, upcoming, soon] = await Promise.all([
       api.list({ limit: 50 }),
       api.list({ limit: 50, topDeals: true }),
       readUpcomingDeals(apiUrl),
+      // Coming soon (no date yet) deals show after the dated ones.
+      readComingSoonDeals(apiUrl, undefined, HOME_TWO_ROW_MAX).catch(
+        () => null,
+      ),
     ]);
     return {
       live: [
@@ -223,6 +249,7 @@ export default function HomeScreen() {
         ).values(),
       ],
       upcoming: upcoming.items,
+      soon: soon?.items ?? [],
       serverTime: live.serverTime,
     };
   });
@@ -235,7 +262,7 @@ export default function HomeScreen() {
       (lot) =>
         Date.parse(lot.endsAt) - now <= merchandisingRules.closingWindowMs,
     )
-    .slice(0, 4);
+    .slice(0, HOME_TWO_ROW_MAX);
   const ending = source
     .filter(
       (lot) =>
@@ -248,11 +275,13 @@ export default function HomeScreen() {
   const top = source
     .filter((lot) => lot.isTopDeal && !used.has(lot.id))
     .sort((a, b) => a.topDealOrder - b.topDealOrder)
-    .slice(0, 4);
-  const upcoming =
-    read.data?.upcoming
-      .filter((lot) => Date.parse(lot.startsAt) > now)
-      .slice(0, 4) ?? [];
+    .slice(0, HOME_TWO_ROW_MAX);
+  const upcoming = homeUpcoming(
+    read.data?.upcoming ?? [],
+    read.data?.soon ?? [],
+    now,
+    HOME_TWO_ROW_MAX,
+  );
   const visibleIds = [...closing, ...top, ...ending, ...upcoming].map(
     (lot) => lot.id,
   );
@@ -317,11 +346,13 @@ export default function HomeScreen() {
       items: closing,
       href: '/browse?mode=ending',
       urgent: true,
+      twoRows: true,
     },
     {
       title: 'Top deals',
       items: top,
       href: '/browse?mode=top',
+      twoRows: true,
     },
     {
       title: 'Ending soon',
@@ -333,6 +364,7 @@ export default function HomeScreen() {
       items: upcoming,
       href: '/upcoming',
       upcoming: true,
+      twoRows: true,
     },
   ];
   return (
@@ -408,6 +440,9 @@ export default function HomeScreen() {
               message="You are offline. Reconnect to see current prices and place bids."
             />
           )}
+          {session?.user.status === 'suspended' && (
+            <Notice tone="warning" message={ACCOUNT_REVIEW_MESSAGE} />
+          )}
           {!!read.error && (
             <View style={h.state}>
               <Notice message={read.error} />
@@ -455,7 +490,48 @@ export default function HomeScreen() {
                     </Pressable>
                   </View>
                 </View>
-                {section.urgent || section.upcoming ? (
+                {section.twoRows && section.items.length > 2 ? (
+                  // Two rows of up to four that each slide on their own
+                  // (2026-12-01); the next card peeks in at the edge.
+                  <View style={h.railColumn}>
+                    {homeRows(section.items).map((row, index) => (
+                      <FlashList
+                        key={`${section.title}-${Math.round(width)}-row-${index}`}
+                        horizontal
+                        directionalLockEnabled
+                        nestedScrollEnabled
+                        data={row}
+                        keyExtractor={(lot) => lot.id}
+                        contentContainerStyle={h.railContent}
+                        showsHorizontalScrollIndicator={false}
+                        renderItem={({ item: lot }) => (
+                          <View
+                            style={[
+                              h.railItem,
+                              {
+                                width: homeColumnWidth(
+                                  width,
+                                  mobileTheme.layout.content,
+                                ),
+                              },
+                            ]}
+                          >
+                            <HomeLot
+                              lot={lot}
+                              upcoming={section.upcoming}
+                              bidState={bidStates.get(lot.id)}
+                              watching={watches.data?.lotIds.includes(lot.id)}
+                              watchDisabled={
+                                watchBusy || (!!session && !watches.data)
+                              }
+                              onWatch={toggleWatch}
+                            />
+                          </View>
+                        )}
+                      />
+                    ))}
+                  </View>
+                ) : section.urgent || section.upcoming ? (
                   <FlashList
                     key={`${section.title}-${Math.round(width)}-${section.items.length === 1 ? 'single' : 'multiple'}`}
                     horizontal

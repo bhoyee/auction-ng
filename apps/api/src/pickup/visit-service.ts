@@ -74,6 +74,7 @@ export class VisitService {
         {
           id: string;
           itemNumber: string;
+          supplierLabel: string | null;
           title: string;
           invoiceNumber: string;
           buyerName: string;
@@ -93,14 +94,14 @@ export class VisitService {
           WHERE f.type='pickup' AND (f.collected_at IS NOT NULL OR f.status='collected')
             AND NOT EXISTS (SELECT 1 FROM pickup_collection_items ci WHERE ci.invoice_line_id=il.id)
         ), h AS (
-          SELECT il.id,l.lot_number AS "itemNumber",l.title,i.number AS "invoiceNumber",
+          SELECT il.id,l.lot_number AS "itemNumber",l.supplier_label AS "supplierLabel",l.title,i.number AS "invoiceNumber",
             buyer.name AS "buyerName",c.name AS location,x.collected_at AS "collectedAt",
             staff.name AS "staffName",COALESCE(x.collected_at,'1970-01-01'::timestamptz) AS sort_at
           FROM handovers x JOIN invoice_lines il ON il.id=x.id JOIN lots l ON l.id=il.lot_id
           JOIN invoices i ON i.id=il.invoice_id JOIN users buyer ON buyer.id=i.user_id
           JOIN locations c ON c.id=x.location_id LEFT JOIN users staff ON staff.id=x.staff_id
         )
-        SELECT * FROM h WHERE (${input.q}='' OR position(lower(${input.q}) IN lower(concat_ws(' ',h.title,h."itemNumber",h."invoiceNumber",h."buyerName",h.location,h."staffName")))>0)
+        SELECT * FROM h WHERE (${input.q}='' OR position(lower(${input.q}) IN lower(concat_ws(' ',h.title,h."itemNumber",h."supplierLabel",h."invoiceNumber",h."buyerName",h.location,h."staffName")))>0)
         ${boundary} ORDER BY h.sort_at DESC,h.id DESC LIMIT ${input.limit + 1}
       `);
       const visible = rows.slice(0, input.limit),
@@ -109,6 +110,7 @@ export class VisitService {
         items: visible.map((row) => ({
           id: row.id,
           itemNumber: row.itemNumber,
+          supplierLabel: row.supplierLabel,
           title: row.title,
           invoiceNumber: row.invoiceNumber,
           buyerName: row.buyerName,
@@ -136,6 +138,45 @@ export class VisitService {
         address: p.location.address,
       },
       visit: p.visit ? visitView(p.visit) : null,
+    });
+  }
+  /** Counts beside the pickup desk tabs (2026-12-01). */
+  async deskCounts(actorId: string) {
+    return this.ledger.db.$transaction(async (tx) => {
+      await this.staff(tx, actorId);
+      // Midnight in Lagos (UTC+1, no daylight saving).
+      const now = this.now().getTime();
+      const midnight = new Date(
+        Math.floor((now + 3_600_000) / 86_400_000) * 86_400_000 - 3_600_000,
+      );
+      const [queue, awaitingCollection, collected] = await Promise.all([
+        tx.pickupVisit.count({ where: { status: 'waiting' } }),
+        tx.invoiceLine.count({
+          where: {
+            lot: { status: 'closed' },
+            collection: null,
+            invoice: {
+              status: 'paid',
+              fulfilment: {
+                is: {
+                  type: 'pickup',
+                  status: { in: [...awaitingPickupStatuses] },
+                  collectedAt: null,
+                },
+              },
+            },
+          },
+        }),
+        tx.$queryRaw<{ n: bigint }[]>`
+          SELECT count(*) AS n FROM pickup_collection_items ci
+          JOIN pickup_collection_receipts r ON r.id = ci.receipt_id
+          WHERE r.created_at >= ${midnight}`,
+      ]);
+      return {
+        queue,
+        awaitingCollection,
+        collectedToday: Number(collected[0]?.n ?? 0),
+      };
     });
   }
   private async staff(tx: Tx, id: string) {
@@ -372,7 +413,19 @@ export class VisitService {
     const rows = await this.ledger.db.invoiceLine.findMany({
       where: {
         collection: null,
-        ...(itemNumber ? { lot: { lotNumber: itemNumber } } : {}),
+        // Staff may type the lot number or the supplier sticker code.
+        ...(itemNumber
+          ? {
+              lot: {
+                OR: [
+                  { lotNumber: itemNumber },
+                  {
+                    supplierLabel: { equals: itemNumber, mode: 'insensitive' },
+                  },
+                ],
+              },
+            }
+          : {}),
         ...(cursor ? { id: { gt: cursor } } : {}),
         invoice: {
           userId: visit.userId,
@@ -381,7 +434,14 @@ export class VisitService {
         },
       },
       include: {
-        lot: { select: { id: true, lotNumber: true, title: true } },
+        lot: {
+          select: {
+            id: true,
+            lotNumber: true,
+            supplierLabel: true,
+            title: true,
+          },
+        },
         invoice: { select: { number: true } },
       },
       orderBy: { id: 'asc' },
@@ -393,6 +453,7 @@ export class VisitService {
         id: r.id,
         lotId: r.lotId,
         itemNumber: r.lot.lotNumber,
+        supplierLabel: r.lot.supplierLabel,
         title: r.lot.title,
         invoiceNumber: r.invoice.number,
       })),

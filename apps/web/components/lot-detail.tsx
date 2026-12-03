@@ -320,8 +320,11 @@ function BidPanel({
       pendingPolicy.current ??= policy;
       operation.current ??= domain.createBidOperation(
         {
+          // The server may ask the buyer to confirm it's them first.
           prepare: async (id, input) =>
-            (await currentClient()).prepare(id, input),
+            (await import('../lib/purchase-unlock')).withPurchaseUnlock(
+              async () => (await currentClient()).prepare(id, input),
+            ),
           confirm: async (id, input) =>
             (await currentClient()).confirm(id, input),
           cancel: async (id) => (await currentClient()).cancel(id),
@@ -353,7 +356,22 @@ function BidPanel({
       pendingPolicy.current = undefined;
       setReview(false);
     } catch (error) {
+      const unlock = await import('../lib/purchase-unlock').catch(
+        () => undefined,
+      );
       if (
+        unlock &&
+        (error instanceof unlock.PurchaseUnlockCancelledError ||
+          unlock.needsPurchaseUnlock(error))
+      ) {
+        // Nothing was reserved: the same bid can simply be tried again.
+        operation.current = null;
+        pendingPolicy.current = undefined;
+        const failure =
+          'Confirm it’s you to place this bid. Nothing was reserved.';
+        setMessage(failure);
+        setFeedback({ tone: 'error', message: failure });
+      } else if (
         domain &&
         (error instanceof domain.BidFeeChangedError ||
           error instanceof domain.BidPreparationRejectedError)
@@ -921,24 +939,46 @@ export function LotDetail({
               </ul>
             </LotInformationSection>
           )}
-          {(lot.brand || (lot.details?.length ?? 0) > 0) && (
-            <LotInformationSection title="Item details" open>
-              <dl className="agn-lot-specs">
-                {lot.brand && (
-                  <div>
-                    <dt>Brand</dt>
-                    <dd>{lot.brand}</dd>
-                  </div>
-                )}
-                {lot.details?.map((d) => (
-                  <div key={d.name}>
-                    <dt>{d.name}</dt>
-                    <dd>{d.value}</dd>
-                  </div>
-                ))}
-              </dl>
-            </LotInformationSection>
-          )}
+          {/* Product information (owner request 2026-11-28): only what we
+              recorded about the item; staff-only codes never appear here. */}
+          <LotInformationSection title="Product information" open>
+            <dl className="agn-lot-info-grid">
+              <div>
+                <dt>Condition</dt>
+                <dd>
+                  <ConditionBadge condition={lot.condition} />
+                </dd>
+              </div>
+              <div>
+                <dt>Lot number</dt>
+                <dd data-tabular>{lot.lotNumber}</dd>
+              </div>
+              <div>
+                <dt>Category</dt>
+                <dd>{lot.category.name}</dd>
+              </div>
+              {lot.brand && (
+                <div>
+                  <dt>Brand</dt>
+                  <dd>{lot.brand}</dd>
+                </div>
+              )}
+              {lot.details?.map((d) => (
+                <div key={d.name}>
+                  <dt>{d.name}</dt>
+                  <dd>{d.value}</dd>
+                </div>
+              ))}
+              <div>
+                <dt>Retail estimate</dt>
+                <dd data-tabular>{formatNaira(lot.retailPriceKobo)}</dd>
+              </div>
+              <div>
+                <dt>Pickup centre</dt>
+                <dd>{lot.location.name}</dd>
+              </div>
+            </dl>
+          </LotInformationSection>
           <Suspense fallback={<p role="status">Loading recorded bids...</p>}>
             <RecordedBids
               lotId={lot.id}
@@ -964,6 +1004,7 @@ export function LotDetail({
           </LotInformationSection>
           <LotInformationSection title="Deal policies" open>
             <AuctionPolicies
+              condition={lot.condition}
               pickupStorage={lot.pickupStorage}
               rules={
                 auctionFees.quote

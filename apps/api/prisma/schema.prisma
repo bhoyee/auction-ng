@@ -78,10 +78,23 @@ model PreBid {
 }
 
 model User {
+  expensesRecorded Expense[] @relation("ExpenseRecorder")
+  expensesDecided Expense[] @relation("ExpenseDecider")
+  expensesVoided Expense[] @relation("ExpenseVoider")
+  refundsRequested RefundRequest[] @relation("RefundRequester")
+  refundsDecided RefundRequest[] @relation("RefundDecider")
+  refundFirstApprovals RefundRequest[] @relation("RefundFirstApprover")
+  invoiceNotes InvoiceNote[]
+  invoiceDisputes InvoiceDispute[]
+  suppliersAdded Supplier[]
+  batchesAdded Batch[]
+  batchesDeleted Batch[] @relation("BatchDeletedBy")
+  batchAttachments BatchAttachment[]
   lotsCreated Lot[] @relation("LotCreatedBy")
   lotsDeleted Lot[] @relation("LotDeletedBy")
   lotViews StaffLotView[]
   unsoldRelists UnsoldRelist[] @relation("UnsoldRelistActor")
+  unsoldDismissals UnsoldDismissal[]
   locationAssignments LocationStaff[]
   lotControls LotControlCommand[]
   lotBidderMessages LotBidderMessage[]
@@ -91,6 +104,10 @@ model User {
   storageActions PickupStorageAdjustment[]
   storagePayments PickupStoragePayment[]
   staffPreferences Json @default("{}") @map("staff_preferences") @db.JsonB
+  savedSearchDigest Boolean @default(true) @map("saved_search_digest")
+  endingSoonReminders Boolean @default(true) @map("ending_soon_reminders")
+  savedSearchMatches SavedSearchMatch[]
+  hiddenFromStaffDirectory Boolean @default(false) @map("hidden_from_staff_directory")
   archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
   staffMembership StaffMembership?
   staffInvitations StaffInvitation[]
@@ -135,6 +152,25 @@ model User {
   kycStatus         String           @default("unverified") @map("kyc_status") @db.VarChar(24)
   phoneVerifiedAt   DateTime?        @map("phone_verified_at") @db.Timestamptz(3)
   emailVerifiedAt   DateTime?        @map("email_verified_at") @db.Timestamptz(3)
+  emailStatus       String           @default("ok") @map("email_status") @db.VarChar(12)
+  emailStatusAt     DateTime?        @map("email_status_at") @db.Timestamptz(3)
+  marketingOptIn    Boolean          @default(false) @map("marketing_opt_in")
+  marketingOptInAt  DateTime?        @map("marketing_opt_in_at") @db.Timestamptz(3)
+  buyerNumber       BigInt?          @unique @map("buyer_number")
+  suspendedUntil    DateTime?        @map("suspended_until") @db.Timestamptz(3)
+  buyerNotes        BuyerNote[]      @relation("BuyerNoteSubject")
+  buyerNotesWritten BuyerNote[]      @relation("BuyerNoteAuthor")
+  phoneReveals      PhoneReveal[]    @relation("PhoneRevealSubject")
+  phoneRevealsMade  PhoneReveal[]    @relation("PhoneRevealStaff")
+  emailTemplatesEdited EmailTemplate[]
+  strikeReasonsEdited  StrikeReason[]
+  savedGroups          SavedGroup[]
+  campaignsCreated     EmailCampaign[] @relation("CampaignCreator")
+  campaignsApproved    EmailCampaign[] @relation("CampaignApprover")
+  campaignsCancelled   EmailCampaign[] @relation("CampaignCanceller")
+  campaignRecipients   EmailCampaignRecipient[]
+  emails            Email[]          @relation("EmailRecipient")
+  emailsSent        Email[]          @relation("EmailSender")
   createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   wallet            Wallet?
@@ -142,6 +178,8 @@ model User {
   payments          Payment[]
   bids              Bid[]
   watchlist         Watchlist[]
+  searchHistory     BuyerSearchHistory[]
+  savedSearches     BuyerSavedSearch[]
   invoices          Invoice[]
   fulfilments       Fulfilment[]
   pickupArrivals    PickupArrival[] @relation("ArrivalBuyer")
@@ -157,15 +195,22 @@ model User {
   imageUploads      ImageUpload[]
   idempotencyKeys   IdempotencyKey[]
   authSessions      AuthSession[]
+  riskRulesEdited   RiskRule[]       @relation("RiskRuleEditor")
+  riskFlags         RiskFlag[]       @relation("RiskFlagSubject")
+  riskFlagsResolved RiskFlag[]       @relation("RiskFlagResolver")
+  riskState         RiskAccountState? @relation("RiskAccountSubject")
+  riskWatching      RiskAccountState[] @relation("RiskAccountWatcher")
   bidFundingIntents BidFundingIntent[]
   settlements LotSettlement[]
 
   @@index([role, id])
+  @@index([hiddenFromStaffDirectory, role, id], map: "users_staff_directory_idx")
   @@index([archivedAt, createdAt, id], map: "users_archive_created_idx")
   @@map("users")
 }
 
 model SupportConversation {
+  dispute InvoiceDispute?
   bidCancellationFeeConsentAt DateTime? @map("bid_cancellation_fee_consent_at") @db.Timestamptz(3)
   cancellationApprovals BidCancellationApproval[]
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -240,6 +285,9 @@ model AuthChallenge {
   purpose String @default("legacy") @db.VarChar(16)
   passwordHash String? @map("password_hash") @db.Text
   pendingName String? @map("pending_name") @db.VarChar(120)
+  pendingMarketingOptIn Boolean @default(false) @map("pending_marketing_opt_in")
+  pendingPhoneCiphertext Bytes? @map("pending_phone_ciphertext")
+  pendingPhoneHash String? @map("pending_phone_hash") @db.VarChar(64)
   id              String    @id @db.Uuid
   emailHash       String    @map("email_hash") @db.VarChar(64)
   emailCiphertext Bytes     @map("email_ciphertext")
@@ -257,9 +305,12 @@ model AuthChallenge {
 }
 
 model AuthSession {
+  staffLastActiveAt DateTime @default(now()) @map("staff_last_active_at") @db.Timestamptz(3)
+  buyerLastActiveAt DateTime @default(now()) @map("buyer_last_active_at") @db.Timestamptz(3)
   nativePushDevices NativePushDevice[]
   preBids PreBid[]
   authenticatorVersion Int @default(0) @map("authenticator_version")
+  purchaseUnlockedUntil DateTime? @map("purchase_unlocked_until") @db.Timestamptz(3)
   securityChallenges AccountSecurityChallenge[]
   withdrawalBankChanges WithdrawalBankChange[]
   withdrawals Withdrawal[]
@@ -408,6 +459,7 @@ model LedgerTransaction {
   @@unique([id, walletId])
   @@index([createdAt, id])
   @@index([walletId, createdAt, id])
+  @@index([operation, createdAt, id], map: "ledger_transactions_operation_idx")
   @@index([holdId, walletId])
   @@index([sourceTransactionId, walletId])
   @@map("ledger_transactions")
@@ -498,6 +550,8 @@ model Payment {
 }
 
 model Location {
+  expenses Expense[]
+  batches Batch[]
   landmark String? @db.VarChar(160)
   phone String? @db.VarChar(20)
   lat Decimal? @db.Decimal(9, 6)
@@ -529,9 +583,11 @@ model Location {
   fulfilments     Fulfilment[]
 
   @@map("locations")
+  savedSearches BuyerSavedSearch[]
 }
 
 model Category {
+  batches BatchCategory[]
   icon String @default("tag") @db.VarChar(32)
   description String? @db.VarChar(240)
   sortOrder Int @default(0) @map("sort_order")
@@ -559,15 +615,23 @@ model Category {
 
   @@index([parentId, id])
   @@map("categories")
+  savedSearches BuyerSavedSearch[]
 }
 
 model Lot {
+  // Inventory batches (T15e).
+  batchId String? @map("batch_id") @db.Uuid
+  batch Batch? @relation(fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  writtenOffAt DateTime? @map("written_off_at") @db.Timestamptz(3)
   // Lots inventory (T15e): who added it, supplier, draft run time, included
   // items and defects, and soft delete with a reason.
   createdById String? @map("created_by_id") @db.Uuid
   createdBy User? @relation("LotCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
   supplierId String? @map("supplier_id") @db.Uuid
   supplier Supplier? @relation(fields: [supplierId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  // The code on the sticker the item arrived with (staff only, 2026-11-28).
+  // Unique per supplier among active lots: see the SQL partial index.
+  supplierLabel String? @map("supplier_label") @db.VarChar(60)
   runTimeMinutes Int? @map("run_time_minutes")
   included String[] @default([])
   defects String[] @default([])
@@ -593,6 +657,8 @@ model Lot {
   cancellationApprovals BidCancellationApproval[]
   @@index([status,startAt,id],map:"lots_upcoming_start_idx")
   scheduleVersion Int @default(0) @map("schedule_version")
+  savedSearchMatches SavedSearchMatch[]
+  savedSearchScan SavedSearchScan?
   preBidsLaunching Boolean @default(false) @map("pre_bids_launching")
   preBids PreBid[]
   auctionFeeVersion String? @map("auction_fee_version") @db.VarChar(40)
@@ -607,7 +673,9 @@ model Lot {
   relistedFrom LotSettlement? @relation("RelistedLot")
   unsoldRelist UnsoldRelist? @relation("UnsoldRelistSource")
   unsoldRelistOf UnsoldRelist? @relation("UnsoldRelistTarget")
+  unsoldDismissal UnsoldDismissal?
   id              String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  losersNotifiedAt DateTime? @map("losers_notified_at") @db.Timestamptz(3)
   lotNumber       String        @unique @default(dbgenerated("next_auction_reference('lot'::text)")) @map("lot_number") @db.VarChar(40)
   title           String        @db.VarChar(200)
   description     String        @db.Text
@@ -887,6 +955,7 @@ model BidAcceptance {
 model Watchlist {
   launchRemindedVersion Int? @map("launch_reminded_version")
   liveNotifiedVersion Int? @map("live_notified_version")
+  endingRemindedVersion Int? @map("ending_reminded_version")
   userId    String   @map("user_id") @db.Uuid
   lotId     String   @map("lot_id") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -900,8 +969,72 @@ model Watchlist {
   @@map("watchlist")
 }
 
+model BuyerSearchHistory {
+  userId     String   @map("user_id") @db.Uuid
+  queryKey   String   @map("query_key")
+  query      String
+  searchedAt DateTime @default(now()) @map("searched_at") @db.Timestamptz(3)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([userId, queryKey])
+  @@index([userId, searchedAt(sort: Desc), queryKey], map: "buyer_search_history_recent_idx")
+  @@map("buyer_search_history")
+}
+
+model BuyerSavedSearch {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  query        String
+  categoryId   String?   @map("category_id") @db.Uuid
+  locationId   String?   @map("location_id") @db.Uuid
+  maxPriceKobo BigInt?   @map("max_price_kobo")
+  filterKey    String    @map("filter_key")
+  instantEmail Boolean   @default(false) @map("instant_email")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  matches      SavedSearchMatch[]
+  user         User      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  category     Category? @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  location     Location? @relation(fields: [locationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([userId, filterKey])
+  @@index([userId, createdAt(sort: Desc), id], map: "buyer_saved_searches_owner_idx")
+  @@map("buyer_saved_searches")
+}
+
+model SavedSearchMatch {
+  userId        String           @map("user_id") @db.Uuid
+  lotId         String           @map("lot_id") @db.Uuid
+  savedSearchId String           @map("saved_search_id") @db.Uuid
+  matchedAt     DateTime         @default(now()) @map("matched_at") @db.Timestamptz(3)
+  emailedAt     DateTime?        @map("emailed_at") @db.Timestamptz(3)
+  seenAt        DateTime?        @map("seen_at") @db.Timestamptz(3)
+  user          User             @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  lot           Lot              @relation(fields: [lotId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  savedSearch   BuyerSavedSearch @relation(fields: [savedSearchId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([userId, lotId])
+  @@index([savedSearchId, matchedAt(sort: Desc), lotId], map: "saved_search_matches_search_idx")
+  @@index([lotId], map: "saved_search_matches_lot_idx")
+  @@map("saved_search_matches")
+}
+
+model SavedSearchScan {
+  lotId           String   @id @map("lot_id") @db.Uuid
+  scheduleVersion Int      @map("schedule_version")
+  scannedAt       DateTime @default(now()) @map("scanned_at") @db.Timestamptz(3)
+  lot             Lot      @relation(fields: [lotId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@map("saved_search_scans")
+}
+
 model Invoice {
-  staffRefund StaffRefund?
+  paidAt DateTime? @map("paid_at") @db.Timestamptz(3)
+  refundedKobo BigInt @default(0) @map("refunded_kobo")
+  refundRequests RefundRequest[]
+  notes InvoiceNote[]
+  disputes InvoiceDispute[]
+  @@index([createdAt, id], map: "invoices_created_idx")
+  staffRefunds StaffRefund[]
 
   purchase Purchase?
   settlement LotSettlement?
@@ -928,6 +1061,10 @@ model Invoice {
 }
 
 model InvoiceLine {
+  refundedKobo BigInt @default(0) @map("refunded_kobo")
+  refundedHammerKobo BigInt @default(0) @map("refunded_hammer_kobo")
+  refundedPremiumKobo BigInt @default(0) @map("refunded_premium_kobo")
+  refundRequestLines RefundRequestLine[]
   storageCase PickupStorageCase?
   collection PickupCollectionItem?
   id          String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
@@ -1062,6 +1199,7 @@ model PickupCollectionItem {
 model Notification {
   staffPermission String? @map("staff_permission") @db.VarChar(40)
   nativePushDeliveries NativePushDelivery[]
+  email Email?
   id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   reference         String?   @unique @db.VarChar(160)
   userId            String    @map("user_id") @db.Uuid
@@ -1099,6 +1237,8 @@ model Strike {
   issuedById String?   @map("issued_by_id") @db.Uuid
   reference  String    @unique @db.VarChar(160)
   reason     String    @db.Text
+  reasonCode String?   @map("reason_code") @db.VarChar(24)
+  reasonEntry StrikeReason? @relation(fields: [reasonCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
   user       User      @relation("StrikeSubject", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -1427,6 +1567,7 @@ model Withdrawal {
  @@index([userId,createdAt,id])
  @@index([userId,confirmedAt,status,id])
  @@index([status,checkedAt,id])
+ riskFlags RiskFlag[]
  @@map("withdrawals")
 }
 
@@ -1441,6 +1582,19 @@ model UnsoldRelist {
  relistLot Lot @relation("UnsoldRelistTarget", fields:[relistLotId], references:[id], onDelete:Restrict, onUpdate:Restrict)
  actor User @relation("UnsoldRelistActor", fields:[actorId], references:[id], onDelete:Restrict, onUpdate:Restrict)
  @@map("unsold_relists")
+}
+
+// An item staff deleted from Unsold review (owner decision 2026-11-24). The
+// lot itself is untouched; removing the row within 30 days restores it.
+model UnsoldDismissal {
+ lotId String @id @map("lot_id") @db.Uuid
+ actorId String @map("actor_id") @db.Uuid
+ dismissedAt DateTime @default(now()) @map("dismissed_at") @db.Timestamptz(3)
+ lot Lot @relation(fields:[lotId], references:[id], onDelete:Restrict, onUpdate:Restrict)
+ actor User @relation(fields:[actorId], references:[id], onDelete:Restrict, onUpdate:Restrict)
+ @@index([dismissedAt(sort: Desc), lotId(sort: Desc)], map: "unsold_dismissals_recent_idx")
+ @@index([actorId], map: "unsold_dismissals_actor_idx")
+ @@map("unsold_dismissals")
 }
 
 // Admin-set rules for unsold items (owner decision 2026-11-13).
@@ -1546,9 +1700,14 @@ model StaffAction {
 }
 model StaffRefund {
  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
- invoiceId String @unique @map("invoice_id") @db.Uuid
+ invoiceId String @map("invoice_id") @db.Uuid
  actorId String @map("actor_id") @db.Uuid
  amountKobo BigInt @map("amount_kobo")
+ feeKobo BigInt @default(0) @map("fee_kobo")
+ hammerKobo BigInt? @map("hammer_kobo")
+ requestId String? @unique @map("request_id") @db.Uuid
+ request RefundRequest? @relation(fields:[requestId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ @@index([invoiceId,createdAt],map:"staff_refunds_invoice_idx")
  reasonCiphertext Bytes @map("reason_ciphertext")
  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
  invoice Invoice @relation(fields:[invoiceId],references:[id],onDelete:Restrict,onUpdate:Restrict)
@@ -1634,6 +1793,14 @@ model Bin {
 }
 
 model Supplier {
+  phoneCiphertext Bytes? @map("phone_ciphertext")
+  addressCiphertext Bytes? @map("address_ciphertext")
+  bankCiphertext Bytes? @map("bank_ciphertext")
+  usualCategoryIds String[] @default([]) @map("usual_category_ids") @db.Uuid
+  createdById String? @map("created_by_id") @db.Uuid
+  createdBy User? @relation(fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  batches Batch[]
+  @@index([createdById], map: "suppliers_created_by_idx")
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name String @db.VarChar(120)
   type String @db.VarChar(24)
@@ -1721,4 +1888,594 @@ model StaffLotView {
   @@unique([userId, name])
   @@index([userId, sortOrder, id], map: "staff_lot_views_user_idx")
   @@map("staff_lot_views")
+}
+
+model Batch {
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+  deleteReason String? @map("delete_reason") @db.VarChar(200)
+  deletedById String? @map("deleted_by_id") @db.Uuid
+  deletedBy User? @relation("BatchDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  stockLinkedAt DateTime? @map("stock_linked_at") @db.Timestamptz(3)
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code String @unique @default(dbgenerated("next_batch_code()")) @db.VarChar(12)
+  name String @db.VarChar(80)
+  supplierId String @map("supplier_id") @db.Uuid
+  supplier Supplier @relation(fields: [supplierId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  supplierRef String? @map("supplier_ref") @db.VarChar(80)
+  boughtOn DateTime @map("bought_on") @db.Date
+  locationId String @map("location_id") @db.Uuid
+  location Location @relation(fields: [locationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  status String @default("arriving") @db.VarChar(12)
+  expectedOn DateTime? @map("expected_on") @db.Date
+  receivedOn DateTime? @map("received_on") @db.Date
+  itemsExpected Int @map("items_expected")
+  itemsReceived Int? @map("items_received")
+  costSupplierKobo BigInt @default(0) @map("cost_supplier_kobo")
+  costTransportKobo BigInt @default(0) @map("cost_transport_kobo")
+  costCustomsKobo BigInt @default(0) @map("cost_customs_kobo")
+  costOtherKobo BigInt @default(0) @map("cost_other_kobo")
+  costShareMethod String @default("retail") @map("cost_share_method") @db.VarChar(8)
+  paidFrom String? @map("paid_from") @db.VarChar(12)
+  notes String? @db.VarChar(1000)
+  autoClose Boolean @default(true) @map("auto_close")
+  closedAt DateTime? @map("closed_at") @db.Timestamptz(3)
+  closedReason String? @map("closed_reason") @db.VarChar(200)
+  createdById String? @map("created_by_id") @db.Uuid
+  createdBy User? @relation(fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  categories BatchCategory[]
+  attachments BatchAttachment[]
+  stats BatchStats?
+  lots Lot[]
+  lotCosts LotCost[]
+  recalcs BatchRecalc[]
+  @@index([supplierId, createdAt, id], map: "batches_supplier_idx")
+  @@index([locationId, status, createdAt, id], map: "batches_location_idx")
+  @@index([status, createdAt, id], map: "batches_list_idx")
+  @@index([createdAt, id], map: "batches_created_idx")
+  @@index([createdById], map: "batches_created_by_idx")
+  @@index([deletedAt,status,createdAt,id], map: "batches_deleted_list_idx")
+  @@map("batches")
+}
+model BatchCategory {
+  batchId String @map("batch_id") @db.Uuid
+  batch Batch @relation(fields: [batchId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  categoryId String @map("category_id") @db.Uuid
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@id([batchId, categoryId])
+  @@index([categoryId], map: "batch_categories_category_idx")
+  @@map("batch_categories")
+}
+model BatchAttachment {
+  id String @id @db.Uuid
+  batchId String @map("batch_id") @db.Uuid
+  batch Batch @relation(fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  name String @db.VarChar(120)
+  contentType String @map("content_type") @db.VarChar(100)
+  bytes Int
+  contentCiphertext Bytes @map("content_ciphertext")
+  createdById String @map("created_by_id") @db.Uuid
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  @@index([batchId, createdAt, id], map: "batch_attachments_batch_idx")
+  @@index([createdById], map: "batch_attachments_created_by_idx")
+  @@map("batch_attachments")
+}
+model BatchStats {
+  batchId String @id @map("batch_id") @db.Uuid
+  batch Batch @relation(fields: [batchId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  lotsCount Int @default(0) @map("lots_count")
+  lotsSold Int @default(0) @map("lots_sold")
+  lotsWrittenOff Int @default(0) @map("lots_written_off")
+  lotsStuck Int @default(0) @map("lots_stuck")
+  moneyBackKobo BigInt @default(0) @map("money_back_kobo")
+  unsoldCostKobo BigInt @default(0) @map("unsold_cost_kobo")
+  oldestUnsoldAt DateTime? @map("oldest_unsold_at") @db.Timestamptz(3)
+  lastSoldAt DateTime? @map("last_sold_at") @db.Timestamptz(3)
+  breakEvenOn DateTime? @map("break_even_on") @db.Date
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  @@map("batch_stats")
+}
+model LotCost {
+  lotId String @id @map("lot_id") @db.Uuid
+  batchId String @map("batch_id") @db.Uuid
+  batch Batch @relation(fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  unitCostKobo BigInt @map("unit_cost_kobo")
+  itemState String @default("unsold") @map("item_state") @db.VarChar(12)
+  itemSince DateTime @default(now()) @map("item_since") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  @@index([batchId, lotId], map: "lot_costs_batch_idx")
+  @@map("lot_costs")
+}
+model BatchRecalc {
+  id BigInt @id @default(autoincrement())
+  batchId String @map("batch_id") @db.Uuid
+  batch Batch @relation(fields: [batchId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  @@index([batchId, id], map: "batch_recalc_queue_batch_idx")
+  @@map("batch_recalc_queue")
+}
+
+model RefundRequest {
+  id String @id @db.Uuid
+  invoiceId String @map("invoice_id") @db.Uuid
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  requestedById String @map("requested_by_id") @db.Uuid
+  requestedBy User @relation("RefundRequester", fields: [requestedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reason String @db.VarChar(24)
+  noteCiphertext Bytes? @map("note_ciphertext")
+  amountKobo BigInt @map("amount_kobo")
+  status String @default("requested") @db.VarChar(12)
+  decidedById String? @map("decided_by_id") @db.Uuid
+  decidedBy User? @relation("RefundDecider", fields: [decidedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  decidedAt DateTime? @map("decided_at") @db.Timestamptz(3)
+  decisionCiphertext Bytes? @map("decision_ciphertext")
+  firstApprovedById String? @map("first_approved_by_id") @db.Uuid
+  firstApprovedBy User? @relation("RefundFirstApprover", fields: [firstApprovedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  firstApprovedAt DateTime? @map("first_approved_at") @db.Timestamptz(3)
+  firstNoteCiphertext Bytes? @map("first_note_ciphertext")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  lines RefundRequestLine[]
+  refund StaffRefund?
+  @@index([invoiceId, createdAt], map: "refund_requests_invoice_idx")
+  @@index([status, createdAt, id], map: "refund_requests_queue_idx")
+  @@index([requestedById], map: "refund_requests_requested_by_idx")
+  @@index([decidedById], map: "refund_requests_decided_by_idx")
+  @@index([firstApprovedById], map: "refund_requests_first_approved_by_idx")
+  @@map("refund_requests")
+}
+model RefundRequestLine {
+  requestId String @map("request_id") @db.Uuid
+  request RefundRequest @relation(fields: [requestId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  lineId String @map("line_id") @db.Uuid
+  line InvoiceLine @relation(fields: [lineId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  amountKobo BigInt @map("amount_kobo")
+  @@id([requestId, lineId])
+  @@index([lineId], map: "refund_request_lines_line_idx")
+  @@map("refund_request_lines")
+}
+model InvoiceNote {
+  id String @id @db.Uuid
+  invoiceId String @map("invoice_id") @db.Uuid
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  authorId String @map("author_id") @db.Uuid
+  author User @relation(fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  bodyCiphertext Bytes @map("body_ciphertext")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  @@index([invoiceId, createdAt, id], map: "invoice_notes_invoice_idx")
+  @@index([authorId], map: "invoice_notes_author_idx")
+  @@map("invoice_notes")
+}
+model InvoiceDispute {
+  conversationId String @id @map("conversation_id") @db.Uuid
+  conversation SupportConversation @relation(fields: [conversationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  invoiceId String @map("invoice_id") @db.Uuid
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  openedById String @map("opened_by_id") @db.Uuid
+  openedBy User @relation(fields: [openedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  @@index([invoiceId, createdAt], map: "invoice_disputes_invoice_idx")
+  @@index([openedById], map: "invoice_disputes_opened_by_idx")
+  @@map("invoice_disputes")
+}
+model CompanyDetails {
+  id Int @id @db.SmallInt
+  details Json @default("{}") @db.JsonB
+  revision Int @default(1)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  @@map("company_details")
+}
+
+// Fraud and risk (owner decisions 2026-11-30).
+model RiskRule {
+  key         String             @id @db.VarChar(40)
+  enabled     Boolean            @default(true)
+  severity    String             @db.VarChar(8)
+  action      String             @db.VarChar(20)
+  params      Json               @default("{}") @db.JsonB
+  revision    Int                @default(0)
+  updatedAt   DateTime           @default(now()) @map("updated_at") @db.Timestamptz(3)
+  updatedById String?            @map("updated_by_id") @db.Uuid
+  updatedBy   User?              @relation("RiskRuleEditor", fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  flags       RiskFlag[]
+  suspensions RiskAccountState[]
+
+  @@map("risk_rules")
+}
+
+model RiskFlag {
+  id                 String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId             String             @map("user_id") @db.Uuid
+  ruleKey            String             @map("rule_key") @db.VarChar(40)
+  severity           String             @db.VarChar(8)
+  status             String             @default("open") @db.VarChar(12)
+  autoAction         String             @default("none") @map("auto_action") @db.VarChar(20)
+  dedupeKey          String             @unique @map("dedupe_key") @db.VarChar(240)
+  relatedUserIds     String[]           @default([]) @map("related_user_ids") @db.Uuid
+  withdrawalId       String?            @map("withdrawal_id") @db.Uuid
+  evidenceCiphertext Bytes              @map("evidence_ciphertext")
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  resolvedAt         DateTime?          @map("resolved_at") @db.Timestamptz(3)
+  resolvedById       String?            @map("resolved_by_id") @db.Uuid
+  resolutionNote     String?            @map("resolution_note") @db.Text
+  user               User               @relation("RiskFlagSubject", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  resolvedBy         User?              @relation("RiskFlagResolver", fields: [resolvedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  rule               RiskRule           @relation(fields: [ruleKey], references: [key], onDelete: Restrict, onUpdate: Restrict)
+  withdrawal         Withdrawal?        @relation(fields: [withdrawalId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  holdingAccounts    RiskAccountState[]
+
+  @@index([status, severity, createdAt(sort: Desc), id], map: "risk_flags_queue_idx")
+  @@index([userId, createdAt(sort: Desc), id], map: "risk_flags_user_idx")
+  @@index([userId, ruleKey, createdAt], map: "risk_flags_rule_idx")
+  @@map("risk_flags")
+}
+
+model RiskAccountState {
+  userId                String    @id @map("user_id") @db.Uuid
+  watchedAt             DateTime? @map("watched_at") @db.Timestamptz(3)
+  watchedById           String?   @map("watched_by_id") @db.Uuid
+  watchNote             String?   @map("watch_note") @db.Text
+  withdrawalsHeldAt     DateTime? @map("withdrawals_held_at") @db.Timestamptz(3)
+  withdrawalsHeldReason String?   @map("withdrawals_held_reason") @db.Text
+  withdrawalsHeldFlagId String?   @map("withdrawals_held_flag_id") @db.Uuid
+  suspendedByRule       String?   @map("suspended_by_rule") @db.VarChar(40)
+  updatedAt             DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+  user                  User      @relation("RiskAccountSubject", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  watchedBy             User?     @relation("RiskAccountWatcher", fields: [watchedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  heldFlag              RiskFlag? @relation(fields: [withdrawalsHeldFlagId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  suspendedRule         RiskRule? @relation(fields: [suspendedByRule], references: [key], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("risk_account_states")
+}
+
+model RiskScanCursor {
+  source    String   @id @db.VarChar(20)
+  lastAt    DateTime @map("last_at") @db.Timestamptz(3)
+  lastId    String   @map("last_id") @db.Uuid
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  @@map("risk_scan_cursors")
+}
+
+// Every email sent to a person, automatic or written by staff (2026-12-01).
+model Email {
+  id                  String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId              String?       @map("user_id") @db.Uuid
+  recipientCiphertext Bytes         @map("recipient_ciphertext")
+  recipientHash       String        @map("recipient_hash") @db.VarChar(64)
+  kind                String        @db.VarChar(8)
+  templateKey         String?       @map("template_key") @db.VarChar(80)
+  notificationId      String?       @unique @map("notification_id") @db.Uuid
+  campaignId          String?       @map("campaign_id") @db.Uuid
+  sentById            String?       @map("sent_by_id") @db.Uuid
+  isTest              Boolean       @default(false) @map("is_test")
+  subjectCiphertext   Bytes         @map("subject_ciphertext")
+  contentCiphertext   Bytes         @map("content_ciphertext")
+  status              String        @default("queued") @db.VarChar(12)
+  suppressedReason    String?       @map("suppressed_reason") @db.VarChar(24)
+  attempts            Int           @default(0)
+  nextAttemptAt       DateTime      @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  leaseUntil          DateTime?     @map("lease_until") @db.Timestamptz(3)
+  idempotencyKey      String        @unique @map("idempotency_key") @db.VarChar(160)
+  providerMessageId   String?       @unique @map("provider_message_id") @db.VarChar(255)
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  sentAt              DateTime?     @map("sent_at") @db.Timestamptz(3)
+  deliveredAt         DateTime?     @map("delivered_at") @db.Timestamptz(3)
+  openedAt            DateTime?     @map("opened_at") @db.Timestamptz(3)
+  clickedAt           DateTime?     @map("clicked_at") @db.Timestamptz(3)
+  bouncedAt           DateTime?     @map("bounced_at") @db.Timestamptz(3)
+  complainedAt        DateTime?     @map("complained_at") @db.Timestamptz(3)
+  user                User?         @relation("EmailRecipient", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sentBy              User?         @relation("EmailSender", fields: [sentById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  notification        Notification? @relation(fields: [notificationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  campaignRecipients  EmailCampaignRecipient[]
+
+  @@index([userId, createdAt(sort: Desc), id], map: "emails_user_idx")
+  @@index([campaignId, id], map: "emails_campaign_idx")
+  @@map("emails")
+}
+
+// Buyers list (2026-12-01): figures per buyer, kept current by the worker.
+model BuyerStats {
+  userId          String    @id @map("user_id") @db.Uuid
+  lotsWon         Int       @default(0) @map("lots_won")
+  lotsBidOn       Int       @default(0) @map("lots_bid_on")
+  totalSpentKobo  BigInt    @default(0) @map("total_spent_kobo")
+  hammerTotalKobo BigInt    @default(0) @map("hammer_total_kobo")
+  wins30d         Int       @default(0) @map("wins_30d")
+  firstWinAt      DateTime? @map("first_win_at") @db.Timestamptz(3)
+  lastWinAt       DateTime? @map("last_win_at") @db.Timestamptz(3)
+  pickupsDue      Int       @default(0) @map("pickups_due")
+  pickupsOnTime   Int       @default(0) @map("pickups_on_time")
+  activeStrikes   Int       @default(0) @map("active_strikes") @db.SmallInt
+  openFlags       Int       @default(0) @map("open_flags")
+  lastBidAt       DateTime? @map("last_bid_at") @db.Timestamptz(3)
+  lastActiveAt    DateTime  @map("last_active_at") @db.Timestamptz(3)
+  usualLocationId String?   @map("usual_location_id") @db.Uuid
+  segment         String    @default("new") @db.VarChar(10)
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@map("buyer_stats")
+}
+
+model BuyerStatsDirty {
+  userId   String   @id @map("user_id") @db.Uuid
+  markedAt DateTime @default(now()) @map("marked_at") @db.Timestamptz(3)
+
+  @@map("buyer_stats_dirty")
+}
+
+model BuyerSettings {
+  id                Int       @id @db.SmallInt
+  resellerWins      Int       @default(10) @map("reseller_wins")
+  sessionsScannedTo DateTime  @default(now()) @map("sessions_scanned_to") @db.Timestamptz(3)
+  fullRefreshOn     DateTime? @map("full_refresh_on") @db.Date
+  groupEmailApprovalOver Int  @default(500) @map("group_email_approval_over")
+  updatedAt         DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+  updatedById       String?   @map("updated_by_id") @db.Uuid
+
+  @@map("buyer_settings")
+}
+
+model BuyerNote {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  authorId       String   @map("author_id") @db.Uuid
+  bodyCiphertext Bytes    @map("body_ciphertext")
+  mentions       String[] @default([]) @db.Uuid
+  idempotencyKey String   @unique @map("idempotency_key") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  user           User     @relation("BuyerNoteSubject", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  author         User     @relation("BuyerNoteAuthor", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([userId, createdAt(sort: Desc), id(sort: Desc)], map: "buyer_notes_user_idx")
+  @@index([authorId], map: "buyer_notes_author_idx")
+  @@map("buyer_notes")
+}
+
+model PhoneReveal {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  staffId   String   @map("staff_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  user      User     @relation("PhoneRevealSubject", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  staff     User     @relation("PhoneRevealStaff", fields: [staffId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([userId, createdAt(sort: Desc), id(sort: Desc)], map: "phone_reveals_user_idx")
+  @@index([staffId, createdAt], map: "phone_reveals_staff_idx")
+  @@map("phone_reveals")
+}
+
+model EmailTemplate {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String    @db.VarChar(60)
+  kind        String    @default("service") @db.VarChar(8)
+  subject     String    @db.VarChar(150)
+  body        String    @db.Text
+  position    Int       @default(0)
+  forGroups   Boolean   @default(false) @map("for_groups")
+  revision    Int       @default(1)
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+  updatedById String?   @map("updated_by_id") @db.Uuid
+  updatedBy   User?     @relation(fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([kind, archivedAt, position, id], map: "email_templates_list_idx")
+  @@map("email_templates")
+}
+
+model SavedGroup {
+  id          String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String          @db.VarChar(60)
+  filters     Json            @db.JsonB
+  createdById String          @map("created_by_id") @db.Uuid
+  archivedAt  DateTime?       @map("archived_at") @db.Timestamptz(3)
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdBy   User            @relation(fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  campaigns   EmailCampaign[]
+
+  @@map("saved_groups")
+}
+
+model EmailCampaign {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kind           String    @db.VarChar(8)
+  subject        String    @db.VarChar(150)
+  message        String    @db.Text
+  lotIds         String[]  @default([]) @map("lot_ids") @db.Uuid
+  buttonLabel    String?   @map("button_label") @db.VarChar(40)
+  buttonUrl      String?   @map("button_url") @db.Text
+  filters        Json      @db.JsonB
+  savedGroupId   String?   @map("saved_group_id") @db.Uuid
+  status         String    @default("draft") @db.VarChar(20)
+  scheduledFor   DateTime? @map("scheduled_for") @db.Timestamptz(3)
+  recipientCount Int?      @map("recipient_count")
+  excluded       Json?     @db.JsonB
+  createdById    String    @map("created_by_id") @db.Uuid
+  submittedAt    DateTime? @map("submitted_at") @db.Timestamptz(3)
+  approvedById   String?   @map("approved_by_id") @db.Uuid
+  approvedAt     DateTime? @map("approved_at") @db.Timestamptz(3)
+  approvalNote   String?   @map("approval_note") @db.Text
+  cancelledById  String?   @map("cancelled_by_id") @db.Uuid
+  startedAt      DateTime? @map("started_at") @db.Timestamptz(3)
+  finishedAt     DateTime? @map("finished_at") @db.Timestamptz(3)
+  revision       Int       @default(1)
+  idempotencyKey String    @unique @map("idempotency_key") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+  savedGroup     SavedGroup? @relation(fields: [savedGroupId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdBy      User      @relation("CampaignCreator", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  approvedBy     User?     @relation("CampaignApprover", fields: [approvedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  cancelledBy    User?     @relation("CampaignCanceller", fields: [cancelledById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  recipients     EmailCampaignRecipient[]
+
+  @@index([createdAt(sort: Desc), id(sort: Desc)], map: "email_campaigns_recent_idx")
+  @@map("email_campaigns")
+}
+
+model EmailCampaignRecipient {
+  campaignId String        @map("campaign_id") @db.Uuid
+  userId     String        @map("user_id") @db.Uuid
+  emailId    String?       @map("email_id") @db.Uuid
+  campaign   EmailCampaign @relation(fields: [campaignId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user       User          @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  email      Email?        @relation(fields: [emailId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([campaignId, userId])
+  @@map("email_campaign_recipients")
+}
+
+model StrikeReason {
+  code        String    @id @db.VarChar(24)
+  label       String    @db.VarChar(60)
+  position    Int       @default(0)
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+  updatedById String?   @map("updated_by_id") @db.Uuid
+  updatedBy   User?     @relation(fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  strikes     Strike[]
+
+  @@map("strike_reasons")
+}
+
+// Finance part 2 (2026-12-02): company expenses, kept apart from the wallet
+// ledger. See migration 20261210090000_expenses.
+model ExpenseCategory {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String   @db.VarChar(60)
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0) @map("sort_order")
+  revision  Int      @default(1)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  budgets   ExpenseBudget[]
+  expenses  Expense[]
+
+  @@map("expense_categories")
+}
+
+model ExpenseBudget {
+  categoryId  String          @map("category_id") @db.Uuid
+  category    ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  month       DateTime        @db.Date
+  amountKobo  BigInt          @map("amount_kobo")
+  updatedById String          @map("updated_by_id") @db.Uuid
+  updatedAt   DateTime        @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@id([categoryId, month])
+  @@index([month], map: "expense_budgets_month_idx")
+  @@index([updatedById], map: "expense_budgets_updated_by_idx")
+  @@map("expense_budgets")
+}
+
+model Expense {
+  id             String          @id @db.Uuid
+  amountKobo     BigInt          @map("amount_kobo")
+  expenseDate    DateTime        @map("expense_date") @db.Date
+  categoryId     String          @map("category_id") @db.Uuid
+  category       ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  locationId     String?         @map("location_id") @db.Uuid
+  location       Location?       @relation(fields: [locationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  vendor         String          @db.VarChar(120)
+  description    String          @db.VarChar(300)
+  paidFrom       String          @map("paid_from") @db.VarChar(20)
+  status         String          @db.VarChar(10)
+  neededApproval Boolean         @map("needed_approval")
+  recordedById   String          @map("recorded_by_id") @db.Uuid
+  recordedBy     User            @relation("ExpenseRecorder", fields: [recordedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  decidedById    String?         @map("decided_by_id") @db.Uuid
+  decidedBy      User?           @relation("ExpenseDecider", fields: [decidedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  decidedAt      DateTime?       @map("decided_at") @db.Timestamptz(3)
+  decisionNote   String?         @map("decision_note") @db.VarChar(500)
+  voidedById     String?         @map("voided_by_id") @db.Uuid
+  voidedBy       User?           @relation("ExpenseVoider", fields: [voidedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  voidedAt       DateTime?       @map("voided_at") @db.Timestamptz(3)
+  voidReason     String?         @map("void_reason") @db.VarChar(500)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @default(now()) @map("updated_at") @db.Timestamptz(3)
+  receipt        ExpenseReceipt?
+
+  @@index([expenseDate(sort: Desc), id(sort: Desc)], map: "expenses_date_idx")
+  @@index([status, createdAt, id], map: "expenses_status_idx")
+  @@index([categoryId, expenseDate], map: "expenses_category_date_idx")
+  @@index([recordedById], map: "expenses_recorded_by_idx")
+  @@map("expenses")
+}
+
+model ExpenseReceipt {
+  expenseId         String   @id @map("expense_id") @db.Uuid
+  expense           Expense  @relation(fields: [expenseId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  name              String   @db.VarChar(120)
+  contentType       String   @map("content_type") @db.VarChar(100)
+  bytes             Int
+  contentCiphertext Bytes    @map("content_ciphertext")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("expense_receipts")
+}
+
+model ExpenseSettings {
+  id               Int      @id @db.SmallInt
+  approvalOverKobo BigInt   @default(5000000) @map("approval_over_kobo")
+  receiptOverKobo  BigInt   @default(1000000) @map("receipt_over_kobo")
+  revision         Int      @default(1)
+  updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  updatedById      String?  @map("updated_by_id") @db.Uuid
+
+  @@map("expense_settings")
+}
+
+// Daily Paystack reconciliation (Finance part 4, 2026-12-03).
+model ReconciliationDay {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  day              DateTime  @unique @db.Date
+  status           String    @default("open") @db.VarChar(8)
+  checkedAt        DateTime? @map("checked_at") @db.Timestamptz(3)
+  paystackInCount  Int       @default(0) @map("paystack_in_count")
+  paystackInKobo   BigInt    @default(0) @map("paystack_in_kobo")
+  oursInKobo       BigInt    @default(0) @map("ours_in_kobo")
+  paystackOutCount Int       @default(0) @map("paystack_out_count")
+  paystackOutKobo  BigInt    @default(0) @map("paystack_out_kobo")
+  oursOutKobo      BigInt    @default(0) @map("ours_out_kobo")
+  openExceptions   Int       @default(0) @map("open_exceptions")
+  openKobo         BigInt    @default(0) @map("open_kobo")
+  closedById       String?   @map("closed_by_id") @db.Uuid
+  closedAt         DateTime? @map("closed_at") @db.Timestamptz(3)
+  closeNote        String?   @map("close_note") @db.VarChar(500)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+  exceptions       ReconciliationException[]
+
+  @@index([status, day], map: "reconciliation_days_status_idx")
+  @@index([closedById], map: "reconciliation_days_closed_by_idx")
+  @@map("reconciliation_days")
+}
+
+model ReconciliationException {
+  id           String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  day          DateTime          @db.Date
+  dayRow       ReconciliationDay @relation(fields: [day], references: [day], onDelete: Restrict, onUpdate: Restrict)
+  reference    String            @db.VarChar(160)
+  direction    String            @db.VarChar(3)
+  source       String            @db.VarChar(12)
+  kind         String            @db.VarChar(20)
+  reason       String            @db.VarChar(300)
+  paystackKobo BigInt?           @map("paystack_kobo")
+  oursKobo     BigInt?           @map("ours_kobo")
+  userId       String?           @map("user_id") @db.Uuid
+  status       String            @default("open") @db.VarChar(10)
+  note         String?           @db.VarChar(500)
+  resolvedById String?           @map("resolved_by_id") @db.Uuid
+  resolvedAt   DateTime?         @map("resolved_at") @db.Timestamptz(3)
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime          @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([day, reference, kind])
+  @@index([day, status, id], map: "reconciliation_exceptions_day_idx")
+  @@index([status, day], map: "reconciliation_exceptions_status_idx")
+  @@index([userId], map: "reconciliation_exceptions_user_idx")
+  @@index([resolvedById], map: "reconciliation_exceptions_resolver_idx")
+  @@map("reconciliation_exceptions")
 }

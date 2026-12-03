@@ -3,9 +3,14 @@ import { randomUUID } from 'node:crypto';
 import { LedgerService } from '../src/ledger/ledger-service';
 import { AuthService, type AuthIdentity } from '../src/auth/auth-service';
 import { StaffAdminService } from '../src/staff-admin/staff-admin-service';
-import { encryptPii, hashPii } from '../src/security/pii';
+import { encryptPii, decryptPii, hashPii } from '../src/security/pii';
 import { profileSchema } from '@auction-ng/shared';
 import { CatalogueService } from '../src/catalogue/catalogue-service';
+import {
+  hashStaffPassword,
+  newTotpSecret,
+  totpCode,
+} from '../src/auth/staff-crypto';
 let ledger: LedgerService, auth: AuthService, service: StaffAdminService;
 beforeAll(() => {
   const url = process.env.STAFF_ADMIN_TEST_DATABASE_URL;
@@ -78,6 +83,7 @@ const command = () => ({
   idempotencyKey: randomUUID(),
   reason: 'Synthetic reviewed correction',
 });
+
 it('staff admin preserves the last administrator and denies stale or unauthorized role changes', async () => {
   const a = await staff(),
     m = await staff('manager');
@@ -204,50 +210,6 @@ async function invoiceFixture() {
   });
   return { ...b, wallet, lot, invoice };
 }
-it('staff admin refunds once across concurrent exact retries and rejects a second refund instruction', async () => {
-  const a = await staff(),
-    f = await invoiceFixture(),
-    input = { ...command(), invoiceId: f.invoice.id };
-  const results = await Promise.all(
-    Array.from({ length: 8 }, () => service.refund(a.who, input)),
-  );
-  expect(results.every((r) => r.id === f.invoice.id)).toBe(true);
-  expect((await ledger.balances(f.wallet.id)).availableKobo).toBe(500000n);
-  expect(
-    await ledger.db.ledgerTransaction.count({
-      where: { walletId: f.wallet.id, operation: 'refund' },
-    }),
-  ).toBe(1);
-  await expect(
-    service.refund(a.who, { ...input, ...command() }),
-  ).rejects.toMatchObject({ status: 409 });
-  expect(
-    (await ledger.db.invoice.findUniqueOrThrow({ where: { id: f.invoice.id } }))
-      .status,
-  ).toBe('refunded');
-});
-it('staff admin refuses refunds without permission and after collection, preserving balances', async () => {
-  const m = await staff('manager'),
-    a = await staff(),
-    f = await invoiceFixture(),
-    input = { ...command(), invoiceId: f.invoice.id };
-  await expect(service.refund(m.who, input)).rejects.toMatchObject({
-    status: 403,
-  });
-  await ledger.db.fulfilment.create({
-    data: {
-      invoiceId: f.invoice.id,
-      userId: f.user.id,
-      locationId: f.lot.locationId,
-      status: 'collected',
-      collectedAt: new Date(),
-    },
-  });
-  await expect(service.refund(a.who, input)).rejects.toMatchObject({
-    status: 409,
-  });
-  expect((await ledger.balances(f.wallet.id)).availableKobo).toBe(400000n);
-});
 it('staff admin archives linked lots but refuses permanent deletion and buyer data access for managers', async () => {
   const a = await staff(),
     f = await invoiceFixture(),
@@ -371,25 +333,6 @@ it('staff admin requires an unexpired MFA session even when the role is admin', 
   });
   await expect(service.dashboard(a.who)).rejects.toMatchObject({ status: 401 });
 });
-it('staff admin refunds with competing keys exactly once and records before/after audit snapshots', async () => {
-  const a = await staff(),
-    f = await invoiceFixture();
-  const results = await Promise.allSettled(
-    Array.from({ length: 4 }, () =>
-      service.refund(a.who, { ...command(), invoiceId: f.invoice.id }),
-    ),
-  );
-  expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
-  expect((await ledger.balances(f.wallet.id)).availableKobo).toBe(500000n);
-  expect(
-    await ledger.db.staffRefund.count({ where: { invoiceId: f.invoice.id } }),
-  ).toBe(1);
-  const audit = await ledger.db.auditLog.findFirstOrThrow({
-    where: { entityId: f.invoice.id, action: 'staff.purchase_refunded' },
-  });
-  expect(audit.beforeCiphertext?.byteLength).toBeGreaterThan(0);
-  expect(audit.afterCiphertext?.byteLength).toBeGreaterThan(0);
-});
 it('staff admin cursor cannot be reused for a different list scope', async () => {
   const a = await staff();
   const page = await service.records(a.who, { kind: 'staff', limit: 1 });
@@ -415,7 +358,21 @@ it('staff admin imports twenty validated drafts atomically and preserves retry i
     catalogue,
   );
   try {
+    const supplier = await ledger.db.supplier.create({
+      data: { name: 'Supplier ' + randomUUID(), type: 'retailer' },
+    });
+    const batch = await ledger.db.batch.create({
+      data: {
+        name: 'Test batch',
+        supplierId: supplier.id,
+        locationId: f.lot.locationId,
+        boughtOn: new Date(),
+        itemsExpected: 20,
+        costSupplierKobo: 1_000_000n,
+      },
+    });
     const rows = Array.from({ length: 20 }, (_, i) => ({
+      batchId: batch.id,
       title: 'Batch ' + randomUUID() + ' ' + i,
       description: 'Synthetic accurate condition notes',
       condition: 'new',
@@ -450,4 +407,165 @@ it('staff admin imports twenty validated drafts atomically and preserves retry i
   } finally {
     await catalogue.db.$disconnect();
   }
+});
+
+it('hides selected administrators before directory search, pagination and role display counts, retaining access and audit identity', async () => {
+  const operator = await staff(),
+    hidden = await staff(),
+    visible = await staff();
+  const prefix = 'Directory ' + randomUUID();
+  await ledger.db.user.updateMany({
+    where: { id: { in: [hidden.user.id, visible.user.id] } },
+    data: { name: prefix },
+  });
+  const role = await ledger.db.staffRole.findUniqueOrThrow({
+    where: { key: 'admin' },
+  });
+  for (const user of [hidden.user, visible.user])
+    await ledger.db.staffMembership.create({
+      data: { userId: user.id, roleId: role.id },
+    });
+  const before = await service.records(operator.who, {
+    kind: 'roles',
+    search: role.name,
+  });
+  const input = {
+    email: hidden.who.user.email,
+    hidden: true,
+    reason: 'Developer account excluded from staff directory',
+  };
+  expect(
+    await service.setDirectoryVisibility(operator.who, input),
+  ).toMatchObject({ changed: true });
+  const page = await service.records(operator.who, {
+    kind: 'staff',
+    search: prefix,
+    limit: 1,
+  });
+  expect(page.items.map((row) => row.id)).toEqual([visible.user.id]);
+  expect(page.nextCursor).toBeNull();
+  const after = await service.records(operator.who, {
+    kind: 'roles',
+    search: role.name,
+  });
+  const count = (text: string | undefined) => Number(text?.split(' ')[0]);
+  expect(count(after.items.find((row) => row.id === role.id)?.detail)).toBe(
+    count(before.items.find((row) => row.id === role.id)?.detail) - 1,
+  );
+  expect((await service.me(hidden.who)).permissions).toContain('staff.manage');
+  const password = 'Synthetic directory login passphrase';
+  const secret = newTotpSecret();
+  await ledger.db.staffCredential.update({
+    where: { userId: hidden.user.id },
+    data: {
+      passwordHash: await hashStaffPassword(password),
+      totpSecretCiphertext: encryptPii(secret, 'staff-totp'),
+    },
+  });
+  const deviceId = randomUUID();
+  await expect(
+    auth.staffSignIn(
+      { email: hidden.who.user.email, password, deviceId, client: 'web' },
+      randomUUID(),
+    ),
+  ).rejects.toMatchObject({
+    status: 422,
+    response: { code: 'TWO_FACTOR_REQUIRED' },
+  });
+  const signedIn = await auth.staffSignIn(
+    {
+      email: hidden.who.user.email,
+      password,
+      deviceId,
+      client: 'web',
+      code: totpCode(secret, Math.floor(Date.now() / 30000)),
+    },
+    randomUUID(),
+  );
+  expect(
+    (await auth.authenticate(signedIn.accessToken, deviceId)).user.id,
+  ).toBe(hidden.user.id);
+  const audit = await ledger.db.auditLog.findFirstOrThrow({
+    where: {
+      action: 'staff.directory_visibility_changed',
+      entityId: hidden.user.id,
+    },
+  });
+  expect(audit.actorId).toBe(operator.user.id);
+  expect(
+    JSON.parse(decryptPii(Buffer.from(audit.afterCiphertext ?? []), 'audit')),
+  ).toMatchObject({ hiddenFromStaffDirectory: true, reason: input.reason });
+  const history = await service.records(operator.who, {
+    kind: 'audit',
+    search: hidden.user.id,
+  });
+  expect(history.items.some((row) => row.id === audit.id)).toBe(true);
+  expect(
+    history.items.some((row) => row.detail?.includes(hidden.user.id)),
+  ).toBe(true);
+  const retries = await Promise.all([
+    service.setDirectoryVisibility(operator.who, input),
+    service.setDirectoryVisibility(operator.who, input),
+  ]);
+  expect(retries.map((result) => result.changed)).toEqual([false, false]);
+  expect(
+    await ledger.db.auditLog.count({
+      where: {
+        action: 'staff.directory_visibility_changed',
+        entityId: hidden.user.id,
+      },
+    }),
+  ).toBe(1);
+  await service.setDirectoryVisibility(operator.who, {
+    ...input,
+    hidden: false,
+  });
+  expect(
+    (
+      await service.records(operator.who, { kind: 'staff', search: prefix })
+    ).items.map((row) => row.id),
+  ).toContain(hidden.user.id);
+});
+
+it('visibility changes reject buyers, unknown fields, non-admin operators and expired sessions', async () => {
+  const operator = await staff(),
+    manager = await staff('manager'),
+    buyer = await staff('buyer');
+  const input = {
+    email: buyer.who.user.email,
+    hidden: true,
+    reason: 'Operator visibility validation',
+  };
+  await expect(
+    service.setDirectoryVisibility(operator.who, input),
+  ).rejects.toMatchObject({ status: 404 });
+  await expect(
+    service.setDirectoryVisibility(manager.who, {
+      ...input,
+      email: operator.who.user.email,
+    }),
+  ).rejects.toMatchObject({ status: 403 });
+  await expect(
+    service.setDirectoryVisibility(operator.who, { ...input, extra: true }),
+  ).rejects.toThrow();
+  await ledger.db.authSession.update({
+    where: { id: operator.who.sessionId },
+    data: { staffMfa: false },
+  });
+  await expect(
+    service.setDirectoryVisibility(operator.who, {
+      ...input,
+      email: operator.who.user.email,
+    }),
+  ).rejects.toMatchObject({ status: 401 });
+  await ledger.db.authSession.update({
+    where: { id: operator.who.sessionId },
+    data: { revokedAt: new Date() },
+  });
+  await expect(
+    service.setDirectoryVisibility(operator.who, {
+      ...input,
+      email: operator.who.user.email,
+    }),
+  ).rejects.toMatchObject({ status: 401 });
 });

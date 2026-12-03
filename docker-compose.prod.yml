@@ -18,6 +18,8 @@ x-app: &app
       NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${NEXT_PUBLIC_TURNSTILE_SITE_KEY:-}
   init: false
   restart: unless-stopped
+  # Time for requests in progress to finish when a deploy stops the old copy.
+  stop_grace_period: 30s
   networks: [internal]
   logging: &logging
     driver: json-file
@@ -114,6 +116,9 @@ services:
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
       SMTP_FROM_NAME: ${SMTP_FROM_NAME:-GiddyDeal}
+      BREVO_WEBHOOK_TOKEN: ${BREVO_WEBHOOK_TOKEN:-}
+      EMAIL_SEND_PER_MINUTE: ${EMAIL_SEND_PER_MINUTE:-300}
+      EMAIL_REPLY_TO: ${EMAIL_REPLY_TO:-}
       R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
       R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
       R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
@@ -121,6 +126,7 @@ services:
       R2_PUBLIC_BUCKET: ${R2_PUBLIC_BUCKET:-}
       R2_PUBLIC_URL: ${R2_PUBLIC_URL:-}
       WITHDRAWALS_ENABLED: ${WITHDRAWALS_ENABLED:-false}
+      SAVED_SEARCHES_ENABLED: ${SAVED_SEARCHES_ENABLED:-false}
       WITHDRAWAL_MINIMUM_KOBO: ${WITHDRAWAL_MINIMUM_KOBO:-100000}
       WITHDRAWAL_DAILY_LIMIT_KOBO: ${WITHDRAWAL_DAILY_LIMIT_KOBO:-50000000}
       EXPO_PUSH_ENABLED: ${EXPO_PUSH_ENABLED:-false}

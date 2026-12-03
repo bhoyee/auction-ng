@@ -1,9 +1,9 @@
 import { notFound } from 'next/navigation';
 import { buyerResourceIdSchema } from '@auction-ng/shared';
 import { DealsListingPage } from '../../components/deals-listing-page';
-import { BuyerPanel, BuyerStack, CategoryTile } from '@auction-ng/ui/web/buyer';
+import { BuyerPanel, BuyerStack } from '@auction-ng/ui/web/buyer';
+import { CategoryIconTile } from '@auction-ng/ui/web/category-icons';
 import { BuyerPage } from '@auction-ng/ui/web/buyer-page';
-import { BuyerGrid } from '@auction-ng/ui/web/buyer-grids';
 import { EmptyState } from '@auction-ng/ui/web/empty-state';
 import {
   publicCategories,
@@ -27,26 +27,23 @@ export default async function BuyerRoute({
     const catalogue = await publicMarketplace();
     return (
       <BuyerPage title="Browse categories">
-        <BuyerGrid>
-          {catalogue.categories.length ? (
-            catalogue.categories.map((category) => (
-              <CategoryTile
+        {catalogue.categories.length ? (
+          // Compact icon tiles, six to a row on desktop (2026-11-29).
+          <nav aria-label="Categories" className="agn-category-chips">
+            {catalogue.categories.map((category) => (
+              <CategoryIconTile
                 key={category.id}
                 href={`/categories/${category.id}`}
                 name={category.name}
-                count={category.activeLotCount}
-                image={
-                  catalogue.items.find((lot) => lot.categoryId === category.id)
-                    ?.thumbnail?.thumbnailUrl
-                }
+                icon={category.icon}
               />
-            ))
-          ) : (
-            <EmptyState title="Categories are being prepared">
-              Check back when the first deals are published.
-            </EmptyState>
-          )}
-        </BuyerGrid>
+            ))}
+          </nav>
+        ) : (
+          <EmptyState title="Categories are being prepared">
+            Check back when the first deals are published.
+          </EmptyState>
+        )}
       </BuyerPage>
     );
   }

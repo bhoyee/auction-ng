@@ -24,3 +24,11 @@ export function paymentReturnUrl(
   url.searchParams.set('id', id);
   return url.href;
 }
+
+/** An absolute buyer-site address, from the validated PAYMENT_RETURN_ORIGIN. */
+export function buyerSiteUrl(path: string) {
+  const origin = new URL(
+    paymentReturnUrl('purchase', '00000000-0000-4000-8000-000000000000'),
+  ).origin;
+  return new URL(path, origin).href;
+}

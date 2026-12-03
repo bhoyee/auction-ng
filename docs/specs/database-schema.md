@@ -30,7 +30,7 @@ Relations and constraints:
 
 - `account_security_challenges_attempts_check`: `CHECK (attempts >= 0 AND attempts <= 5)`
 - `account_security_challenges_pkey`: `PRIMARY KEY (id)`
-- `account_security_challenges_purpose_check`: `CHECK (purpose::text = ANY (ARRAY['enable'::character varying, 'disable'::character varying, 'rotate'::character varying, 'recovery'::character varying, 'change-password'::character varying]::text[]))`
+- `account_security_challenges_purpose_check`: `CHECK (purpose::text = ANY (ARRAY['enable'::character varying, 'disable'::character varying, 'rotate'::character varying, 'recovery'::character varying, 'change-password'::character varying, 'purchase-unlock'::character varying]::text[]))`
 - `account_security_challenges_session_id_fkey`: `FOREIGN KEY (session_id) REFERENCES auth_sessions(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `account_security_challenges_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 
@@ -282,21 +282,24 @@ Indexes (including those backing primary/unique keys):
 
 ## auth_challenges
 
-| Column           | PostgreSQL type             | Nullable | Default                     |
-| ---------------- | --------------------------- | -------- | --------------------------- |
-| id               | uuid                        | No       | —                           |
-| email_hash       | character varying(64)       | No       | —                           |
-| email_ciphertext | bytea                       | No       | —                           |
-| code_hash        | character varying(64)       | No       | —                           |
-| device_hash      | character varying(64)       | No       | —                           |
-| client           | character varying(8)        | No       | —                           |
-| attempts         | integer                     | No       | 0                           |
-| consumed_at      | timestamp(3) with time zone | Yes      | —                           |
-| expires_at       | timestamp(3) with time zone | No       | —                           |
-| created_at       | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP           |
-| purpose          | character varying(16)       | No       | 'legacy'::character varying |
-| password_hash    | text                        | Yes      | —                           |
-| pending_name     | character varying(120)      | Yes      | —                           |
+| Column                   | PostgreSQL type             | Nullable | Default                     |
+| ------------------------ | --------------------------- | -------- | --------------------------- |
+| id                       | uuid                        | No       | —                           |
+| email_hash               | character varying(64)       | No       | —                           |
+| email_ciphertext         | bytea                       | No       | —                           |
+| code_hash                | character varying(64)       | No       | —                           |
+| device_hash              | character varying(64)       | No       | —                           |
+| client                   | character varying(8)        | No       | —                           |
+| attempts                 | integer                     | No       | 0                           |
+| consumed_at              | timestamp(3) with time zone | Yes      | —                           |
+| expires_at               | timestamp(3) with time zone | No       | —                           |
+| created_at               | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP           |
+| purpose                  | character varying(16)       | No       | 'legacy'::character varying |
+| password_hash            | text                        | Yes      | —                           |
+| pending_name             | character varying(120)      | Yes      | —                           |
+| pending_marketing_opt_in | boolean                     | No       | false                       |
+| pending_phone_ciphertext | bytea                       | Yes      | —                           |
+| pending_phone_hash       | character varying(64)       | Yes      | —                           |
 
 Relations and constraints:
 
@@ -354,23 +357,26 @@ Indexes (including those backing primary/unique keys):
 
 ## auth_sessions
 
-| Column                | PostgreSQL type             | Nullable | Default           |
-| --------------------- | --------------------------- | -------- | ----------------- |
-| id                    | uuid                        | No       | gen_random_uuid() |
-| user_id               | uuid                        | No       | —                 |
-| family_id             | uuid                        | No       | —                 |
-| device_hash           | character varying(64)       | No       | —                 |
-| client                | character varying(8)        | No       | —                 |
-| access_hash           | character varying(64)       | No       | —                 |
-| refresh_hash          | character varying(64)       | No       | —                 |
-| access_expires_at     | timestamp(3) with time zone | No       | —                 |
-| expires_at            | timestamp(3) with time zone | No       | —                 |
-| revoked_at            | timestamp(3) with time zone | Yes      | —                 |
-| created_at            | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
-| staff_mfa             | boolean                     | No       | false             |
-| buyer_mfa             | boolean                     | No       | false             |
-| authenticator_version | integer                     | No       | 0                 |
-| staff_authenticated   | boolean                     | No       | false             |
+| Column                  | PostgreSQL type             | Nullable | Default           |
+| ----------------------- | --------------------------- | -------- | ----------------- |
+| id                      | uuid                        | No       | gen_random_uuid() |
+| user_id                 | uuid                        | No       | —                 |
+| family_id               | uuid                        | No       | —                 |
+| device_hash             | character varying(64)       | No       | —                 |
+| client                  | character varying(8)        | No       | —                 |
+| access_hash             | character varying(64)       | No       | —                 |
+| refresh_hash            | character varying(64)       | No       | —                 |
+| access_expires_at       | timestamp(3) with time zone | No       | —                 |
+| expires_at              | timestamp(3) with time zone | No       | —                 |
+| revoked_at              | timestamp(3) with time zone | Yes      | —                 |
+| created_at              | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
+| staff_mfa               | boolean                     | No       | false             |
+| buyer_mfa               | boolean                     | No       | false             |
+| authenticator_version   | integer                     | No       | 0                 |
+| staff_authenticated     | boolean                     | No       | false             |
+| staff_last_active_at    | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
+| buyer_last_active_at    | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
+| purchase_unlocked_until | timestamp(3) with time zone | Yes      | —                 |
 
 Relations and constraints:
 
@@ -384,12 +390,172 @@ Relations and constraints:
 Indexes (including those backing primary/unique keys):
 
 - `auth_sessions_access_hash_key`: `CREATE UNIQUE INDEX auth_sessions_access_hash_key ON public.auth_sessions USING btree (access_hash)`
+- `auth_sessions_buyer_active_idx`: `CREATE INDEX auth_sessions_buyer_active_idx ON public.auth_sessions USING btree (buyer_last_active_at, user_id)`
+- `auth_sessions_created_scan_idx`: `CREATE INDEX auth_sessions_created_scan_idx ON public.auth_sessions USING btree (created_at, id)`
+- `auth_sessions_device_idx`: `CREATE INDEX auth_sessions_device_idx ON public.auth_sessions USING btree (device_hash, user_id)`
 - `auth_sessions_expires_at_id_idx`: `CREATE INDEX auth_sessions_expires_at_id_idx ON public.auth_sessions USING btree (expires_at, id)`
 - `auth_sessions_family_id_id_idx`: `CREATE INDEX auth_sessions_family_id_id_idx ON public.auth_sessions USING btree (family_id, id)`
 - `auth_sessions_id_user_id_key`: `CREATE UNIQUE INDEX auth_sessions_id_user_id_key ON public.auth_sessions USING btree (id, user_id)`
 - `auth_sessions_pkey`: `CREATE UNIQUE INDEX auth_sessions_pkey ON public.auth_sessions USING btree (id)`
 - `auth_sessions_refresh_hash_key`: `CREATE UNIQUE INDEX auth_sessions_refresh_hash_key ON public.auth_sessions USING btree (refresh_hash)`
 - `auth_sessions_user_id_created_at_id_idx`: `CREATE INDEX auth_sessions_user_id_created_at_id_idx ON public.auth_sessions USING btree (user_id, created_at, id)`
+
+## batch_attachments
+
+| Column             | PostgreSQL type             | Nullable | Default           |
+| ------------------ | --------------------------- | -------- | ----------------- |
+| id                 | uuid                        | No       | —                 |
+| batch_id           | uuid                        | No       | —                 |
+| name               | character varying(120)      | No       | —                 |
+| content_type       | character varying(100)      | No       | —                 |
+| bytes              | integer                     | No       | —                 |
+| content_ciphertext | bytea                       | No       | —                 |
+| created_by_id      | uuid                        | No       | —                 |
+| created_at         | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
+
+Relations and constraints:
+
+- `batch_attachments_batch_id_fkey`: `FOREIGN KEY (batch_id) REFERENCES batches(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `batch_attachments_bytes_check`: `CHECK (bytes >= 1 AND bytes <= 5242880)`
+- `batch_attachments_created_by_id_fkey`: `FOREIGN KEY (created_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `batch_attachments_pkey`: `PRIMARY KEY (id)`
+
+Indexes (including those backing primary/unique keys):
+
+- `batch_attachments_batch_idx`: `CREATE INDEX batch_attachments_batch_idx ON public.batch_attachments USING btree (batch_id, created_at, id)`
+- `batch_attachments_created_by_idx`: `CREATE INDEX batch_attachments_created_by_idx ON public.batch_attachments USING btree (created_by_id)`
+- `batch_attachments_pkey`: `CREATE UNIQUE INDEX batch_attachments_pkey ON public.batch_attachments USING btree (id)`
+
+## batch_categories
+
+| Column      | PostgreSQL type | Nullable | Default |
+| ----------- | --------------- | -------- | ------- |
+| batch_id    | uuid            | No       | —       |
+| category_id | uuid            | No       | —       |
+
+Relations and constraints:
+
+- `batch_categories_batch_id_fkey`: `FOREIGN KEY (batch_id) REFERENCES batches(id) ON UPDATE RESTRICT ON DELETE CASCADE`
+- `batch_categories_category_id_fkey`: `FOREIGN KEY (category_id) REFERENCES categories(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `batch_categories_pkey`: `PRIMARY KEY (batch_id, category_id)`
+
+Indexes (including those backing primary/unique keys):
+
+- `batch_categories_category_idx`: `CREATE INDEX batch_categories_category_idx ON public.batch_categories USING btree (category_id)`
+- `batch_categories_pkey`: `CREATE UNIQUE INDEX batch_categories_pkey ON public.batch_categories USING btree (batch_id, category_id)`
+
+## batch_recalc_queue
+
+| Column     | PostgreSQL type             | Nullable | Default                                        |
+| ---------- | --------------------------- | -------- | ---------------------------------------------- |
+| id         | bigint                      | No       | nextval('batch_recalc_queue_id_seq'::regclass) |
+| batch_id   | uuid                        | No       | —                                              |
+| created_at | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP                              |
+
+Relations and constraints:
+
+- `batch_recalc_queue_batch_id_fkey`: `FOREIGN KEY (batch_id) REFERENCES batches(id) ON UPDATE RESTRICT ON DELETE CASCADE`
+- `batch_recalc_queue_pkey`: `PRIMARY KEY (id)`
+
+Indexes (including those backing primary/unique keys):
+
+- `batch_recalc_queue_batch_idx`: `CREATE INDEX batch_recalc_queue_batch_idx ON public.batch_recalc_queue USING btree (batch_id, id)`
+- `batch_recalc_queue_pkey`: `CREATE UNIQUE INDEX batch_recalc_queue_pkey ON public.batch_recalc_queue USING btree (id)`
+
+## batch_stats
+
+| Column           | PostgreSQL type             | Nullable | Default           |
+| ---------------- | --------------------------- | -------- | ----------------- |
+| batch_id         | uuid                        | No       | —                 |
+| lots_count       | integer                     | No       | 0                 |
+| lots_sold        | integer                     | No       | 0                 |
+| lots_written_off | integer                     | No       | 0                 |
+| lots_stuck       | integer                     | No       | 0                 |
+| money_back_kobo  | bigint                      | No       | 0                 |
+| unsold_cost_kobo | bigint                      | No       | 0                 |
+| oldest_unsold_at | timestamp(3) with time zone | Yes      | —                 |
+| last_sold_at     | timestamp(3) with time zone | Yes      | —                 |
+| break_even_on    | date                        | Yes      | —                 |
+| updated_at       | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
+
+Relations and constraints:
+
+- `batch_stats_batch_id_fkey`: `FOREIGN KEY (batch_id) REFERENCES batches(id) ON UPDATE RESTRICT ON DELETE CASCADE`
+- `batch_stats_money_back_kobo_check`: `CHECK (money_back_kobo >= 0)`
+- `batch_stats_pkey`: `PRIMARY KEY (batch_id)`
+- `batch_stats_unsold_cost_kobo_check`: `CHECK (unsold_cost_kobo >= 0)`
+
+Indexes (including those backing primary/unique keys):
+
+- `batch_stats_pkey`: `CREATE UNIQUE INDEX batch_stats_pkey ON public.batch_stats USING btree (batch_id)`
+
+## batches
+
+| Column              | PostgreSQL type             | Nullable | Default                       |
+| ------------------- | --------------------------- | -------- | ----------------------------- |
+| id                  | uuid                        | No       | gen_random_uuid()             |
+| code                | character varying(12)       | No       | next_batch_code()             |
+| name                | character varying(80)       | No       | —                             |
+| supplier_id         | uuid                        | No       | —                             |
+| supplier_ref        | character varying(80)       | Yes      | —                             |
+| bought_on           | date                        | No       | —                             |
+| location_id         | uuid                        | No       | —                             |
+| status              | character varying(12)       | No       | 'arriving'::character varying |
+| expected_on         | date                        | Yes      | —                             |
+| received_on         | date                        | Yes      | —                             |
+| items_expected      | integer                     | No       | —                             |
+| items_received      | integer                     | Yes      | —                             |
+| cost_supplier_kobo  | bigint                      | No       | 0                             |
+| cost_transport_kobo | bigint                      | No       | 0                             |
+| cost_customs_kobo   | bigint                      | No       | 0                             |
+| cost_other_kobo     | bigint                      | No       | 0                             |
+| cost_share_method   | character varying(8)        | No       | 'retail'::character varying   |
+| paid_from           | character varying(12)       | Yes      | —                             |
+| notes               | character varying(1000)     | Yes      | —                             |
+| auto_close          | boolean                     | No       | true                          |
+| closed_at           | timestamp(3) with time zone | Yes      | —                             |
+| closed_reason       | character varying(200)      | Yes      | —                             |
+| created_by_id       | uuid                        | Yes      | —                             |
+| created_at          | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP             |
+| updated_at          | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP             |
+| deleted_at          | timestamp(3) with time zone | Yes      | —                             |
+| delete_reason       | character varying(200)      | Yes      | —                             |
+| deleted_by_id       | uuid                        | Yes      | —                             |
+| stock_linked_at     | timestamp(3) with time zone | Yes      | —                             |
+
+Relations and constraints:
+
+- `batches_closed_state`: `CHECK ((status::text = 'closed'::text) = (closed_at IS NOT NULL))`
+- `batches_cost_customs_kobo_check`: `CHECK (cost_customs_kobo >= 0)`
+- `batches_cost_other_kobo_check`: `CHECK (cost_other_kobo >= 0)`
+- `batches_cost_positive`: `CHECK ((cost_supplier_kobo + cost_transport_kobo + cost_customs_kobo + cost_other_kobo) >= 1 AND (cost_supplier_kobo + cost_transport_kobo + cost_customs_kobo + cost_other_kobo) <= '9007199254740991'::bigint)`
+- `batches_cost_share_method_check`: `CHECK (cost_share_method::text = ANY (ARRAY['retail'::character varying, 'equal'::character varying]::text[]))`
+- `batches_cost_supplier_kobo_check`: `CHECK (cost_supplier_kobo >= 0)`
+- `batches_cost_transport_kobo_check`: `CHECK (cost_transport_kobo >= 0)`
+- `batches_created_by_id_fkey`: `FOREIGN KEY (created_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `batches_deleted_by_id_fkey`: `FOREIGN KEY (deleted_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `batches_deletion_state`: `CHECK (deleted_at IS NULL AND deleted_by_id IS NULL AND delete_reason IS NULL OR deleted_at IS NOT NULL AND deleted_by_id IS NOT NULL AND length(TRIM(BOTH FROM delete_reason)) >= 3 AND status::text = 'arriving'::text AND received_on IS NULL AND items_received IS NULL AND stock_linked_at IS NULL)`
+- `batches_items_expected_check`: `CHECK (items_expected >= 1 AND items_expected <= 100000)`
+- `batches_items_received_check`: `CHECK (items_received >= 1 AND items_received <= 100000)`
+- `batches_location_id_fkey`: `FOREIGN KEY (location_id) REFERENCES locations(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `batches_paid_from_check`: `CHECK (paid_from::text = ANY (ARRAY['business'::character varying, 'personal'::character varying]::text[]))`
+- `batches_pkey`: `PRIMARY KEY (id)`
+- `batches_received_state`: `CHECK (status::text = 'arriving'::text OR received_on IS NOT NULL)`
+- `batches_status_check`: `CHECK (status::text = ANY (ARRAY['arriving'::character varying, 'received'::character varying, 'selling'::character varying, 'closed'::character varying]::text[]))`
+- `batches_supplier_id_fkey`: `FOREIGN KEY (supplier_id) REFERENCES suppliers(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `batches_cleanup_idx`: `CREATE INDEX batches_cleanup_idx ON public.batches USING btree (deleted_at, id) WHERE (deleted_at IS NOT NULL)`
+- `batches_code_key`: `CREATE UNIQUE INDEX batches_code_key ON public.batches USING btree (code)`
+- `batches_created_by_idx`: `CREATE INDEX batches_created_by_idx ON public.batches USING btree (created_by_id)`
+- `batches_created_idx`: `CREATE INDEX batches_created_idx ON public.batches USING btree (created_at, id)`
+- `batches_deleted_list_idx`: `CREATE INDEX batches_deleted_list_idx ON public.batches USING btree (deleted_at, status, created_at, id)`
+- `batches_list_idx`: `CREATE INDEX batches_list_idx ON public.batches USING btree (status, created_at, id)`
+- `batches_location_idx`: `CREATE INDEX batches_location_idx ON public.batches USING btree (location_id, status, created_at, id)`
+- `batches_pkey`: `CREATE UNIQUE INDEX batches_pkey ON public.batches USING btree (id)`
+- `batches_supplier_active_idx`: `CREATE INDEX batches_supplier_active_idx ON public.batches USING btree (supplier_id, created_at, id) WHERE (deleted_at IS NULL)`
+- `batches_supplier_idx`: `CREATE INDEX batches_supplier_idx ON public.batches USING btree (supplier_id, created_at, id)`
 
 ## bid_acceptances
 
@@ -463,6 +629,8 @@ Indexes (including those backing primary/unique keys):
 - `bid_cancellation_approvals_pkey`: `CREATE UNIQUE INDEX bid_cancellation_approvals_pkey ON public.bid_cancellation_approvals USING btree (id)`
 - `bid_cancellation_approvals_staff_id_request_key_key`: `CREATE UNIQUE INDEX bid_cancellation_approvals_staff_id_request_key_key ON public.bid_cancellation_approvals USING btree (staff_id, request_key)`
 - `bid_cancellation_buyer_idx`: `CREATE INDEX bid_cancellation_buyer_idx ON public.bid_cancellation_approvals USING btree (lot_id, buyer_id, status)`
+- `bid_cancellation_buyer_time_idx`: `CREATE INDEX bid_cancellation_buyer_time_idx ON public.bid_cancellation_approvals USING btree (buyer_id, created_at)`
+- `bid_cancellation_completed_scan_idx`: `CREATE INDEX bid_cancellation_completed_scan_idx ON public.bid_cancellation_approvals USING btree (updated_at, id) WHERE ((status)::text = 'completed'::text)`
 - `bid_cancellation_conversation_idx`: `CREATE INDEX bid_cancellation_conversation_idx ON public.bid_cancellation_approvals USING btree (conversation_id, status)`
 - `bid_cancellation_maintenance_idx`: `CREATE INDEX bid_cancellation_maintenance_idx ON public.bid_cancellation_approvals USING btree (status, updated_at, id)`
 - `bid_cancellation_one_active_conversation`: `CREATE UNIQUE INDEX bid_cancellation_one_active_conversation ON public.bid_cancellation_approvals USING btree (conversation_id) WHERE ((status)::text <> 'failed'::text)`
@@ -580,6 +748,7 @@ Relations and constraints:
 Indexes (including those backing primary/unique keys):
 
 - `bids_acceptance_id_role_key`: `CREATE UNIQUE INDEX bids_acceptance_id_role_key ON public.bids USING btree (acceptance_id, role)`
+- `bids_created_scan_idx`: `CREATE INDEX bids_created_scan_idx ON public.bids USING btree (created_at, id)`
 - `bids_idempotency_key_key`: `CREATE UNIQUE INDEX bids_idempotency_key_key ON public.bids USING btree (idempotency_key)`
 - `bids_lot_id_amount_kobo_idx`: `CREATE INDEX bids_lot_id_amount_kobo_idx ON public.bids USING btree (lot_id, amount_kobo DESC)`
 - `bids_lot_id_created_at_id_idx`: `CREATE INDEX bids_lot_id_created_at_id_idx ON public.bids USING btree (lot_id, created_at, id)`
@@ -674,6 +843,177 @@ Relations and constraints:
 Indexes (including those backing primary/unique keys):
 
 - `buyer_authenticators_pkey`: `CREATE UNIQUE INDEX buyer_authenticators_pkey ON public.buyer_authenticators USING btree (user_id)`
+
+## buyer_notes
+
+| Column          | PostgreSQL type             | Nullable | Default           |
+| --------------- | --------------------------- | -------- | ----------------- |
+| id              | uuid                        | No       | gen_random_uuid() |
+| user_id         | uuid                        | No       | —                 |
+| author_id       | uuid                        | No       | —                 |
+| body_ciphertext | bytea                       | No       | —                 |
+| mentions        | uuid[]                      | No       | '{}'::uuid[]      |
+| idempotency_key | uuid                        | No       | —                 |
+| created_at      | timestamp(3) with time zone | No       | now()             |
+
+Relations and constraints:
+
+- `buyer_notes_author_id_fkey`: `FOREIGN KEY (author_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `buyer_notes_idempotency_key_key`: `UNIQUE (idempotency_key)`
+- `buyer_notes_mentions_check`: `CHECK (cardinality(mentions) <= 10)`
+- `buyer_notes_pkey`: `PRIMARY KEY (id)`
+- `buyer_notes_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `buyer_notes_author_idx`: `CREATE INDEX buyer_notes_author_idx ON public.buyer_notes USING btree (author_id)`
+- `buyer_notes_idempotency_key_key`: `CREATE UNIQUE INDEX buyer_notes_idempotency_key_key ON public.buyer_notes USING btree (idempotency_key)`
+- `buyer_notes_pkey`: `CREATE UNIQUE INDEX buyer_notes_pkey ON public.buyer_notes USING btree (id)`
+- `buyer_notes_user_idx`: `CREATE INDEX buyer_notes_user_idx ON public.buyer_notes USING btree (user_id, created_at DESC, id DESC)`
+
+## buyer_saved_searches
+
+| Column         | PostgreSQL type             | Nullable | Default           |
+| -------------- | --------------------------- | -------- | ----------------- |
+| id             | uuid                        | No       | gen_random_uuid() |
+| user_id        | uuid                        | No       | —                 |
+| query          | text                        | No       | —                 |
+| category_id    | uuid                        | Yes      | —                 |
+| location_id    | uuid                        | Yes      | —                 |
+| max_price_kobo | bigint                      | Yes      | —                 |
+| filter_key     | text                        | No       | —                 |
+| created_at     | timestamp(3) with time zone | No       | now()             |
+| instant_email  | boolean                     | No       | false             |
+
+Relations and constraints:
+
+- `buyer_saved_searches_category_id_fkey`: `FOREIGN KEY (category_id) REFERENCES categories(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `buyer_saved_searches_filter_key_check`: `CHECK (char_length(filter_key) >= 1 AND char_length(filter_key) <= 260)`
+- `buyer_saved_searches_location_id_fkey`: `FOREIGN KEY (location_id) REFERENCES locations(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `buyer_saved_searches_max_price_kobo_check`: `CHECK (max_price_kobo >= 1 AND max_price_kobo <= '9007199254740991'::bigint)`
+- `buyer_saved_searches_pkey`: `PRIMARY KEY (id)`
+- `buyer_saved_searches_query_check`: `CHECK (char_length(query) >= 1 AND char_length(query) <= 120)`
+- `buyer_saved_searches_user_id_filter_key_key`: `UNIQUE (user_id, filter_key)`
+- `buyer_saved_searches_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `buyer_saved_searches_category_idx`: `CREATE INDEX buyer_saved_searches_category_idx ON public.buyer_saved_searches USING btree (category_id) WHERE (category_id IS NOT NULL)`
+- `buyer_saved_searches_location_idx`: `CREATE INDEX buyer_saved_searches_location_idx ON public.buyer_saved_searches USING btree (location_id) WHERE (location_id IS NOT NULL)`
+- `buyer_saved_searches_owner_idx`: `CREATE INDEX buyer_saved_searches_owner_idx ON public.buyer_saved_searches USING btree (user_id, created_at DESC, id)`
+- `buyer_saved_searches_pkey`: `CREATE UNIQUE INDEX buyer_saved_searches_pkey ON public.buyer_saved_searches USING btree (id)`
+- `buyer_saved_searches_user_id_filter_key_key`: `CREATE UNIQUE INDEX buyer_saved_searches_user_id_filter_key_key ON public.buyer_saved_searches USING btree (user_id, filter_key)`
+
+## buyer_search_history
+
+| Column      | PostgreSQL type             | Nullable | Default |
+| ----------- | --------------------------- | -------- | ------- |
+| user_id     | uuid                        | No       | —       |
+| query_key   | text                        | No       | —       |
+| query       | text                        | No       | —       |
+| searched_at | timestamp(3) with time zone | No       | now()   |
+
+Relations and constraints:
+
+- `buyer_search_history_pkey`: `PRIMARY KEY (user_id, query_key)`
+- `buyer_search_history_query_check`: `CHECK (char_length(query) >= 1 AND char_length(query) <= 120)`
+- `buyer_search_history_query_key_check`: `CHECK (char_length(query_key) >= 1 AND char_length(query_key) <= 120)`
+- `buyer_search_history_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `buyer_search_history_pkey`: `CREATE UNIQUE INDEX buyer_search_history_pkey ON public.buyer_search_history USING btree (user_id, query_key)`
+- `buyer_search_history_recent_idx`: `CREATE INDEX buyer_search_history_recent_idx ON public.buyer_search_history USING btree (user_id, searched_at DESC, query_key)`
+
+## buyer_settings
+
+| Column                    | PostgreSQL type             | Nullable | Default           |
+| ------------------------- | --------------------------- | -------- | ----------------- |
+| id                        | smallint                    | No       | —                 |
+| reseller_wins             | integer                     | No       | 10                |
+| sessions_scanned_to       | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
+| full_refresh_on           | date                        | Yes      | —                 |
+| updated_at                | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
+| updated_by_id             | uuid                        | Yes      | —                 |
+| group_email_approval_over | integer                     | No       | 500               |
+
+Relations and constraints:
+
+- `buyer_settings_group_email_approval_check`: `CHECK (group_email_approval_over >= 1 AND group_email_approval_over <= 1000000)`
+- `buyer_settings_id_check`: `CHECK (id = 1)`
+- `buyer_settings_pkey`: `PRIMARY KEY (id)`
+- `buyer_settings_reseller_wins_check`: `CHECK (reseller_wins >= 1 AND reseller_wins <= 1000)`
+- `buyer_settings_updated_by_id_fkey`: `FOREIGN KEY (updated_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `buyer_settings_pkey`: `CREATE UNIQUE INDEX buyer_settings_pkey ON public.buyer_settings USING btree (id)`
+
+## buyer_stats
+
+| Column            | PostgreSQL type             | Nullable | Default                  |
+| ----------------- | --------------------------- | -------- | ------------------------ |
+| user_id           | uuid                        | No       | —                        |
+| lots_won          | integer                     | No       | 0                        |
+| lots_bid_on       | integer                     | No       | 0                        |
+| total_spent_kobo  | bigint                      | No       | 0                        |
+| hammer_total_kobo | bigint                      | No       | 0                        |
+| wins_30d          | integer                     | No       | 0                        |
+| first_win_at      | timestamp(3) with time zone | Yes      | —                        |
+| last_win_at       | timestamp(3) with time zone | Yes      | —                        |
+| pickups_due       | integer                     | No       | 0                        |
+| pickups_on_time   | integer                     | No       | 0                        |
+| active_strikes    | smallint                    | No       | 0                        |
+| open_flags        | integer                     | No       | 0                        |
+| last_bid_at       | timestamp(3) with time zone | Yes      | —                        |
+| last_active_at    | timestamp(3) with time zone | No       | —                        |
+| usual_location_id | uuid                        | Yes      | —                        |
+| segment           | character varying(10)       | No       | 'new'::character varying |
+| updated_at        | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP        |
+
+Relations and constraints:
+
+- `buyer_stats_active_strikes_check`: `CHECK (active_strikes >= 0)`
+- `buyer_stats_hammer_total_kobo_check`: `CHECK (hammer_total_kobo >= 0 AND hammer_total_kobo <= '9007199254740991'::bigint)`
+- `buyer_stats_lots_bid_on_check`: `CHECK (lots_bid_on >= 0)`
+- `buyer_stats_lots_won_check`: `CHECK (lots_won >= 0)`
+- `buyer_stats_open_flags_check`: `CHECK (open_flags >= 0)`
+- `buyer_stats_pickups_due_check`: `CHECK (pickups_due >= 0)`
+- `buyer_stats_pickups_on_time_check`: `CHECK (pickups_on_time >= 0)`
+- `buyer_stats_pkey`: `PRIMARY KEY (user_id)`
+- `buyer_stats_segment_check`: `CHECK (segment::text = ANY (ARRAY['reseller'::character varying, 'regular'::character varying, 'new'::character varying]::text[]))`
+- `buyer_stats_total_spent_kobo_check`: `CHECK (total_spent_kobo >= 0 AND total_spent_kobo <= '9007199254740991'::bigint)`
+- `buyer_stats_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `buyer_stats_usual_location_id_fkey`: `FOREIGN KEY (usual_location_id) REFERENCES locations(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `buyer_stats_wins_30d_check`: `CHECK (wins_30d >= 0)`
+
+Indexes (including those backing primary/unique keys):
+
+- `buyer_stats_active_idx`: `CREATE INDEX buyer_stats_active_idx ON public.buyer_stats USING btree (last_active_at DESC, user_id DESC)`
+- `buyer_stats_bidder_idx`: `CREATE INDEX buyer_stats_bidder_idx ON public.buyer_stats USING btree (last_bid_at DESC, user_id DESC) WHERE (last_bid_at IS NOT NULL)`
+- `buyer_stats_flagged_idx`: `CREATE INDEX buyer_stats_flagged_idx ON public.buyer_stats USING btree (total_spent_kobo DESC, user_id DESC) WHERE (open_flags > 0)`
+- `buyer_stats_location_idx`: `CREATE INDEX buyer_stats_location_idx ON public.buyer_stats USING btree (usual_location_id, total_spent_kobo DESC, user_id DESC)`
+- `buyer_stats_pkey`: `CREATE UNIQUE INDEX buyer_stats_pkey ON public.buyer_stats USING btree (user_id)`
+- `buyer_stats_segment_spent_idx`: `CREATE INDEX buyer_stats_segment_spent_idx ON public.buyer_stats USING btree (segment, total_spent_kobo DESC, user_id DESC)`
+- `buyer_stats_spent_idx`: `CREATE INDEX buyer_stats_spent_idx ON public.buyer_stats USING btree (total_spent_kobo DESC, user_id DESC)`
+- `buyer_stats_strikes_idx`: `CREATE INDEX buyer_stats_strikes_idx ON public.buyer_stats USING btree (active_strikes, total_spent_kobo DESC, user_id DESC)`
+- `buyer_stats_won_idx`: `CREATE INDEX buyer_stats_won_idx ON public.buyer_stats USING btree (lots_won DESC, user_id DESC)`
+
+## buyer_stats_dirty
+
+| Column    | PostgreSQL type             | Nullable | Default           |
+| --------- | --------------------------- | -------- | ----------------- |
+| user_id   | uuid                        | No       | —                 |
+| marked_at | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
+
+Relations and constraints:
+
+- `buyer_stats_dirty_pkey`: `PRIMARY KEY (user_id)`
+
+Indexes (including those backing primary/unique keys):
+
+- `buyer_stats_dirty_marked_idx`: `CREATE INDEX buyer_stats_dirty_marked_idx ON public.buyer_stats_dirty USING btree (marked_at, user_id)`
+- `buyer_stats_dirty_pkey`: `CREATE UNIQUE INDEX buyer_stats_dirty_pkey ON public.buyer_stats_dirty USING btree (user_id)`
 
 ## categories
 
@@ -778,6 +1118,25 @@ Indexes (including those backing primary/unique keys):
 
 - `closing_cursors_pkey`: `CREATE UNIQUE INDEX closing_cursors_pkey ON public.closing_cursors USING btree (namespace)`
 
+## company_details
+
+| Column     | PostgreSQL type             | Nullable | Default           |
+| ---------- | --------------------------- | -------- | ----------------- |
+| id         | smallint                    | No       | —                 |
+| details    | jsonb                       | No       | '{}'::jsonb       |
+| revision   | integer                     | No       | 1                 |
+| updated_at | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
+
+Relations and constraints:
+
+- `company_details_id_check`: `CHECK (id = 1)`
+- `company_details_pkey`: `PRIMARY KEY (id)`
+- `company_details_revision_check`: `CHECK (revision > 0)`
+
+Indexes (including those backing primary/unique keys):
+
+- `company_details_pkey`: `CREATE UNIQUE INDEX company_details_pkey ON public.company_details USING btree (id)`
+
 ## conditions
 
 | Column     | PostgreSQL type             | Nullable | Default           |
@@ -832,6 +1191,358 @@ Indexes (including those backing primary/unique keys):
 - `contact_messages_request_key_key`: `CREATE UNIQUE INDEX contact_messages_request_key_key ON public.contact_messages USING btree (request_key)`
 - `contact_messages_status_created_at_id_idx`: `CREATE INDEX contact_messages_status_created_at_id_idx ON public.contact_messages USING btree (status, created_at, id)`
 
+## email_campaign_recipients
+
+| Column      | PostgreSQL type | Nullable | Default |
+| ----------- | --------------- | -------- | ------- |
+| campaign_id | uuid            | No       | —       |
+| user_id     | uuid            | No       | —       |
+| email_id    | uuid            | Yes      | —       |
+
+Relations and constraints:
+
+- `email_campaign_recipients_campaign_id_fkey`: `FOREIGN KEY (campaign_id) REFERENCES email_campaigns(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `email_campaign_recipients_email_id_fkey`: `FOREIGN KEY (email_id) REFERENCES emails(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `email_campaign_recipients_pkey`: `PRIMARY KEY (campaign_id, user_id)`
+- `email_campaign_recipients_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `email_campaign_recipients_pending_idx`: `CREATE INDEX email_campaign_recipients_pending_idx ON public.email_campaign_recipients USING btree (campaign_id, user_id) WHERE (email_id IS NULL)`
+- `email_campaign_recipients_pkey`: `CREATE UNIQUE INDEX email_campaign_recipients_pkey ON public.email_campaign_recipients USING btree (campaign_id, user_id)`
+
+## email_campaigns
+
+| Column          | PostgreSQL type             | Nullable | Default                    |
+| --------------- | --------------------------- | -------- | -------------------------- |
+| id              | uuid                        | No       | gen_random_uuid()          |
+| kind            | character varying(8)        | No       | —                          |
+| subject         | character varying(150)      | No       | —                          |
+| message         | text                        | No       | —                          |
+| lot_ids         | uuid[]                      | No       | '{}'::uuid[]               |
+| button_label    | character varying(40)       | Yes      | —                          |
+| button_url      | text                        | Yes      | —                          |
+| filters         | jsonb                       | No       | —                          |
+| saved_group_id  | uuid                        | Yes      | —                          |
+| status          | character varying(20)       | No       | 'draft'::character varying |
+| scheduled_for   | timestamp(3) with time zone | Yes      | —                          |
+| recipient_count | integer                     | Yes      | —                          |
+| excluded        | jsonb                       | Yes      | —                          |
+| created_by_id   | uuid                        | No       | —                          |
+| submitted_at    | timestamp(3) with time zone | Yes      | —                          |
+| approved_by_id  | uuid                        | Yes      | —                          |
+| approved_at     | timestamp(3) with time zone | Yes      | —                          |
+| approval_note   | text                        | Yes      | —                          |
+| cancelled_by_id | uuid                        | Yes      | —                          |
+| started_at      | timestamp(3) with time zone | Yes      | —                          |
+| finished_at     | timestamp(3) with time zone | Yes      | —                          |
+| revision        | integer                     | No       | 1                          |
+| idempotency_key | uuid                        | No       | —                          |
+| created_at      | timestamp(3) with time zone | No       | now()                      |
+| updated_at      | timestamp(3) with time zone | No       | now()                      |
+
+Relations and constraints:
+
+- `email_campaigns_approved_by_id_fkey`: `FOREIGN KEY (approved_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `email_campaigns_button_check`: `CHECK ((button_label IS NULL) = (button_url IS NULL))`
+- `email_campaigns_cancelled_by_id_fkey`: `FOREIGN KEY (cancelled_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `email_campaigns_created_by_id_fkey`: `FOREIGN KEY (created_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `email_campaigns_idempotency_key_key`: `UNIQUE (idempotency_key)`
+- `email_campaigns_kind_check`: `CHECK (kind::text = ANY (ARRAY['service'::character varying, 'news'::character varying]::text[]))`
+- `email_campaigns_lots_check`: `CHECK (cardinality(lot_ids) <= 6)`
+- `email_campaigns_message_check`: `CHECK (char_length(message) >= 1 AND char_length(message) <= 5000)`
+- `email_campaigns_pkey`: `PRIMARY KEY (id)`
+- `email_campaigns_revision_check`: `CHECK (revision > 0)`
+- `email_campaigns_saved_group_id_fkey`: `FOREIGN KEY (saved_group_id) REFERENCES saved_groups(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `email_campaigns_status_check`: `CHECK (status::text = ANY (ARRAY['draft'::character varying, 'waiting_approval'::character varying, 'scheduled'::character varying, 'sending'::character varying, 'sent'::character varying, 'cancelled'::character varying, 'rejected'::character varying]::text[]))`
+
+Indexes (including those backing primary/unique keys):
+
+- `email_campaigns_due_idx`: `CREATE INDEX email_campaigns_due_idx ON public.email_campaigns USING btree (scheduled_for, id) WHERE ((status)::text = ANY ((ARRAY['scheduled'::character varying, 'sending'::character varying])::text[]))`
+- `email_campaigns_idempotency_key_key`: `CREATE UNIQUE INDEX email_campaigns_idempotency_key_key ON public.email_campaigns USING btree (idempotency_key)`
+- `email_campaigns_pkey`: `CREATE UNIQUE INDEX email_campaigns_pkey ON public.email_campaigns USING btree (id)`
+- `email_campaigns_recent_idx`: `CREATE INDEX email_campaigns_recent_idx ON public.email_campaigns USING btree (created_at DESC, id DESC)`
+
+## email_templates
+
+| Column        | PostgreSQL type             | Nullable | Default                      |
+| ------------- | --------------------------- | -------- | ---------------------------- |
+| id            | uuid                        | No       | gen_random_uuid()            |
+| name          | character varying(60)       | No       | —                            |
+| kind          | character varying(8)        | No       | 'service'::character varying |
+| subject       | character varying(150)      | No       | —                            |
+| body          | text                        | No       | —                            |
+| position      | integer                     | No       | 0                            |
+| revision      | integer                     | No       | 1                            |
+| archived_at   | timestamp(3) with time zone | Yes      | —                            |
+| created_at    | timestamp(3) with time zone | No       | now()                        |
+| updated_at    | timestamp(3) with time zone | No       | now()                        |
+| updated_by_id | uuid                        | Yes      | —                            |
+| for_groups    | boolean                     | No       | false                        |
+
+Relations and constraints:
+
+- `email_templates_body_check`: `CHECK (char_length(body) >= 1 AND char_length(body) <= 5000)`
+- `email_templates_kind_check`: `CHECK (kind::text = ANY (ARRAY['service'::character varying, 'news'::character varying]::text[]))`
+- `email_templates_pkey`: `PRIMARY KEY (id)`
+- `email_templates_revision_check`: `CHECK (revision > 0)`
+- `email_templates_updated_by_id_fkey`: `FOREIGN KEY (updated_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `email_templates_active_name_idx`: `CREATE UNIQUE INDEX email_templates_active_name_idx ON public.email_templates USING btree (for_groups, lower((name)::text)) WHERE (archived_at IS NULL)`
+- `email_templates_list_idx`: `CREATE INDEX email_templates_list_idx ON public.email_templates USING btree (kind, archived_at, "position", id)`
+- `email_templates_pkey`: `CREATE UNIQUE INDEX email_templates_pkey ON public.email_templates USING btree (id)`
+
+## emails
+
+| Column               | PostgreSQL type             | Nullable | Default                     |
+| -------------------- | --------------------------- | -------- | --------------------------- |
+| id                   | uuid                        | No       | gen_random_uuid()           |
+| user_id              | uuid                        | Yes      | —                           |
+| recipient_ciphertext | bytea                       | No       | —                           |
+| recipient_hash       | character varying(64)       | No       | —                           |
+| kind                 | character varying(8)        | No       | —                           |
+| template_key         | character varying(80)       | Yes      | —                           |
+| notification_id      | uuid                        | Yes      | —                           |
+| campaign_id          | uuid                        | Yes      | —                           |
+| sent_by_id           | uuid                        | Yes      | —                           |
+| is_test              | boolean                     | No       | false                       |
+| subject_ciphertext   | bytea                       | No       | —                           |
+| content_ciphertext   | bytea                       | No       | —                           |
+| status               | character varying(12)       | No       | 'queued'::character varying |
+| suppressed_reason    | character varying(24)       | Yes      | —                           |
+| attempts             | integer                     | No       | 0                           |
+| next_attempt_at      | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP           |
+| lease_until          | timestamp(3) with time zone | Yes      | —                           |
+| idempotency_key      | character varying(160)      | No       | —                           |
+| provider_message_id  | character varying(255)      | Yes      | —                           |
+| created_at           | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP           |
+| sent_at              | timestamp(3) with time zone | Yes      | —                           |
+| delivered_at         | timestamp(3) with time zone | Yes      | —                           |
+| opened_at            | timestamp(3) with time zone | Yes      | —                           |
+| clicked_at           | timestamp(3) with time zone | Yes      | —                           |
+| bounced_at           | timestamp(3) with time zone | Yes      | —                           |
+| complained_at        | timestamp(3) with time zone | Yes      | —                           |
+
+Relations and constraints:
+
+- `emails_attempts_check`: `CHECK (attempts >= 0 AND attempts <= 50)`
+- `emails_check`: `CHECK ((status::text = 'suppressed'::text) = (suppressed_reason IS NOT NULL))`
+- `emails_idempotency_key_key`: `UNIQUE (idempotency_key)`
+- `emails_kind_check`: `CHECK (kind::text = ANY (ARRAY['service'::character varying, 'news'::character varying]::text[]))`
+- `emails_notification_id_fkey`: `FOREIGN KEY (notification_id) REFERENCES notifications(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `emails_notification_id_key`: `UNIQUE (notification_id)`
+- `emails_pkey`: `PRIMARY KEY (id)`
+- `emails_provider_message_id_key`: `UNIQUE (provider_message_id)`
+- `emails_sent_by_id_fkey`: `FOREIGN KEY (sent_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `emails_status_check`: `CHECK (status::text = ANY (ARRAY['queued'::character varying, 'sending'::character varying, 'sent'::character varying, 'delivered'::character varying, 'opened'::character varying, 'clicked'::character varying, 'bounced'::character varying, 'complained'::character varying, 'failed'::character varying, 'suppressed'::character varying, 'cancelled'::character varying]::text[]))`
+- `emails_suppressed_reason_check`: `CHECK (suppressed_reason::text = ANY (ARRAY['not_reachable'::character varying, 'no_news'::character varying, 'suspended'::character varying, 'reserved'::character varying]::text[]))`
+- `emails_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `emails_campaign_idx`: `CREATE INDEX emails_campaign_idx ON public.emails USING btree (campaign_id, id)`
+- `emails_campaign_status_idx`: `CREATE INDEX emails_campaign_status_idx ON public.emails USING btree (campaign_id, status) WHERE (campaign_id IS NOT NULL)`
+- `emails_idempotency_key_key`: `CREATE UNIQUE INDEX emails_idempotency_key_key ON public.emails USING btree (idempotency_key)`
+- `emails_notification_id_key`: `CREATE UNIQUE INDEX emails_notification_id_key ON public.emails USING btree (notification_id)`
+- `emails_pending_idx`: `CREATE INDEX emails_pending_idx ON public.emails USING btree (next_attempt_at, id) WHERE ((status)::text = ANY ((ARRAY['queued'::character varying, 'sending'::character varying])::text[]))`
+- `emails_pkey`: `CREATE UNIQUE INDEX emails_pkey ON public.emails USING btree (id)`
+- `emails_provider_message_id_key`: `CREATE UNIQUE INDEX emails_provider_message_id_key ON public.emails USING btree (provider_message_id)`
+- `emails_sender_rate_idx`: `CREATE INDEX emails_sender_rate_idx ON public.emails USING btree (sent_by_id, user_id, created_at) WHERE (sent_by_id IS NOT NULL)`
+- `emails_user_idx`: `CREATE INDEX emails_user_idx ON public.emails USING btree (user_id, created_at DESC, id)`
+
+## expense_budgets
+
+| Column        | PostgreSQL type             | Nullable | Default |
+| ------------- | --------------------------- | -------- | ------- |
+| category_id   | uuid                        | No       | —       |
+| month         | date                        | No       | —       |
+| amount_kobo   | bigint                      | No       | —       |
+| updated_by_id | uuid                        | No       | —       |
+| updated_at    | timestamp(3) with time zone | No       | now()   |
+
+Relations and constraints:
+
+- `expense_budgets_amount_kobo_check`: `CHECK (amount_kobo >= 0 AND amount_kobo <= '100000000000'::bigint)`
+- `expense_budgets_category_id_fkey`: `FOREIGN KEY (category_id) REFERENCES expense_categories(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `expense_budgets_month_check`: `CHECK (EXTRACT(day FROM month) = 1::numeric)`
+- `expense_budgets_pkey`: `PRIMARY KEY (category_id, month)`
+- `expense_budgets_updated_by_id_fkey`: `FOREIGN KEY (updated_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `expense_budgets_month_idx`: `CREATE INDEX expense_budgets_month_idx ON public.expense_budgets USING btree (month)`
+- `expense_budgets_pkey`: `CREATE UNIQUE INDEX expense_budgets_pkey ON public.expense_budgets USING btree (category_id, month)`
+- `expense_budgets_updated_by_idx`: `CREATE INDEX expense_budgets_updated_by_idx ON public.expense_budgets USING btree (updated_by_id)`
+
+## expense_categories
+
+| Column     | PostgreSQL type             | Nullable | Default           |
+| ---------- | --------------------------- | -------- | ----------------- |
+| id         | uuid                        | No       | gen_random_uuid() |
+| name       | character varying(60)       | No       | —                 |
+| active     | boolean                     | No       | true              |
+| sort_order | integer                     | No       | 0                 |
+| revision   | integer                     | No       | 1                 |
+| created_at | timestamp(3) with time zone | No       | now()             |
+| updated_at | timestamp(3) with time zone | No       | now()             |
+
+Relations and constraints:
+
+- `expense_categories_name_check`: `CHECK (btrim(name::text) <> ''::text)`
+- `expense_categories_pkey`: `PRIMARY KEY (id)`
+- `expense_categories_revision_check`: `CHECK (revision > 0)`
+
+Indexes (including those backing primary/unique keys):
+
+- `expense_categories_name_key`: `CREATE UNIQUE INDEX expense_categories_name_key ON public.expense_categories USING btree (lower((name)::text))`
+- `expense_categories_pkey`: `CREATE UNIQUE INDEX expense_categories_pkey ON public.expense_categories USING btree (id)`
+
+## expense_receipts
+
+| Column             | PostgreSQL type             | Nullable | Default |
+| ------------------ | --------------------------- | -------- | ------- |
+| expense_id         | uuid                        | No       | —       |
+| name               | character varying(120)      | No       | —       |
+| content_type       | character varying(100)      | No       | —       |
+| bytes              | integer                     | No       | —       |
+| content_ciphertext | bytea                       | No       | —       |
+| created_at         | timestamp(3) with time zone | No       | now()   |
+
+Relations and constraints:
+
+- `expense_receipts_bytes_check`: `CHECK (bytes > 0 AND bytes <= 5242880)`
+- `expense_receipts_content_type_check`: `CHECK (content_type::text = ANY (ARRAY['application/pdf'::character varying, 'image/jpeg'::character varying, 'image/png'::character varying, 'image/webp'::character varying]::text[]))`
+- `expense_receipts_expense_id_fkey`: `FOREIGN KEY (expense_id) REFERENCES expenses(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `expense_receipts_pkey`: `PRIMARY KEY (expense_id)`
+
+Indexes (including those backing primary/unique keys):
+
+- `expense_receipts_pkey`: `CREATE UNIQUE INDEX expense_receipts_pkey ON public.expense_receipts USING btree (expense_id)`
+
+## expense_settings
+
+| Column             | PostgreSQL type             | Nullable | Default |
+| ------------------ | --------------------------- | -------- | ------- |
+| id                 | smallint                    | No       | —       |
+| approval_over_kobo | bigint                      | No       | 5000000 |
+| receipt_over_kobo  | bigint                      | No       | 1000000 |
+| revision           | integer                     | No       | 1       |
+| updated_at         | timestamp(3) with time zone | No       | now()   |
+| updated_by_id      | uuid                        | Yes      | —       |
+
+Relations and constraints:
+
+- `expense_settings_approval_over_kobo_check`: `CHECK (approval_over_kobo >= 0 AND approval_over_kobo <= '100000000000'::bigint)`
+- `expense_settings_id_check`: `CHECK (id = 1)`
+- `expense_settings_pkey`: `PRIMARY KEY (id)`
+- `expense_settings_receipt_over_kobo_check`: `CHECK (receipt_over_kobo >= 0 AND receipt_over_kobo <= '100000000000'::bigint)`
+- `expense_settings_revision_check`: `CHECK (revision > 0)`
+- `expense_settings_updated_by_id_fkey`: `FOREIGN KEY (updated_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `expense_settings_pkey`: `CREATE UNIQUE INDEX expense_settings_pkey ON public.expense_settings USING btree (id)`
+
+## expenses
+
+| Column          | PostgreSQL type             | Nullable | Default |
+| --------------- | --------------------------- | -------- | ------- |
+| id              | uuid                        | No       | —       |
+| amount_kobo     | bigint                      | No       | —       |
+| expense_date    | date                        | No       | —       |
+| category_id     | uuid                        | No       | —       |
+| location_id     | uuid                        | Yes      | —       |
+| vendor          | character varying(120)      | No       | —       |
+| description     | character varying(300)      | No       | —       |
+| paid_from       | character varying(20)       | No       | —       |
+| status          | character varying(10)       | No       | —       |
+| needed_approval | boolean                     | No       | —       |
+| recorded_by_id  | uuid                        | No       | —       |
+| decided_by_id   | uuid                        | Yes      | —       |
+| decided_at      | timestamp(3) with time zone | Yes      | —       |
+| decision_note   | character varying(500)      | Yes      | —       |
+| voided_by_id    | uuid                        | Yes      | —       |
+| voided_at       | timestamp(3) with time zone | Yes      | —       |
+| void_reason     | character varying(500)      | Yes      | —       |
+| created_at      | timestamp(3) with time zone | No       | now()   |
+| updated_at      | timestamp(3) with time zone | No       | now()   |
+
+Relations and constraints:
+
+- `expenses_amount_kobo_check`: `CHECK (amount_kobo > 0 AND amount_kobo <= '100000000000'::bigint)`
+- `expenses_category_id_fkey`: `FOREIGN KEY (category_id) REFERENCES expense_categories(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `expenses_decided_by_id_fkey`: `FOREIGN KEY (decided_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `expenses_decision`: `CHECK ((decided_by_id IS NULL) = (decided_at IS NULL) AND (status::text <> 'pending'::text OR decided_by_id IS NULL) AND (status::text <> 'rejected'::text OR decided_by_id IS NOT NULL AND decision_note IS NOT NULL) AND (needed_approval OR decided_by_id IS NULL) AND (status::text <> 'recorded'::text OR NOT needed_approval OR decided_by_id IS NOT NULL))`
+- `expenses_description_check`: `CHECK (btrim(description::text) <> ''::text)`
+- `expenses_location_id_fkey`: `FOREIGN KEY (location_id) REFERENCES locations(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `expenses_not_own`: `CHECK (decided_by_id IS NULL OR decided_by_id <> recorded_by_id)`
+- `expenses_paid_from_check`: `CHECK (paid_from::text = ANY (ARRAY['bank_transfer'::character varying, 'cash'::character varying, 'company_card'::character varying, 'other'::character varying]::text[]))`
+- `expenses_pending_needs_approval`: `CHECK (status::text <> 'pending'::text OR needed_approval)`
+- `expenses_pkey`: `PRIMARY KEY (id)`
+- `expenses_recorded_by_id_fkey`: `FOREIGN KEY (recorded_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `expenses_status_check`: `CHECK (status::text = ANY (ARRAY['recorded'::character varying, 'pending'::character varying, 'rejected'::character varying, 'voided'::character varying]::text[]))`
+- `expenses_vendor_check`: `CHECK (btrim(vendor::text) <> ''::text)`
+- `expenses_void`: `CHECK ((status::text = 'voided'::text) = (voided_by_id IS NOT NULL) AND (voided_by_id IS NULL) = (voided_at IS NULL) AND (voided_by_id IS NULL OR void_reason IS NOT NULL))`
+- `expenses_voided_by_id_fkey`: `FOREIGN KEY (voided_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `expenses_category_date_idx`: `CREATE INDEX expenses_category_date_idx ON public.expenses USING btree (category_id, expense_date)`
+- `expenses_date_idx`: `CREATE INDEX expenses_date_idx ON public.expenses USING btree (expense_date DESC, id DESC)`
+- `expenses_decided_by_idx`: `CREATE INDEX expenses_decided_by_idx ON public.expenses USING btree (decided_by_id) WHERE (decided_by_id IS NOT NULL)`
+- `expenses_location_idx`: `CREATE INDEX expenses_location_idx ON public.expenses USING btree (location_id) WHERE (location_id IS NOT NULL)`
+- `expenses_pkey`: `CREATE UNIQUE INDEX expenses_pkey ON public.expenses USING btree (id)`
+- `expenses_recorded_by_idx`: `CREATE INDEX expenses_recorded_by_idx ON public.expenses USING btree (recorded_by_id)`
+- `expenses_status_idx`: `CREATE INDEX expenses_status_idx ON public.expenses USING btree (status, created_at, id)`
+- `expenses_voided_by_idx`: `CREATE INDEX expenses_voided_by_idx ON public.expenses USING btree (voided_by_id) WHERE (voided_by_id IS NOT NULL)`
+
+## finance_monthly
+
+Materialised analytics read model; derived data only. Unique indexes support atomic concurrent refresh. No source records are changed.
+
+| Column            | PostgreSQL type | Nullable | Default |
+| ----------------- | --------------- | -------- | ------- |
+| month             | date            | Yes      | —       |
+| auction_hammer    | bigint          | Yes      | —       |
+| fixed_price_sales | bigint          | Yes      | —       |
+| premium           | bigint          | Yes      | —       |
+| lot_fees          | bigint          | Yes      | —       |
+| storage_fees      | bigint          | Yes      | —       |
+| fee_refunds       | bigint          | Yes      | —       |
+| item_refunds      | bigint          | Yes      | —       |
+| stock_cost        | bigint          | Yes      | —       |
+| lots_sold         | bigint          | Yes      | —       |
+| lots_without_cost | bigint          | Yes      | —       |
+| topups            | bigint          | Yes      | —       |
+| paid_items        | bigint          | Yes      | —       |
+| withdrawn         | bigint          | Yes      | —       |
+| wallet_refunds    | bigint          | Yes      | —       |
+| cancellation_fees | bigint          | Yes      | —       |
+
+Relations and constraints:
+
+Indexes (including those backing primary/unique keys):
+
+- `finance_monthly_month_idx`: `CREATE UNIQUE INDEX finance_monthly_month_idx ON public.finance_monthly USING btree (month)`
+
+## finance_wallet_float
+
+Materialised analytics read model; derived data only. Unique indexes support atomic concurrent refresh. No source records are changed.
+
+| Column    | PostgreSQL type | Nullable | Default |
+| --------- | --------------- | -------- | ------- |
+| id        | smallint        | Yes      | —       |
+| available | bigint          | Yes      | —       |
+| held      | bigint          | Yes      | —       |
+
+Relations and constraints:
+
+Indexes (including those backing primary/unique keys):
+
+- `finance_wallet_float_id_idx`: `CREATE UNIQUE INDEX finance_wallet_float_id_idx ON public.finance_wallet_float USING btree (id)`
+
 ## fulfilments
 
 | Column                      | PostgreSQL type             | Nullable | Default                      |
@@ -872,6 +1583,7 @@ Indexes (including those backing primary/unique keys):
 - `fulfilments_prepare_queue_idx`: `CREATE INDEX fulfilments_prepare_queue_idx ON public.fulfilments USING btree (created_at, id) WHERE (((type)::text = 'pickup'::text) AND (collected_at IS NULL))`
 - `fulfilments_qr_token_hash_key`: `CREATE UNIQUE INDEX fulfilments_qr_token_hash_key ON public.fulfilments USING btree (qr_token_hash)`
 - `fulfilments_user_id_created_at_id_idx`: `CREATE INDEX fulfilments_user_id_created_at_id_idx ON public.fulfilments USING btree (user_id, created_at, id)`
+- `fulfilments_user_open_idx`: `CREATE INDEX fulfilments_user_open_idx ON public.fulfilments USING btree (user_id) WHERE (((type)::text = 'pickup'::text) AND ((status)::text = ANY ((ARRAY['pending'::character varying, 'booked'::character varying, 'ready'::character varying])::text[])))`
 
 ## idempotency_keys
 
@@ -931,18 +1643,44 @@ Indexes (including those backing primary/unique keys):
 - `image_uploads_pkey`: `CREATE UNIQUE INDEX image_uploads_pkey ON public.image_uploads USING btree (id)`
 - `image_uploads_request_key_key`: `CREATE UNIQUE INDEX image_uploads_request_key_key ON public.image_uploads USING btree (request_key)`
 
+## invoice_disputes
+
+| Column          | PostgreSQL type             | Nullable | Default           |
+| --------------- | --------------------------- | -------- | ----------------- |
+| conversation_id | uuid                        | No       | —                 |
+| invoice_id      | uuid                        | No       | —                 |
+| opened_by_id    | uuid                        | No       | —                 |
+| created_at      | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
+
+Relations and constraints:
+
+- `invoice_disputes_conversation_id_fkey`: `FOREIGN KEY (conversation_id) REFERENCES support_conversations(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `invoice_disputes_invoice_id_fkey`: `FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `invoice_disputes_opened_by_id_fkey`: `FOREIGN KEY (opened_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `invoice_disputes_pkey`: `PRIMARY KEY (conversation_id)`
+
+Indexes (including those backing primary/unique keys):
+
+- `invoice_disputes_created_scan_idx`: `CREATE INDEX invoice_disputes_created_scan_idx ON public.invoice_disputes USING btree (created_at, conversation_id)`
+- `invoice_disputes_invoice_idx`: `CREATE INDEX invoice_disputes_invoice_idx ON public.invoice_disputes USING btree (invoice_id, created_at)`
+- `invoice_disputes_opened_by_idx`: `CREATE INDEX invoice_disputes_opened_by_idx ON public.invoice_disputes USING btree (opened_by_id)`
+- `invoice_disputes_pkey`: `CREATE UNIQUE INDEX invoice_disputes_pkey ON public.invoice_disputes USING btree (conversation_id)`
+
 ## invoice_lines
 
-| Column       | PostgreSQL type | Nullable | Default           |
-| ------------ | --------------- | -------- | ----------------- |
-| id           | uuid            | No       | gen_random_uuid() |
-| invoice_id   | uuid            | No       | —                 |
-| lot_id       | uuid            | No       | —                 |
-| hammer_kobo  | bigint          | No       | —                 |
-| premium_kobo | bigint          | No       | —                 |
-| lot_fee_kobo | bigint          | No       | —                 |
-| vat_kobo     | bigint          | No       | —                 |
-| total_kobo   | bigint          | No       | —                 |
+| Column                | PostgreSQL type | Nullable | Default           |
+| --------------------- | --------------- | -------- | ----------------- |
+| id                    | uuid            | No       | gen_random_uuid() |
+| invoice_id            | uuid            | No       | —                 |
+| lot_id                | uuid            | No       | —                 |
+| hammer_kobo           | bigint          | No       | —                 |
+| premium_kobo          | bigint          | No       | —                 |
+| lot_fee_kobo          | bigint          | No       | —                 |
+| vat_kobo              | bigint          | No       | —                 |
+| total_kobo            | bigint          | No       | —                 |
+| refunded_kobo         | bigint          | No       | 0                 |
+| refunded_hammer_kobo  | bigint          | No       | 0                 |
+| refunded_premium_kobo | bigint          | No       | 0                 |
 
 Relations and constraints:
 
@@ -952,6 +1690,7 @@ Relations and constraints:
 - `invoice_lines_lot_id_fkey`: `FOREIGN KEY (lot_id) REFERENCES lots(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `invoice_lines_pkey`: `PRIMARY KEY (id)`
 - `invoice_lines_premium_kobo_safe`: `CHECK (premium_kobo >= 0 AND premium_kobo <= '9007199254740991'::bigint)`
+- `invoice_lines_refunded_within_total`: `CHECK (refunded_kobo >= 0 AND refunded_kobo <= total_kobo AND refunded_hammer_kobo >= 0 AND refunded_hammer_kobo <= hammer_kobo AND refunded_premium_kobo >= 0 AND refunded_premium_kobo <= premium_kobo AND (refunded_hammer_kobo + refunded_premium_kobo) <= refunded_kobo)`
 - `invoice_lines_total_kobo_safe`: `CHECK (total_kobo >= 0 AND total_kobo <= '9007199254740991'::bigint)`
 - `invoice_lines_total_matches`: `CHECK (total_kobo::numeric = (hammer_kobo::numeric + premium_kobo::numeric + lot_fee_kobo::numeric + vat_kobo::numeric))`
 - `invoice_lines_vat_kobo_safe`: `CHECK (vat_kobo >= 0 AND vat_kobo <= '9007199254740991'::bigint)`
@@ -961,6 +1700,28 @@ Indexes (including those backing primary/unique keys):
 - `invoice_lines_invoice_id_id_idx`: `CREATE INDEX invoice_lines_invoice_id_id_idx ON public.invoice_lines USING btree (invoice_id, id)`
 - `invoice_lines_lot_id_key`: `CREATE UNIQUE INDEX invoice_lines_lot_id_key ON public.invoice_lines USING btree (lot_id)`
 - `invoice_lines_pkey`: `CREATE UNIQUE INDEX invoice_lines_pkey ON public.invoice_lines USING btree (id)`
+
+## invoice_notes
+
+| Column          | PostgreSQL type             | Nullable | Default           |
+| --------------- | --------------------------- | -------- | ----------------- |
+| id              | uuid                        | No       | —                 |
+| invoice_id      | uuid                        | No       | —                 |
+| author_id       | uuid                        | No       | —                 |
+| body_ciphertext | bytea                       | No       | —                 |
+| created_at      | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
+
+Relations and constraints:
+
+- `invoice_notes_author_id_fkey`: `FOREIGN KEY (author_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `invoice_notes_invoice_id_fkey`: `FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `invoice_notes_pkey`: `PRIMARY KEY (id)`
+
+Indexes (including those backing primary/unique keys):
+
+- `invoice_notes_author_idx`: `CREATE INDEX invoice_notes_author_idx ON public.invoice_notes USING btree (author_id)`
+- `invoice_notes_invoice_idx`: `CREATE INDEX invoice_notes_invoice_idx ON public.invoice_notes USING btree (invoice_id, created_at, id)`
+- `invoice_notes_pkey`: `CREATE UNIQUE INDEX invoice_notes_pkey ON public.invoice_notes USING btree (id)`
 
 ## invoices
 
@@ -977,6 +1738,8 @@ Indexes (including those backing primary/unique keys):
 | currency          | character varying(3)        | No       | 'NGN'::character varying                |
 | status            | character varying(24)       | No       | 'pending'::character varying            |
 | created_at        | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP                       |
+| paid_at           | timestamp(3) with time zone | Yes      | —                                       |
+| refunded_kobo     | bigint                      | No       | 0                                       |
 
 Relations and constraints:
 
@@ -985,6 +1748,8 @@ Relations and constraints:
 - `invoices_lot_fee_kobo_safe`: `CHECK (lot_fee_kobo >= 0 AND lot_fee_kobo <= '9007199254740991'::bigint)`
 - `invoices_pkey`: `PRIMARY KEY (id)`
 - `invoices_premium_kobo_safe`: `CHECK (premium_kobo >= 0 AND premium_kobo <= '9007199254740991'::bigint)`
+- `invoices_refunded_when_paid`: `CHECK (refunded_kobo = 0 OR (status::text = ANY (ARRAY['paid'::character varying, 'refunded'::character varying]::text[])))`
+- `invoices_refunded_within_total`: `CHECK (refunded_kobo >= 0 AND refunded_kobo <= total_kobo)`
 - `invoices_status_allowed`: `CHECK (status::text = ANY (ARRAY['pending'::character varying, 'paid'::character varying, 'refunded'::character varying, 'cancelled'::character varying]::text[]))`
 - `invoices_total_kobo_safe`: `CHECK (total_kobo >= 0 AND total_kobo <= '9007199254740991'::bigint)`
 - `invoices_total_matches`: `CHECK (total_kobo::numeric = (hammer_total_kobo::numeric + premium_kobo::numeric + lot_fee_kobo::numeric + vat_kobo::numeric))`
@@ -994,11 +1759,14 @@ Relations and constraints:
 Indexes (including those backing primary/unique keys):
 
 - `invoices_buyer_status_history_idx`: `CREATE INDEX invoices_buyer_status_history_idx ON public.invoices USING btree (user_id, status, created_at, id)`
+- `invoices_created_idx`: `CREATE INDEX invoices_created_idx ON public.invoices USING btree (created_at, id)`
 - `invoices_id_user_id_key`: `CREATE UNIQUE INDEX invoices_id_user_id_key ON public.invoices USING btree (id, user_id)`
 - `invoices_number_key`: `CREATE UNIQUE INDEX invoices_number_key ON public.invoices USING btree (number)`
 - `invoices_pkey`: `CREATE UNIQUE INDEX invoices_pkey ON public.invoices USING btree (id)`
+- `invoices_refunded_idx`: `CREATE INDEX invoices_refunded_idx ON public.invoices USING btree (created_at, id) WHERE (refunded_kobo > 0)`
 - `invoices_status_created_at_id_idx`: `CREATE INDEX invoices_status_created_at_id_idx ON public.invoices USING btree (status, created_at, id)`
 - `invoices_user_id_created_at_id_idx`: `CREATE INDEX invoices_user_id_created_at_id_idx ON public.invoices USING btree (user_id, created_at, id)`
+- `invoices_user_paid_idx`: `CREATE INDEX invoices_user_paid_idx ON public.invoices USING btree (user_id, paid_at) WHERE ((status)::text = 'paid'::text)`
 
 ## ledger_accounts
 
@@ -1096,6 +1864,7 @@ Indexes (including those backing primary/unique keys):
 - `ledger_transactions_hold_id_wallet_id_idx`: `CREATE INDEX ledger_transactions_hold_id_wallet_id_idx ON public.ledger_transactions USING btree (hold_id, wallet_id)`
 - `ledger_transactions_id_wallet_id_key`: `CREATE UNIQUE INDEX ledger_transactions_id_wallet_id_key ON public.ledger_transactions USING btree (id, wallet_id)`
 - `ledger_transactions_idempotency_key_key`: `CREATE UNIQUE INDEX ledger_transactions_idempotency_key_key ON public.ledger_transactions USING btree (idempotency_key)`
+- `ledger_transactions_operation_idx`: `CREATE INDEX ledger_transactions_operation_idx ON public.ledger_transactions USING btree (operation, created_at, id)`
 - `ledger_transactions_pkey`: `CREATE UNIQUE INDEX ledger_transactions_pkey ON public.ledger_transactions USING btree (id)`
 - `ledger_transactions_reference_key`: `CREATE UNIQUE INDEX ledger_transactions_reference_key ON public.ledger_transactions USING btree (reference)`
 - `ledger_transactions_source_transaction_id_wallet_id_idx`: `CREATE INDEX ledger_transactions_source_transaction_id_wallet_id_idx ON public.ledger_transactions USING btree (source_transaction_id, wallet_id)`
@@ -1240,6 +2009,30 @@ Indexes (including those backing primary/unique keys):
 - `lot_control_pending_idx`: `CREATE UNIQUE INDEX lot_control_pending_idx ON public.lot_control_commands USING btree (namespace, lot_id) WHERE ((status)::text = ANY ((ARRAY['pending'::character varying, 'committed'::character varying])::text[]))`
 - `lot_control_work_idx`: `CREATE INDEX lot_control_work_idx ON public.lot_control_commands USING btree (namespace, status, created_at, id)`
 
+## lot_costs
+
+| Column         | PostgreSQL type             | Nullable | Default                     |
+| -------------- | --------------------------- | -------- | --------------------------- |
+| lot_id         | uuid                        | No       | —                           |
+| batch_id       | uuid                        | No       | —                           |
+| unit_cost_kobo | bigint                      | No       | —                           |
+| item_state     | character varying(12)       | No       | 'unsold'::character varying |
+| item_since     | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP           |
+| updated_at     | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP           |
+
+Relations and constraints:
+
+- `lot_costs_batch_id_fkey`: `FOREIGN KEY (batch_id) REFERENCES batches(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `lot_costs_item_state_check`: `CHECK (item_state::text = ANY (ARRAY['unsold'::character varying, 'sold'::character varying, 'written_off'::character varying, 'relisted'::character varying]::text[]))`
+- `lot_costs_pkey`: `PRIMARY KEY (lot_id)`
+- `lot_costs_unit_cost_kobo_check`: `CHECK (unit_cost_kobo >= 0)`
+
+Indexes (including those backing primary/unique keys):
+
+- `lot_costs_batch_idx`: `CREATE INDEX lot_costs_batch_idx ON public.lot_costs USING btree (batch_id, lot_id)`
+- `lot_costs_pkey`: `CREATE UNIQUE INDEX lot_costs_pkey ON public.lot_costs USING btree (lot_id)`
+- `lot_costs_unsold_idx`: `CREATE INDEX lot_costs_unsold_idx ON public.lot_costs USING btree (item_since) WHERE ((item_state)::text = 'unsold'::text)`
+
 ## lot_images
 
 | Column          | PostgreSQL type | Nullable | Default           |
@@ -1359,12 +2152,17 @@ Indexes (including those backing primary/unique keys):
 | delete_reason        | character varying(200)      | Yes      | —                                   |
 | deleted_by_id        | uuid                        | Yes      | —                                   |
 | coming_soon_at       | timestamp(3) with time zone | Yes      | —                                   |
+| batch_id             | uuid                        | Yes      | —                                   |
+| written_off_at       | timestamp(3) with time zone | Yes      | —                                   |
+| losers_notified_at   | timestamp(3) with time zone | Yes      | —                                   |
+| supplier_label       | character varying(60)       | Yes      | —                                   |
 
 Relations and constraints:
 
 - `archived_lot_inactive`: `CHECK (archived_at IS NULL OR (status::text = ANY (ARRAY['draft'::character varying, 'closed'::character varying, 'cancelled'::character varying]::text[])))`
 - `lots_auction_fee_version_fkey`: `FOREIGN KEY (auction_fee_version) REFERENCES auction_fee_policies(version) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `lots_auto_relist_count_check`: `CHECK (auto_relist_count >= 0 AND auto_relist_count <= 5)`
+- `lots_batch_id_fkey`: `FOREIGN KEY (batch_id) REFERENCES batches(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `lots_bid_round_check`: `CHECK (bid_round >= 0)`
 - `lots_bin_id_fkey`: `FOREIGN KEY (bin_id) REFERENCES bins(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `lots_brand_id_fkey`: `FOREIGN KEY (brand_id) REFERENCES brands(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
@@ -1389,6 +2187,7 @@ Relations and constraints:
 - `lots_supplier_id_fkey`: `FOREIGN KEY (supplier_id) REFERENCES suppliers(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `lots_top_deal_order_check`: `CHECK (top_deal_order >= 0 AND top_deal_order <= 9999)`
 - `lots_valid_dates`: `CHECK (end_at > start_at)`
+- `lots_written_off_archived`: `CHECK (written_off_at IS NULL OR archived_at IS NOT NULL)`
 
 Indexes (including those backing primary/unique keys):
 
@@ -1396,6 +2195,7 @@ Indexes (including those backing primary/unique keys):
 - `lots_admin_status_end_idx`: `CREATE INDEX lots_admin_status_end_idx ON public.lots USING btree (status, end_at, id) WHERE ((deleted_at IS NULL) AND (archived_at IS NULL))`
 - `lots_analytics_launch_idx`: `CREATE INDEX lots_analytics_launch_idx ON public.lots USING btree (start_at, id)`
 - `lots_archive_created_idx`: `CREATE INDEX lots_archive_created_idx ON public.lots USING btree (archived_at, created_at, id)`
+- `lots_batch_idx`: `CREATE INDEX lots_batch_idx ON public.lots USING btree (batch_id, id) WHERE (batch_id IS NOT NULL)`
 - `lots_bin_idx`: `CREATE INDEX lots_bin_idx ON public.lots USING btree (bin_id) WHERE (bin_id IS NOT NULL)`
 - `lots_brand_idx`: `CREATE INDEX lots_brand_idx ON public.lots USING btree (brand_id) WHERE (brand_id IS NOT NULL)`
 - `lots_category_id_status_end_at_id_idx`: `CREATE INDEX lots_category_id_status_end_at_id_idx ON public.lots USING btree (category_id, status, end_at, id)`
@@ -1406,6 +2206,7 @@ Indexes (including those backing primary/unique keys):
 - `lots_instant_win_end_at_id_idx`: `CREATE INDEX lots_instant_win_end_at_id_idx ON public.lots USING btree (status, end_at, id) WHERE (fixed_price_kobo IS NOT NULL)`
 - `lots_location_id_status_end_at_id_idx`: `CREATE INDEX lots_location_id_status_end_at_id_idx ON public.lots USING btree (location_id, status, end_at, id)`
 - `lots_location_no_bin_idx`: `CREATE INDEX lots_location_no_bin_idx ON public.lots USING btree (location_id, id) WHERE ((bin_id IS NULL) AND (archived_at IS NULL))`
+- `lots_losers_pending_idx`: `CREATE INDEX lots_losers_pending_idx ON public.lots USING btree (id) WHERE (((status)::text = 'closed'::text) AND (losers_notified_at IS NULL))`
 - `lots_lot_number_key`: `CREATE UNIQUE INDEX lots_lot_number_key ON public.lots USING btree (lot_number)`
 - `lots_number_trgm_idx`: `CREATE INDEX lots_number_trgm_idx ON public.lots USING gin (lot_number gin_trgm_ops)`
 - `lots_paused_live_idx`: `CREATE INDEX lots_paused_live_idx ON public.lots USING btree (status, paused_at, end_at, id) WHERE (paused_at IS NOT NULL)`
@@ -1414,6 +2215,8 @@ Indexes (including those backing primary/unique keys):
 - `lots_status_end_at_id_idx`: `CREATE INDEX lots_status_end_at_id_idx ON public.lots USING btree (status, end_at, id)`
 - `lots_status_start_price_kobo_end_at_id_idx`: `CREATE INDEX lots_status_start_price_kobo_end_at_id_idx ON public.lots USING btree (status, start_price_kobo, end_at, id)`
 - `lots_supplier_idx`: `CREATE INDEX lots_supplier_idx ON public.lots USING btree (supplier_id, id) WHERE (supplier_id IS NOT NULL)`
+- `lots_supplier_label_active_uniq`: `CREATE UNIQUE INDEX lots_supplier_label_active_uniq ON public.lots USING btree (lower((supplier_label)::text)) WHERE ((supplier_label IS NOT NULL) AND (deleted_at IS NULL) AND ((status)::text = ANY ((ARRAY['draft'::character varying, 'scheduled'::character varying, 'open'::character varying, 'closing'::character varying])::text[])))`
+- `lots_supplier_label_search_idx`: `CREATE INDEX lots_supplier_label_search_idx ON public.lots USING btree (lower((supplier_label)::text)) WHERE (supplier_label IS NOT NULL)`
 - `lots_title_trgm_idx`: `CREATE INDEX lots_title_trgm_idx ON public.lots USING gin (title gin_trgm_ops)`
 - `lots_top_deal_order_idx`: `CREATE INDEX lots_top_deal_order_idx ON public.lots USING btree (is_top_deal, top_deal_order, id)`
 - `lots_upcoming_start_idx`: `CREATE INDEX lots_upcoming_start_idx ON public.lots USING btree (status, start_at, id)`
@@ -1519,7 +2322,7 @@ Indexes (including those backing primary/unique keys):
 
 Relations and constraints:
 
-- `notifications_channel_allowed`: `CHECK (channel::text = ANY (ARRAY['sms'::character varying, 'push'::character varying, 'email'::character varying]::text[]))`
+- `notifications_channel_allowed`: `CHECK (channel::text = ANY (ARRAY['sms'::character varying, 'push'::character varying, 'email'::character varying, 'in_app'::character varying]::text[]))`
 - `notifications_pkey`: `PRIMARY KEY (id)`
 - `notifications_reference_key`: `UNIQUE (reference)`
 - `notifications_status_allowed`: `CHECK (status::text = ANY (ARRAY['pending'::character varying, 'sent'::character varying, 'failed'::character varying]::text[]))`
@@ -1578,9 +2381,32 @@ Indexes (including those backing primary/unique keys):
 - `payments_initialization_key_key`: `CREATE UNIQUE INDEX payments_initialization_key_key ON public.payments USING btree (initialization_key)`
 - `payments_pkey`: `CREATE UNIQUE INDEX payments_pkey ON public.payments USING btree (id)`
 - `payments_provider_provider_ref_key`: `CREATE UNIQUE INDEX payments_provider_provider_ref_key ON public.payments USING btree (provider, provider_ref)`
+- `payments_reconcile_idx`: `CREATE INDEX payments_reconcile_idx ON public.payments USING btree (provider, status, verified_at)`
 - `payments_status_created_at_id_idx`: `CREATE INDEX payments_status_created_at_id_idx ON public.payments USING btree (status, created_at, id)`
+- `payments_user_credited_idx`: `CREATE INDEX payments_user_credited_idx ON public.payments USING btree (user_id, verified_at) WHERE ((status)::text = 'credited'::text)`
 - `payments_user_id_created_at_id_idx`: `CREATE INDEX payments_user_id_created_at_id_idx ON public.payments USING btree (user_id, created_at, id)`
 - `payments_wallet_id_created_at_id_idx`: `CREATE INDEX payments_wallet_id_created_at_id_idx ON public.payments USING btree (wallet_id, created_at, id)`
+
+## phone_reveals
+
+| Column     | PostgreSQL type             | Nullable | Default           |
+| ---------- | --------------------------- | -------- | ----------------- |
+| id         | uuid                        | No       | gen_random_uuid() |
+| user_id    | uuid                        | No       | —                 |
+| staff_id   | uuid                        | No       | —                 |
+| created_at | timestamp(3) with time zone | No       | now()             |
+
+Relations and constraints:
+
+- `phone_reveals_pkey`: `PRIMARY KEY (id)`
+- `phone_reveals_staff_id_fkey`: `FOREIGN KEY (staff_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `phone_reveals_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `phone_reveals_pkey`: `CREATE UNIQUE INDEX phone_reveals_pkey ON public.phone_reveals USING btree (id)`
+- `phone_reveals_staff_idx`: `CREATE INDEX phone_reveals_staff_idx ON public.phone_reveals USING btree (staff_id, created_at)`
+- `phone_reveals_user_idx`: `CREATE INDEX phone_reveals_user_idx ON public.phone_reveals USING btree (user_id, created_at DESC, id DESC)`
 
 ## pickup_arrivals
 
@@ -1824,6 +2650,7 @@ Indexes (including those backing primary/unique keys):
 - `pickup_storage_payments_status_updated_at_id_idx`: `CREATE INDEX pickup_storage_payments_status_updated_at_id_idx ON public.pickup_storage_payments USING btree (status, updated_at, id)`
 - `pickup_storage_payments_user_id_created_at_id_idx`: `CREATE INDEX pickup_storage_payments_user_id_created_at_id_idx ON public.pickup_storage_payments USING btree (user_id, created_at, id)`
 - `pickup_storage_payments_user_id_request_key_key`: `CREATE UNIQUE INDEX pickup_storage_payments_user_id_request_key_key ON public.pickup_storage_payments USING btree (user_id, request_key)`
+- `pickup_storage_payments_verified_idx`: `CREATE INDEX pickup_storage_payments_verified_idx ON public.pickup_storage_payments USING btree (verified_at) WHERE (verified_at IS NOT NULL)`
 - `storage_payments_analytics_settled_idx`: `CREATE INDEX storage_payments_analytics_settled_idx ON public.pickup_storage_payments USING btree (settled_at, id) WHERE ((status)::text = 'paid'::text)`
 
 ## pickup_storage_scans
@@ -2013,6 +2840,7 @@ Indexes (including those backing primary/unique keys):
 
 - `purchases_active_lot_idx`: `CREATE UNIQUE INDEX purchases_active_lot_idx ON public.purchases USING btree (lot_id) WHERE ((status)::text = ANY ((ARRAY['pending'::character varying, 'paid'::character varying])::text[]))`
 - `purchases_buyer_idx`: `CREATE INDEX purchases_buyer_idx ON public.purchases USING btree (user_id, created_at, id)`
+- `purchases_credited_idx`: `CREATE INDEX purchases_credited_idx ON public.purchases USING btree (credited_at) WHERE (credited_at IS NOT NULL)`
 - `purchases_invoice_id_key`: `CREATE UNIQUE INDEX purchases_invoice_id_key ON public.purchases USING btree (invoice_id)`
 - `purchases_lot_status_idx`: `CREATE INDEX purchases_lot_status_idx ON public.purchases USING btree (lot_id, status)`
 - `purchases_pkey`: `CREATE UNIQUE INDEX purchases_pkey ON public.purchases USING btree (id)`
@@ -2021,6 +2849,162 @@ Indexes (including those backing primary/unique keys):
 - `purchases_unfinished_idx`: `CREATE INDEX purchases_unfinished_idx ON public.purchases USING btree (namespace, id) WHERE (((status)::text = 'pending'::text) OR (((status)::text = 'paid'::text) AND (holds_released_at IS NULL)))`
 - `purchases_user_id_request_key_key`: `CREATE UNIQUE INDEX purchases_user_id_request_key_key ON public.purchases USING btree (user_id, request_key)`
 - `purchases_wallet_idx`: `CREATE INDEX purchases_wallet_idx ON public.purchases USING btree (wallet_id)`
+
+## reconciliation_days
+
+| Column             | PostgreSQL type             | Nullable | Default                   |
+| ------------------ | --------------------------- | -------- | ------------------------- |
+| id                 | uuid                        | No       | gen_random_uuid()         |
+| day                | date                        | No       | —                         |
+| status             | character varying(8)        | No       | 'open'::character varying |
+| checked_at         | timestamp(3) with time zone | Yes      | —                         |
+| paystack_in_count  | integer                     | No       | 0                         |
+| paystack_in_kobo   | bigint                      | No       | 0                         |
+| ours_in_kobo       | bigint                      | No       | 0                         |
+| paystack_out_count | integer                     | No       | 0                         |
+| paystack_out_kobo  | bigint                      | No       | 0                         |
+| ours_out_kobo      | bigint                      | No       | 0                         |
+| open_exceptions    | integer                     | No       | 0                         |
+| open_kobo          | bigint                      | No       | 0                         |
+| closed_by_id       | uuid                        | Yes      | —                         |
+| closed_at          | timestamp(3) with time zone | Yes      | —                         |
+| close_note         | character varying(500)      | Yes      | —                         |
+| created_at         | timestamp(3) with time zone | No       | now()                     |
+| updated_at         | timestamp(3) with time zone | No       | now()                     |
+
+Relations and constraints:
+
+- `reconciliation_days_closed`: `CHECK ((status::text = 'closed'::text) = (closed_at IS NOT NULL) AND (closed_at IS NULL) = (closed_by_id IS NULL) AND (status::text <> 'closed'::text OR open_exceptions = 0 AND checked_at IS NOT NULL) AND (status::text <> 'matched'::text OR open_exceptions = 0))`
+- `reconciliation_days_closed_by_id_fkey`: `FOREIGN KEY (closed_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `reconciliation_days_day_key`: `UNIQUE (day)`
+- `reconciliation_days_open_exceptions_check`: `CHECK (open_exceptions >= 0)`
+- `reconciliation_days_open_kobo_check`: `CHECK (open_kobo >= 0)`
+- `reconciliation_days_ours_in_kobo_check`: `CHECK (ours_in_kobo >= 0)`
+- `reconciliation_days_ours_out_kobo_check`: `CHECK (ours_out_kobo >= 0)`
+- `reconciliation_days_paystack_in_count_check`: `CHECK (paystack_in_count >= 0)`
+- `reconciliation_days_paystack_in_kobo_check`: `CHECK (paystack_in_kobo >= 0)`
+- `reconciliation_days_paystack_out_count_check`: `CHECK (paystack_out_count >= 0)`
+- `reconciliation_days_paystack_out_kobo_check`: `CHECK (paystack_out_kobo >= 0)`
+- `reconciliation_days_pkey`: `PRIMARY KEY (id)`
+- `reconciliation_days_status_check`: `CHECK (status::text = ANY (ARRAY['open'::character varying, 'matched'::character varying, 'closed'::character varying]::text[]))`
+
+Indexes (including those backing primary/unique keys):
+
+- `reconciliation_days_closed_by_idx`: `CREATE INDEX reconciliation_days_closed_by_idx ON public.reconciliation_days USING btree (closed_by_id)`
+- `reconciliation_days_day_key`: `CREATE UNIQUE INDEX reconciliation_days_day_key ON public.reconciliation_days USING btree (day)`
+- `reconciliation_days_pkey`: `CREATE UNIQUE INDEX reconciliation_days_pkey ON public.reconciliation_days USING btree (id)`
+- `reconciliation_days_status_idx`: `CREATE INDEX reconciliation_days_status_idx ON public.reconciliation_days USING btree (status, day)`
+
+## reconciliation_exceptions
+
+| Column         | PostgreSQL type             | Nullable | Default                   |
+| -------------- | --------------------------- | -------- | ------------------------- |
+| id             | uuid                        | No       | gen_random_uuid()         |
+| day            | date                        | No       | —                         |
+| reference      | character varying(160)      | No       | —                         |
+| direction      | character varying(3)        | No       | —                         |
+| source         | character varying(12)       | No       | —                         |
+| kind           | character varying(20)       | No       | —                         |
+| reason         | character varying(300)      | No       | —                         |
+| paystack_kobo  | bigint                      | Yes      | —                         |
+| ours_kobo      | bigint                      | Yes      | —                         |
+| user_id        | uuid                        | Yes      | —                         |
+| status         | character varying(10)       | No       | 'open'::character varying |
+| note           | character varying(500)      | Yes      | —                         |
+| resolved_by_id | uuid                        | Yes      | —                         |
+| resolved_at    | timestamp(3) with time zone | Yes      | —                         |
+| created_at     | timestamp(3) with time zone | No       | now()                     |
+| updated_at     | timestamp(3) with time zone | No       | now()                     |
+
+Relations and constraints:
+
+- `reconciliation_exceptions_day_fkey`: `FOREIGN KEY (day) REFERENCES reconciliation_days(day) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `reconciliation_exceptions_day_reference_kind_key`: `UNIQUE (day, reference, kind)`
+- `reconciliation_exceptions_direction_check`: `CHECK (direction::text = ANY (ARRAY['in'::character varying, 'out'::character varying]::text[]))`
+- `reconciliation_exceptions_kind_check`: `CHECK (kind::text = ANY (ARRAY['missing_ours'::character varying, 'missing_paystack'::character varying, 'amount'::character varying, 'other'::character varying]::text[]))`
+- `reconciliation_exceptions_ours_kobo_check`: `CHECK (ours_kobo >= 0)`
+- `reconciliation_exceptions_paystack_kobo_check`: `CHECK (paystack_kobo >= 0)`
+- `reconciliation_exceptions_pkey`: `PRIMARY KEY (id)`
+- `reconciliation_exceptions_reference_check`: `CHECK (btrim(reference::text) <> ''::text)`
+- `reconciliation_exceptions_resolution`: `CHECK ((status::text = 'open'::text) = (resolved_at IS NULL) AND (status::text <> 'explained'::text OR note IS NOT NULL AND resolved_by_id IS NOT NULL) AND (status::text <> 'credited'::text OR resolved_by_id IS NOT NULL AND direction::text = 'in'::text))`
+- `reconciliation_exceptions_resolved_by_id_fkey`: `FOREIGN KEY (resolved_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `reconciliation_exceptions_source_check`: `CHECK (source::text = ANY (ARRAY['topup'::character varying, 'buy_now'::character varying, 'storage'::character varying, 'withdrawal'::character varying]::text[]))`
+- `reconciliation_exceptions_status_check`: `CHECK (status::text = ANY (ARRAY['open'::character varying, 'cleared'::character varying, 'explained'::character varying, 'credited'::character varying]::text[]))`
+- `reconciliation_exceptions_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `reconciliation_exceptions_day_idx`: `CREATE INDEX reconciliation_exceptions_day_idx ON public.reconciliation_exceptions USING btree (day, status, id)`
+- `reconciliation_exceptions_day_reference_kind_key`: `CREATE UNIQUE INDEX reconciliation_exceptions_day_reference_kind_key ON public.reconciliation_exceptions USING btree (day, reference, kind)`
+- `reconciliation_exceptions_pkey`: `CREATE UNIQUE INDEX reconciliation_exceptions_pkey ON public.reconciliation_exceptions USING btree (id)`
+- `reconciliation_exceptions_resolver_idx`: `CREATE INDEX reconciliation_exceptions_resolver_idx ON public.reconciliation_exceptions USING btree (resolved_by_id)`
+- `reconciliation_exceptions_status_idx`: `CREATE INDEX reconciliation_exceptions_status_idx ON public.reconciliation_exceptions USING btree (status, day)`
+- `reconciliation_exceptions_user_idx`: `CREATE INDEX reconciliation_exceptions_user_idx ON public.reconciliation_exceptions USING btree (user_id)`
+
+## refund_request_lines
+
+| Column      | PostgreSQL type | Nullable | Default |
+| ----------- | --------------- | -------- | ------- |
+| request_id  | uuid            | No       | —       |
+| line_id     | uuid            | No       | —       |
+| amount_kobo | bigint          | No       | —       |
+
+Relations and constraints:
+
+- `refund_request_lines_amount_kobo_check`: `CHECK (amount_kobo > 0)`
+- `refund_request_lines_line_id_fkey`: `FOREIGN KEY (line_id) REFERENCES invoice_lines(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `refund_request_lines_pkey`: `PRIMARY KEY (request_id, line_id)`
+- `refund_request_lines_request_id_fkey`: `FOREIGN KEY (request_id) REFERENCES refund_requests(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `refund_request_lines_line_idx`: `CREATE INDEX refund_request_lines_line_idx ON public.refund_request_lines USING btree (line_id)`
+- `refund_request_lines_pkey`: `CREATE UNIQUE INDEX refund_request_lines_pkey ON public.refund_request_lines USING btree (request_id, line_id)`
+
+## refund_requests
+
+| Column                | PostgreSQL type             | Nullable | Default                        |
+| --------------------- | --------------------------- | -------- | ------------------------------ |
+| id                    | uuid                        | No       | —                              |
+| invoice_id            | uuid                        | No       | —                              |
+| requested_by_id       | uuid                        | No       | —                              |
+| reason                | character varying(24)       | No       | —                              |
+| note_ciphertext       | bytea                       | Yes      | —                              |
+| amount_kobo           | bigint                      | No       | —                              |
+| status                | character varying(12)       | No       | 'requested'::character varying |
+| decided_by_id         | uuid                        | Yes      | —                              |
+| decided_at            | timestamp(3) with time zone | Yes      | —                              |
+| decision_ciphertext   | bytea                       | Yes      | —                              |
+| created_at            | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP              |
+| first_approved_by_id  | uuid                        | Yes      | —                              |
+| first_approved_at     | timestamp(3) with time zone | Yes      | —                              |
+| first_note_ciphertext | bytea                       | Yes      | —                              |
+
+Relations and constraints:
+
+- `refund_requests_amount_kobo_check`: `CHECK (amount_kobo >= 1 AND amount_kobo <= '9007199254740991'::bigint)`
+- `refund_requests_decided`: `CHECK ((status::text = 'requested'::text) = (decided_at IS NULL) AND (decided_at IS NULL) = (decided_by_id IS NULL))`
+- `refund_requests_decided_by_id_fkey`: `FOREIGN KEY (decided_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `refund_requests_first_approved_by_id_fkey`: `FOREIGN KEY (first_approved_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `refund_requests_first_pair`: `CHECK ((first_approved_by_id IS NULL) = (first_approved_at IS NULL))`
+- `refund_requests_invoice_id_fkey`: `FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `refund_requests_not_own`: `CHECK (status::text <> 'approved'::text OR decided_by_id IS NULL OR decided_by_id <> requested_by_id) NOT VALID`
+- `refund_requests_pkey`: `PRIMARY KEY (id)`
+- `refund_requests_reason_check`: `CHECK (reason::text = ANY (ARRAY['not_as_described'::character varying, 'damaged'::character varying, 'missing_item'::character varying, 'duplicate_charge'::character varying, 'goodwill'::character varying, 'other'::character varying]::text[]))`
+- `refund_requests_requested_by_id_fkey`: `FOREIGN KEY (requested_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `refund_requests_status_check`: `CHECK (status::text = ANY (ARRAY['requested'::character varying, 'approved'::character varying, 'rejected'::character varying]::text[]))`
+- `refund_requests_two_people`: `CHECK (first_approved_by_id IS NULL OR decided_by_id IS NULL OR decided_by_id <> first_approved_by_id)`
+
+Indexes (including those backing primary/unique keys):
+
+- `refund_requests_created_scan_idx`: `CREATE INDEX refund_requests_created_scan_idx ON public.refund_requests USING btree (created_at, id)`
+- `refund_requests_decided_by_idx`: `CREATE INDEX refund_requests_decided_by_idx ON public.refund_requests USING btree (decided_by_id)`
+- `refund_requests_first_approved_by_idx`: `CREATE INDEX refund_requests_first_approved_by_idx ON public.refund_requests USING btree (first_approved_by_id)`
+- `refund_requests_invoice_idx`: `CREATE INDEX refund_requests_invoice_idx ON public.refund_requests USING btree (invoice_id, created_at)`
+- `refund_requests_one_open`: `CREATE UNIQUE INDEX refund_requests_one_open ON public.refund_requests USING btree (invoice_id) WHERE ((status)::text = 'requested'::text)`
+- `refund_requests_pkey`: `CREATE UNIQUE INDEX refund_requests_pkey ON public.refund_requests USING btree (id)`
+- `refund_requests_queue_idx`: `CREATE INDEX refund_requests_queue_idx ON public.refund_requests USING btree (status, created_at, id)`
+- `refund_requests_requested_by_idx`: `CREATE INDEX refund_requests_requested_by_idx ON public.refund_requests USING btree (requested_by_id)`
 
 ## relist_settings
 
@@ -2045,6 +3029,180 @@ Relations and constraints:
 Indexes (including those backing primary/unique keys):
 
 - `relist_settings_pkey`: `CREATE UNIQUE INDEX relist_settings_pkey ON public.relist_settings USING btree (id)`
+
+## risk_account_states
+
+| Column                   | PostgreSQL type             | Nullable | Default           |
+| ------------------------ | --------------------------- | -------- | ----------------- |
+| user_id                  | uuid                        | No       | —                 |
+| watched_at               | timestamp(3) with time zone | Yes      | —                 |
+| watched_by_id            | uuid                        | Yes      | —                 |
+| watch_note               | text                        | Yes      | —                 |
+| withdrawals_held_at      | timestamp(3) with time zone | Yes      | —                 |
+| withdrawals_held_reason  | text                        | Yes      | —                 |
+| withdrawals_held_flag_id | uuid                        | Yes      | —                 |
+| suspended_by_rule        | character varying(40)       | Yes      | —                 |
+| updated_at               | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
+
+Relations and constraints:
+
+- `risk_account_states_pkey`: `PRIMARY KEY (user_id)`
+- `risk_account_states_suspended_by_rule_fkey`: `FOREIGN KEY (suspended_by_rule) REFERENCES risk_rules(key) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `risk_account_states_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `risk_account_states_watched_by_id_fkey`: `FOREIGN KEY (watched_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `risk_account_states_withdrawals_held_flag_id_fkey`: `FOREIGN KEY (withdrawals_held_flag_id) REFERENCES risk_flags(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `risk_account_states_pkey`: `CREATE UNIQUE INDEX risk_account_states_pkey ON public.risk_account_states USING btree (user_id)`
+- `risk_account_states_watched_idx`: `CREATE INDEX risk_account_states_watched_idx ON public.risk_account_states USING btree (watched_at DESC, user_id) WHERE (watched_at IS NOT NULL)`
+
+## risk_flags
+
+| Column              | PostgreSQL type             | Nullable | Default                   |
+| ------------------- | --------------------------- | -------- | ------------------------- |
+| id                  | uuid                        | No       | gen_random_uuid()         |
+| user_id             | uuid                        | No       | —                         |
+| rule_key            | character varying(40)       | No       | —                         |
+| severity            | character varying(8)        | No       | —                         |
+| status              | character varying(12)       | No       | 'open'::character varying |
+| auto_action         | character varying(20)       | No       | 'none'::character varying |
+| dedupe_key          | character varying(240)      | No       | —                         |
+| related_user_ids    | uuid[]                      | No       | '{}'::uuid[]              |
+| withdrawal_id       | uuid                        | Yes      | —                         |
+| evidence_ciphertext | bytea                       | No       | —                         |
+| created_at          | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP         |
+| resolved_at         | timestamp(3) with time zone | Yes      | —                         |
+| resolved_by_id      | uuid                        | Yes      | —                         |
+| resolution_note     | text                        | Yes      | —                         |
+
+Relations and constraints:
+
+- `risk_flags_auto_action_check`: `CHECK (auto_action::text = ANY (ARRAY['none'::character varying, 'held'::character varying, 'suspended'::character varying]::text[]))`
+- `risk_flags_check`: `CHECK ((status::text = 'open'::text) = (resolved_at IS NULL))`
+- `risk_flags_dedupe_key_key`: `UNIQUE (dedupe_key)`
+- `risk_flags_pkey`: `PRIMARY KEY (id)`
+- `risk_flags_resolved_by_id_fkey`: `FOREIGN KEY (resolved_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `risk_flags_rule_key_fkey`: `FOREIGN KEY (rule_key) REFERENCES risk_rules(key) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `risk_flags_severity_check`: `CHECK (severity::text = ANY (ARRAY['high'::character varying, 'medium'::character varying, 'low'::character varying]::text[]))`
+- `risk_flags_status_check`: `CHECK (status::text = ANY (ARRAY['open'::character varying, 'dismissed'::character varying, 'actioned'::character varying]::text[]))`
+- `risk_flags_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `risk_flags_withdrawal_id_fkey`: `FOREIGN KEY (withdrawal_id) REFERENCES withdrawals(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `risk_flags_dedupe_key_key`: `CREATE UNIQUE INDEX risk_flags_dedupe_key_key ON public.risk_flags USING btree (dedupe_key)`
+- `risk_flags_pkey`: `CREATE UNIQUE INDEX risk_flags_pkey ON public.risk_flags USING btree (id)`
+- `risk_flags_queue_idx`: `CREATE INDEX risk_flags_queue_idx ON public.risk_flags USING btree (status, severity, created_at DESC, id)`
+- `risk_flags_rule_idx`: `CREATE INDEX risk_flags_rule_idx ON public.risk_flags USING btree (user_id, rule_key, created_at)`
+- `risk_flags_user_idx`: `CREATE INDEX risk_flags_user_idx ON public.risk_flags USING btree (user_id, created_at DESC, id)`
+
+## risk_rules
+
+| Column        | PostgreSQL type             | Nullable | Default           |
+| ------------- | --------------------------- | -------- | ----------------- |
+| key           | character varying(40)       | No       | —                 |
+| enabled       | boolean                     | No       | true              |
+| severity      | character varying(8)        | No       | —                 |
+| action        | character varying(20)       | No       | —                 |
+| params        | jsonb                       | No       | '{}'::jsonb       |
+| revision      | integer                     | No       | 0                 |
+| updated_at    | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
+| updated_by_id | uuid                        | Yes      | —                 |
+
+Relations and constraints:
+
+- `risk_rules_action_check`: `CHECK (action::text = ANY (ARRAY['flag'::character varying, 'hold_withdrawals'::character varying, 'suspend'::character varying]::text[]))`
+- `risk_rules_pkey`: `PRIMARY KEY (key)`
+- `risk_rules_revision_check`: `CHECK (revision >= 0 AND revision < 2147483647)`
+- `risk_rules_severity_check`: `CHECK (severity::text = ANY (ARRAY['high'::character varying, 'medium'::character varying, 'low'::character varying]::text[]))`
+- `risk_rules_updated_by_id_fkey`: `FOREIGN KEY (updated_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `risk_rules_pkey`: `CREATE UNIQUE INDEX risk_rules_pkey ON public.risk_rules USING btree (key)`
+
+## risk_scan_cursors
+
+| Column     | PostgreSQL type             | Nullable | Default           |
+| ---------- | --------------------------- | -------- | ----------------- |
+| source     | character varying(20)       | No       | —                 |
+| last_at    | timestamp(3) with time zone | No       | —                 |
+| last_id    | uuid                        | No       | —                 |
+| updated_at | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
+
+Relations and constraints:
+
+- `risk_scan_cursors_pkey`: `PRIMARY KEY (source)`
+- `risk_scan_cursors_source_check`: `CHECK (source::text = ANY (ARRAY['sessions'::character varying, 'bids'::character varying, 'cancellations'::character varying, 'refunds'::character varying, 'disputes'::character varying]::text[]))`
+
+Indexes (including those backing primary/unique keys):
+
+- `risk_scan_cursors_pkey`: `CREATE UNIQUE INDEX risk_scan_cursors_pkey ON public.risk_scan_cursors USING btree (source)`
+
+## saved_groups
+
+| Column        | PostgreSQL type             | Nullable | Default           |
+| ------------- | --------------------------- | -------- | ----------------- |
+| id            | uuid                        | No       | gen_random_uuid() |
+| name          | character varying(60)       | No       | —                 |
+| filters       | jsonb                       | No       | —                 |
+| created_by_id | uuid                        | No       | —                 |
+| archived_at   | timestamp(3) with time zone | Yes      | —                 |
+| created_at    | timestamp(3) with time zone | No       | now()             |
+
+Relations and constraints:
+
+- `saved_groups_created_by_id_fkey`: `FOREIGN KEY (created_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `saved_groups_pkey`: `PRIMARY KEY (id)`
+
+Indexes (including those backing primary/unique keys):
+
+- `saved_groups_active_name_idx`: `CREATE UNIQUE INDEX saved_groups_active_name_idx ON public.saved_groups USING btree (lower((name)::text)) WHERE (archived_at IS NULL)`
+- `saved_groups_pkey`: `CREATE UNIQUE INDEX saved_groups_pkey ON public.saved_groups USING btree (id)`
+
+## saved_search_matches
+
+| Column          | PostgreSQL type             | Nullable | Default |
+| --------------- | --------------------------- | -------- | ------- |
+| user_id         | uuid                        | No       | —       |
+| lot_id          | uuid                        | No       | —       |
+| saved_search_id | uuid                        | No       | —       |
+| matched_at      | timestamp(3) with time zone | No       | now()   |
+| emailed_at      | timestamp(3) with time zone | Yes      | —       |
+| seen_at         | timestamp(3) with time zone | Yes      | —       |
+
+Relations and constraints:
+
+- `saved_search_matches_lot_id_fkey`: `FOREIGN KEY (lot_id) REFERENCES lots(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `saved_search_matches_pkey`: `PRIMARY KEY (user_id, lot_id)`
+- `saved_search_matches_saved_search_id_fkey`: `FOREIGN KEY (saved_search_id) REFERENCES buyer_saved_searches(id) ON UPDATE RESTRICT ON DELETE CASCADE`
+- `saved_search_matches_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `saved_search_matches_digest_idx`: `CREATE INDEX saved_search_matches_digest_idx ON public.saved_search_matches USING btree (user_id, matched_at) WHERE (emailed_at IS NULL)`
+- `saved_search_matches_lot_idx`: `CREATE INDEX saved_search_matches_lot_idx ON public.saved_search_matches USING btree (lot_id)`
+- `saved_search_matches_pkey`: `CREATE UNIQUE INDEX saved_search_matches_pkey ON public.saved_search_matches USING btree (user_id, lot_id)`
+- `saved_search_matches_search_idx`: `CREATE INDEX saved_search_matches_search_idx ON public.saved_search_matches USING btree (saved_search_id, matched_at DESC, lot_id)`
+- `saved_search_matches_unseen_idx`: `CREATE INDEX saved_search_matches_unseen_idx ON public.saved_search_matches USING btree (user_id, matched_at DESC, lot_id) WHERE (seen_at IS NULL)`
+
+## saved_search_scans
+
+| Column           | PostgreSQL type             | Nullable | Default |
+| ---------------- | --------------------------- | -------- | ------- |
+| lot_id           | uuid                        | No       | —       |
+| schedule_version | integer                     | No       | —       |
+| scanned_at       | timestamp(3) with time zone | No       | now()   |
+
+Relations and constraints:
+
+- `saved_search_scans_lot_id_fkey`: `FOREIGN KEY (lot_id) REFERENCES lots(id) ON UPDATE RESTRICT ON DELETE CASCADE`
+- `saved_search_scans_pkey`: `PRIMARY KEY (lot_id)`
+
+Indexes (including those backing primary/unique keys):
+
+- `saved_search_scans_pkey`: `CREATE UNIQUE INDEX saved_search_scans_pkey ON public.saved_search_scans USING btree (lot_id)`
 
 ## search_index_jobs
 
@@ -2100,7 +3258,7 @@ Indexes (including those backing primary/unique keys):
 
 Relations and constraints:
 
-- `staff_activity_events_kind_check`: `CHECK (kind::text = ANY (ARRAY['withdrawal.review'::character varying, 'bid-cancellation.review'::character varying, 'support.open'::character varying, 'support.reply'::character varying, 'sale.completed'::character varying, 'workspace.changed'::character varying]::text[]))`
+- `staff_activity_events_kind_check`: `CHECK (kind::text = ANY (ARRAY['withdrawal.review'::character varying, 'bid-cancellation.review'::character varying, 'support.open'::character varying, 'support.reply'::character varying, 'sale.completed'::character varying, 'workspace.changed'::character varying, 'bidding.paused'::character varying, 'bidding.resumed'::character varying, 'risk.flag'::character varying, 'email-group.review'::character varying, 'system.disk'::character varying, 'expense.review'::character varying, 'reconciliation.exceptions'::character varying]::text[]))`
 - `staff_activity_events_pkey`: `PRIMARY KEY (id)`
 - `staff_activity_events_source_key_key`: `UNIQUE (source_key)`
 
@@ -2210,19 +3368,26 @@ Indexes (including those backing primary/unique keys):
 | amount_kobo       | bigint                      | No       | —                 |
 | reason_ciphertext | bytea                       | No       | —                 |
 | created_at        | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
+| fee_kobo          | bigint                      | No       | 0                 |
+| request_id        | uuid                        | Yes      | —                 |
+| hammer_kobo       | bigint                      | Yes      | —                 |
 
 Relations and constraints:
 
+- `staff_refund_fee`: `CHECK (fee_kobo >= 0 AND fee_kobo <= amount_kobo)`
+- `staff_refund_hammer`: `CHECK (hammer_kobo IS NULL OR hammer_kobo >= 0 AND hammer_kobo <= amount_kobo)`
 - `staff_refund_positive`: `CHECK (amount_kobo > 0)`
 - `staff_refunds_actor_id_fkey`: `FOREIGN KEY (actor_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `staff_refunds_invoice_id_fkey`: `FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `staff_refunds_pkey`: `PRIMARY KEY (id)`
+- `staff_refunds_request_id_fkey`: `FOREIGN KEY (request_id) REFERENCES refund_requests(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 
 Indexes (including those backing primary/unique keys):
 
 - `staff_refunds_created_at_id_idx`: `CREATE INDEX staff_refunds_created_at_id_idx ON public.staff_refunds USING btree (created_at, id)`
-- `staff_refunds_invoice_id_key`: `CREATE UNIQUE INDEX staff_refunds_invoice_id_key ON public.staff_refunds USING btree (invoice_id)`
+- `staff_refunds_invoice_idx`: `CREATE INDEX staff_refunds_invoice_idx ON public.staff_refunds USING btree (invoice_id, created_at)`
 - `staff_refunds_pkey`: `CREATE UNIQUE INDEX staff_refunds_pkey ON public.staff_refunds USING btree (id)`
+- `staff_refunds_request_id_key`: `CREATE UNIQUE INDEX staff_refunds_request_id_key ON public.staff_refunds USING btree (request_id)`
 
 ## staff_roles
 
@@ -2241,7 +3406,7 @@ Indexes (including those backing primary/unique keys):
 
 Relations and constraints:
 
-- `staff_role_permissions`: `CHECK (permissions <@ ARRAY['dashboard.view'::text, 'inventory.read'::text, 'inventory.write'::text, 'auctions.manage'::text, 'pickup.manage'::text, 'buyers.read'::text, 'buyers.manage'::text, 'support.manage'::text, 'finance.read'::text, 'refunds.manage'::text, 'withdrawals.manage'::text, 'wallet.manage'::text, 'fees.manage'::text, 'bids.cancel'::text, 'audit.read'::text, 'records.archive'::text, 'staff.manage'::text, 'records.purge'::text, 'setup.manage'::text, 'setup.read'::text, 'bids.read'::text, 'storage.manage'::text, 'storage.adjust'::text, 'lots.relist'::text, 'lots.delete'::text] AND revision > 0)`
+- `staff_role_permissions`: `CHECK (permissions <@ ARRAY['dashboard.view'::text, 'inventory.read'::text, 'inventory.write'::text, 'auctions.manage'::text, 'pickup.manage'::text, 'buyers.read'::text, 'buyers.manage'::text, 'support.manage'::text, 'finance.read'::text, 'refunds.manage'::text, 'withdrawals.manage'::text, 'wallet.manage'::text, 'fees.manage'::text, 'bids.cancel'::text, 'audit.read'::text, 'records.archive'::text, 'staff.manage'::text, 'records.purge'::text, 'setup.manage'::text, 'setup.read'::text, 'bids.read'::text, 'storage.manage'::text, 'storage.adjust'::text, 'lots.relist'::text, 'lots.delete'::text, 'batches.read'::text, 'batches.receive'::text, 'batches.manage'::text, 'batches.costs'::text, 'suppliers.read'::text, 'suppliers.bank'::text, 'lots.cost'::text, 'invoices.read'::text, 'invoices.manage'::text, 'refunds.request'::text, 'company.manage'::text, 'risk.read'::text, 'risk.manage'::text, 'buyers.contact'::text, 'buyers.export'::text, 'buyers.email'::text, 'buyers.email_group'::text, 'buyers.email_approve'::text, 'email.templates'::text, 'expenses.read'::text, 'expenses.record'::text, 'expenses.approve'::text, 'expenses.budget'::text, 'reconciliation.manage'::text] AND revision > 0)`
 - `staff_role_root_permissions`: `CHECK (key::text = 'admin'::text AND built_in OR NOT permissions && ARRAY['staff.manage'::text, 'records.purge'::text])`
 - `staff_roles_created_by_id_fkey`: `FOREIGN KEY (created_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `staff_roles_pkey`: `PRIMARY KEY (id)`
@@ -2251,6 +3416,29 @@ Indexes (including those backing primary/unique keys):
 - `staff_roles_archived_at_created_at_id_idx`: `CREATE INDEX staff_roles_archived_at_created_at_id_idx ON public.staff_roles USING btree (archived_at, created_at, id)`
 - `staff_roles_key_key`: `CREATE UNIQUE INDEX staff_roles_key_key ON public.staff_roles USING btree (key)`
 - `staff_roles_pkey`: `CREATE UNIQUE INDEX staff_roles_pkey ON public.staff_roles USING btree (id)`
+
+## strike_reasons
+
+| Column        | PostgreSQL type             | Nullable | Default |
+| ------------- | --------------------------- | -------- | ------- |
+| code          | character varying(24)       | No       | —       |
+| label         | character varying(60)       | No       | —       |
+| position      | integer                     | No       | 0       |
+| archived_at   | timestamp(3) with time zone | Yes      | —       |
+| created_at    | timestamp(3) with time zone | No       | now()   |
+| updated_at    | timestamp(3) with time zone | No       | now()   |
+| updated_by_id | uuid                        | Yes      | —       |
+
+Relations and constraints:
+
+- `strike_reasons_code_check`: `CHECK (code::text ~ '^[a-z][a-z0-9_]{1,23}$'::text)`
+- `strike_reasons_pkey`: `PRIMARY KEY (code)`
+- `strike_reasons_updated_by_id_fkey`: `FOREIGN KEY (updated_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `strike_reasons_active_label_idx`: `CREATE UNIQUE INDEX strike_reasons_active_label_idx ON public.strike_reasons USING btree (lower((label)::text)) WHERE (archived_at IS NULL)`
+- `strike_reasons_pkey`: `CREATE UNIQUE INDEX strike_reasons_pkey ON public.strike_reasons USING btree (code)`
 
 ## strikes
 
@@ -2263,11 +3451,13 @@ Indexes (including those backing primary/unique keys):
 | reason       | text                        | No       | —                 |
 | created_at   | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
 | revoked_at   | timestamp(3) with time zone | Yes      | —                 |
+| reason_code  | character varying(24)       | Yes      | —                 |
 
 Relations and constraints:
 
 - `strikes_issued_by_id_fkey`: `FOREIGN KEY (issued_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `strikes_pkey`: `PRIMARY KEY (id)`
+- `strikes_reason_code_fkey`: `FOREIGN KEY (reason_code) REFERENCES strike_reasons(code) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `strikes_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 
 Indexes (including those backing primary/unique keys):
@@ -2279,28 +3469,35 @@ Indexes (including those backing primary/unique keys):
 
 ## suppliers
 
-| Column        | PostgreSQL type             | Nullable | Default           |
-| ------------- | --------------------------- | -------- | ----------------- |
-| id            | uuid                        | No       | gen_random_uuid() |
-| name          | character varying(120)      | No       | —                 |
-| type          | character varying(24)       | No       | —                 |
-| contact_name  | character varying(120)      | Yes      | —                 |
-| phone         | character varying(20)       | Yes      | —                 |
-| email         | character varying(200)      | Yes      | —                 |
-| payment_terms | character varying(120)      | Yes      | —                 |
-| notes         | character varying(1000)     | Yes      | —                 |
-| active        | boolean                     | No       | true              |
-| created_at    | timestamp(3) with time zone | No       | now()             |
-| updated_at    | timestamp(3) with time zone | No       | now()             |
-| deleted_at    | timestamp(3) with time zone | Yes      | —                 |
+| Column             | PostgreSQL type             | Nullable | Default           |
+| ------------------ | --------------------------- | -------- | ----------------- |
+| id                 | uuid                        | No       | gen_random_uuid() |
+| name               | character varying(120)      | No       | —                 |
+| type               | character varying(24)       | No       | —                 |
+| contact_name       | character varying(120)      | Yes      | —                 |
+| phone              | character varying(20)       | Yes      | —                 |
+| email              | character varying(200)      | Yes      | —                 |
+| payment_terms      | character varying(120)      | Yes      | —                 |
+| notes              | character varying(1000)     | Yes      | —                 |
+| active             | boolean                     | No       | true              |
+| created_at         | timestamp(3) with time zone | No       | now()             |
+| updated_at         | timestamp(3) with time zone | No       | now()             |
+| deleted_at         | timestamp(3) with time zone | Yes      | —                 |
+| phone_ciphertext   | bytea                       | Yes      | —                 |
+| address_ciphertext | bytea                       | Yes      | —                 |
+| bank_ciphertext    | bytea                       | Yes      | —                 |
+| usual_category_ids | uuid[]                      | No       | '{}'::uuid[]      |
+| created_by_id      | uuid                        | Yes      | —                 |
 
 Relations and constraints:
 
+- `suppliers_created_by_id_fkey`: `FOREIGN KEY (created_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `suppliers_pkey`: `PRIMARY KEY (id)`
-- `suppliers_type_check`: `CHECK (type::text = ANY (ARRAY['marketplace_returns'::character varying, 'retailer'::character varying, 'individual'::character varying]::text[]))`
+- `suppliers_type_check`: `CHECK (type::text = ANY (ARRAY['marketplace_returns'::character varying, 'overseas_pallets'::character varying, 'retailer'::character varying, 'individual'::character varying]::text[]))`
 
 Indexes (including those backing primary/unique keys):
 
+- `suppliers_created_by_idx`: `CREATE INDEX suppliers_created_by_idx ON public.suppliers USING btree (created_by_id)`
 - `suppliers_deleted_idx`: `CREATE INDEX suppliers_deleted_idx ON public.suppliers USING btree (deleted_at, id) WHERE (deleted_at IS NOT NULL)`
 - `suppliers_name_key`: `CREATE UNIQUE INDEX suppliers_name_key ON public.suppliers USING btree (lower((name)::text))`
 - `suppliers_order_idx`: `CREATE INDEX suppliers_order_idx ON public.suppliers USING btree (active, name, id)`
@@ -2430,6 +3627,26 @@ Indexes (including those backing primary/unique keys):
 - `support_presence_accepting_expires_at_idx`: `CREATE INDEX support_presence_accepting_expires_at_idx ON public.support_presence USING btree (accepting, expires_at)`
 - `support_presence_pkey`: `CREATE UNIQUE INDEX support_presence_pkey ON public.support_presence USING btree (user_id)`
 
+## unsold_dismissals
+
+| Column       | PostgreSQL type             | Nullable | Default           |
+| ------------ | --------------------------- | -------- | ----------------- |
+| lot_id       | uuid                        | No       | —                 |
+| actor_id     | uuid                        | No       | —                 |
+| dismissed_at | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
+
+Relations and constraints:
+
+- `unsold_dismissals_actor_id_fkey`: `FOREIGN KEY (actor_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `unsold_dismissals_lot_id_fkey`: `FOREIGN KEY (lot_id) REFERENCES lots(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `unsold_dismissals_pkey`: `PRIMARY KEY (lot_id)`
+
+Indexes (including those backing primary/unique keys):
+
+- `unsold_dismissals_actor_idx`: `CREATE INDEX unsold_dismissals_actor_idx ON public.unsold_dismissals USING btree (actor_id)`
+- `unsold_dismissals_pkey`: `CREATE UNIQUE INDEX unsold_dismissals_pkey ON public.unsold_dismissals USING btree (lot_id)`
+- `unsold_dismissals_recent_idx`: `CREATE INDEX unsold_dismissals_recent_idx ON public.unsold_dismissals USING btree (dismissed_at DESC, lot_id DESC)`
+
 ## unsold_relists
 
 | Column        | PostgreSQL type             | Nullable | Default           |
@@ -2455,38 +3672,49 @@ Indexes (including those backing primary/unique keys):
 
 ## users
 
-| Column                | PostgreSQL type             | Nullable | Default                         |
-| --------------------- | --------------------------- | -------- | ------------------------------- |
-| id                    | uuid                        | No       | gen_random_uuid()               |
-| name                  | character varying(120)      | No       | —                               |
-| phone_ciphertext      | bytea                       | Yes      | —                               |
-| phone_hash            | character varying(64)       | Yes      | —                               |
-| email_ciphertext      | bytea                       | Yes      | —                               |
-| email_hash            | character varying(64)       | Yes      | —                               |
-| bvn_ciphertext        | bytea                       | Yes      | —                               |
-| bvn_hash              | character varying(64)       | Yes      | —                               |
-| role                  | character varying(24)       | No       | 'buyer'::character varying      |
-| status                | character varying(24)       | No       | 'active'::character varying     |
-| kyc_status            | character varying(24)       | No       | 'unverified'::character varying |
-| phone_verified_at     | timestamp(3) with time zone | Yes      | —                               |
-| created_at            | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP               |
-| updated_at            | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP               |
-| email_verified_at     | timestamp(3) with time zone | Yes      | —                               |
-| wallet_consented_at   | timestamp(3) with time zone | Yes      | —                               |
-| topup_fee_policy      | character varying(40)       | Yes      | —                               |
-| buyer_password_hash   | text                        | Yes      | —                               |
-| address_ciphertext    | bytea                       | Yes      | —                               |
-| authenticator_enabled | boolean                     | No       | false                           |
-| authenticator_version | integer                     | No       | 0                               |
-| archived_at           | timestamp(3) with time zone | Yes      | —                               |
-| staff_preferences     | jsonb                       | No       | '{}'::jsonb                     |
+| Column                      | PostgreSQL type             | Nullable | Default                         |
+| --------------------------- | --------------------------- | -------- | ------------------------------- |
+| id                          | uuid                        | No       | gen_random_uuid()               |
+| name                        | character varying(120)      | No       | —                               |
+| phone_ciphertext            | bytea                       | Yes      | —                               |
+| phone_hash                  | character varying(64)       | Yes      | —                               |
+| email_ciphertext            | bytea                       | Yes      | —                               |
+| email_hash                  | character varying(64)       | Yes      | —                               |
+| bvn_ciphertext              | bytea                       | Yes      | —                               |
+| bvn_hash                    | character varying(64)       | Yes      | —                               |
+| role                        | character varying(24)       | No       | 'buyer'::character varying      |
+| status                      | character varying(24)       | No       | 'active'::character varying     |
+| kyc_status                  | character varying(24)       | No       | 'unverified'::character varying |
+| phone_verified_at           | timestamp(3) with time zone | Yes      | —                               |
+| created_at                  | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP               |
+| updated_at                  | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP               |
+| email_verified_at           | timestamp(3) with time zone | Yes      | —                               |
+| wallet_consented_at         | timestamp(3) with time zone | Yes      | —                               |
+| topup_fee_policy            | character varying(40)       | Yes      | —                               |
+| buyer_password_hash         | text                        | Yes      | —                               |
+| address_ciphertext          | bytea                       | Yes      | —                               |
+| authenticator_enabled       | boolean                     | No       | false                           |
+| authenticator_version       | integer                     | No       | 0                               |
+| archived_at                 | timestamp(3) with time zone | Yes      | —                               |
+| staff_preferences           | jsonb                       | No       | '{}'::jsonb                     |
+| hidden_from_staff_directory | boolean                     | No       | false                           |
+| saved_search_digest         | boolean                     | No       | true                            |
+| ending_soon_reminders       | boolean                     | No       | true                            |
+| email_status                | character varying(12)       | No       | 'ok'::character varying         |
+| email_status_at             | timestamp(3) with time zone | Yes      | —                               |
+| marketing_opt_in            | boolean                     | No       | false                           |
+| marketing_opt_in_at         | timestamp(3) with time zone | Yes      | —                               |
+| buyer_number                | bigint                      | Yes      | —                               |
+| suspended_until             | timestamp(3) with time zone | Yes      | —                               |
 
 Relations and constraints:
 
 - `archived_user_suspended`: `CHECK (archived_at IS NULL OR status::text = 'suspended'::text)`
 - `users_authenticator_version_check`: `CHECK (authenticator_version >= 0)`
+- `users_buyer_number_key`: `UNIQUE (buyer_number)`
 - `users_bvn_envelope`: `CHECK (bvn_ciphertext IS NULL AND bvn_hash IS NULL OR octet_length(bvn_ciphertext) >= 29 AND bvn_hash::text ~ '^[a-f0-9]{64}$'::text AND bvn_ciphertext IS NOT NULL AND bvn_hash IS NOT NULL)`
 - `users_email_envelope`: `CHECK (email_ciphertext IS NULL AND email_hash IS NULL OR octet_length(email_ciphertext) >= 29 AND email_hash::text ~ '^[a-f0-9]{64}$'::text AND email_ciphertext IS NOT NULL AND email_hash IS NOT NULL)`
+- `users_email_status_check`: `CHECK (email_status::text = ANY (ARRAY['ok'::character varying, 'bounced'::character varying, 'complained'::character varying]::text[]))`
 - `users_email_verification_requires_email`: `CHECK (email_verified_at IS NULL OR email_hash IS NOT NULL)`
 - `users_identity_required`: `CHECK (phone_hash IS NOT NULL OR email_hash IS NOT NULL)`
 - `users_kyc_status_allowed`: `CHECK (kyc_status::text = ANY (ARRAY['unverified'::character varying, 'pending'::character varying, 'verified'::character varying, 'rejected'::character varying]::text[]))`
@@ -2501,11 +3729,16 @@ Relations and constraints:
 Indexes (including those backing primary/unique keys):
 
 - `users_archive_created_idx`: `CREATE INDEX users_archive_created_idx ON public.users USING btree (archived_at, created_at, id)`
+- `users_buyer_created_idx`: `CREATE INDEX users_buyer_created_idx ON public.users USING btree (role, created_at DESC, id DESC)`
+- `users_buyer_number_key`: `CREATE UNIQUE INDEX users_buyer_number_key ON public.users USING btree (buyer_number)`
 - `users_bvn_hash_key`: `CREATE UNIQUE INDEX users_bvn_hash_key ON public.users USING btree (bvn_hash)`
 - `users_email_hash_key`: `CREATE UNIQUE INDEX users_email_hash_key ON public.users USING btree (email_hash)`
+- `users_name_trgm_idx`: `CREATE INDEX users_name_trgm_idx ON public.users USING gin (name gin_trgm_ops)`
 - `users_phone_hash_key`: `CREATE UNIQUE INDEX users_phone_hash_key ON public.users USING btree (phone_hash)`
 - `users_pkey`: `CREATE UNIQUE INDEX users_pkey ON public.users USING btree (id)`
 - `users_role_id_idx`: `CREATE INDEX users_role_id_idx ON public.users USING btree (role, id)`
+- `users_staff_directory_idx`: `CREATE INDEX users_staff_directory_idx ON public.users USING btree (hidden_from_staff_directory, role, id)`
+- `users_suspended_until_idx`: `CREATE INDEX users_suspended_until_idx ON public.users USING btree (suspended_until) WHERE (suspended_until IS NOT NULL)`
 
 ## virtual_accounts
 
@@ -2612,6 +3845,7 @@ Indexes (including those backing primary/unique keys):
 | result_handled_at       | timestamp(3) with time zone | Yes      | —                 |
 | launch_reminded_version | integer                     | Yes      | —                 |
 | live_notified_version   | integer                     | Yes      | —                 |
+| ending_reminded_version | integer                     | Yes      | —                 |
 
 Relations and constraints:
 
@@ -2771,6 +4005,7 @@ Relations and constraints:
 
 Indexes (including those backing primary/unique keys):
 
+- `withdrawals_attempted_idx`: `CREATE INDEX withdrawals_attempted_idx ON public.withdrawals USING btree (attempted_at) WHERE (attempted_at IS NOT NULL)`
 - `withdrawals_hold_id_key`: `CREATE UNIQUE INDEX withdrawals_hold_id_key ON public.withdrawals USING btree (hold_id)`
 - `withdrawals_hold_id_wallet_id_key`: `CREATE UNIQUE INDEX withdrawals_hold_id_wallet_id_key ON public.withdrawals USING btree (hold_id, wallet_id)`
 - `withdrawals_pkey`: `CREATE UNIQUE INDEX withdrawals_pkey ON public.withdrawals USING btree (id)`

@@ -6,7 +6,12 @@ import {
 } from '@nestjs/common';
 import type { ServerResponse } from 'node:http';
 import { ledgerHttpError } from '../ledger/ledger-errors';
-import { storageErrorCodeSchema } from '@auction-ng/shared';
+import {
+  PURCHASE_UNLOCK_REQUIRED,
+  storageErrorCodeSchema,
+  withdrawalConflictCode,
+  withdrawalConflictMessages,
+} from '@auction-ng/shared';
 
 @Catch()
 export class SafeExceptionFilter implements ExceptionFilter {
@@ -47,6 +52,17 @@ export class SafeExceptionFilter implements ExceptionFilter {
         detail.code === 'TWO_FACTOR_INVALID')
         ? detail.code
         : undefined;
+    // Bids and Buy Now ask the buyer to confirm it's them first.
+    const unlock =
+      status === 403 &&
+      detail &&
+      typeof detail === 'object' &&
+      'code' in detail &&
+      detail.code === PURCHASE_UNLOCK_REQUIRED &&
+      'message' in detail &&
+      typeof detail.message === 'string'
+        ? { code: PURCHASE_UNLOCK_REQUIRED, message: detail.message }
+        : undefined;
     // Lot setup forms show this message next to the named field.
     const fieldError =
       (status === 400 || status === 409) &&
@@ -64,6 +80,11 @@ export class SafeExceptionFilter implements ExceptionFilter {
             field: detail.field,
             message: detail.message.slice(0, 300),
           }
+        : undefined;
+    // Withdrawal conflicts with fixed buyer messages (owner, 2026-12-03).
+    const withdrawalConflict =
+      status === 409 && detail && typeof detail === 'object' && 'code' in detail
+        ? withdrawalConflictCode(detail.code)
         : undefined;
     const storageCode =
       status === 409 && detail && typeof detail === 'object' && 'code' in detail
@@ -83,19 +104,27 @@ export class SafeExceptionFilter implements ExceptionFilter {
             : factorCode === 'TWO_FACTOR_INVALID'
               ? 'Check your authenticator or unused recovery code.'
               : undefined) ??
+          unlock?.message ??
+          (withdrawalConflict
+            ? withdrawalConflictMessages[withdrawalConflict]
+            : undefined) ??
           fieldError?.message ??
           ledger?.message ??
           messages[status] ??
           'The request could not be completed.',
         ...(factorCode
           ? { code: factorCode }
-          : fieldError
-            ? { code: fieldError.code, field: fieldError.field }
-            : storageCode
-              ? { code: storageCode }
-              : ledger
-                ? { code: ledger.code }
-                : {}),
+          : unlock
+            ? { code: unlock.code }
+            : withdrawalConflict
+              ? { code: withdrawalConflict }
+              : fieldError
+                ? { code: fieldError.code, field: fieldError.field }
+                : storageCode
+                  ? { code: storageCode }
+                  : ledger
+                    ? { code: ledger.code }
+                    : {}),
       }),
     );
   }

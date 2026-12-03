@@ -7,6 +7,7 @@ import {
   LOT_MAX_PHOTOS,
   LOT_RUN_TIME_PRESETS,
   LOT_TITLE_MAX,
+  SUPPLIER_LABEL_MAX,
   lotFormSchema,
   type LotEditor,
   type LotForm,
@@ -31,13 +32,27 @@ import {
   X,
 } from '@auction-ng/ui/web/icons';
 import { ConditionBadge, DiscountBadge } from '@auction-ng/ui/web/auction';
+import type { BatchesClient } from '@auction-ng/api-client/batches';
+import { BatchSelect } from '../batches/batch-select';
 import { PublishDialog, type PublishRequest } from './publish-dialog';
+import { Dialog } from '@auction-ng/ui/web/dialog';
+import type { LotStage, SupplierLabelConflict } from '@auction-ng/shared';
+const stageLabel: Record<LotStage, string> = {
+  draft: 'Draft',
+  scheduled: 'Scheduled',
+  live: 'Live',
+  sold: 'Sold',
+  unsold: 'Unsold',
+  cancelled: 'Cancelled',
+};
 import { WhereItShows } from './where-it-shows';
 import { conditionLabel, hoursLabel, wat } from './lots-ui';
 
 type Catalogue = ReturnType<typeof createCatalogueClient>;
 type State = {
   title: string;
+  /** Staff-only supplier sticker code. */
+  supplierLabel?: string | null;
   description: string;
   condition: string;
   categoryId: string;
@@ -45,8 +60,11 @@ type State = {
   binId: string | null;
   brandId: string | null;
   supplierId: string | null;
+  batchId: string | null;
   startPriceKobo?: number;
   retailPriceKobo?: number;
+  /** Buy now price; empty means auction only. */
+  fixedPriceKobo?: number | null;
   runTimeMinutes: number;
   details: Record<string, string | number | boolean>;
   included: string[];
@@ -79,6 +97,7 @@ const empty = (): State => ({
   binId: null,
   brandId: null,
   supplierId: null,
+  batchId: null,
   runTimeMinutes: LOT_DEFAULT_RUN_TIME_MINUTES,
   details: {},
   included: [],
@@ -90,6 +109,8 @@ const toForm = (s: State) =>
     ...s,
     startPriceKobo: s.startPriceKobo,
     retailPriceKobo: s.retailPriceKobo ?? 0,
+    fixedPriceKobo: s.fixedPriceKobo || null,
+    supplierLabel: s.supplierLabel?.trim() || null,
   });
 
 /** Browser-side compression: WebP, longest side 2000 px, when it's smaller. */
@@ -128,13 +149,16 @@ export function LotFormPage({
   id,
   client,
   catalogue,
+  batches,
   options,
   go,
   publish,
+  unschedule,
 }: {
   id: string | null;
   client: LotsClient;
   catalogue: Catalogue;
+  batches?: BatchesClient;
   options: LotSetupOptions | undefined;
   go: (path: string) => void;
   /** Present when this staff member may publish (auctions.manage). */
@@ -142,6 +166,12 @@ export function LotFormPage({
     lotId: string,
     expectedUpdatedAt: string,
     request: PublishRequest,
+  ) => Promise<void>;
+  /** Scheduled → Coming soon (no date); releases pre-bids. */
+  unschedule?: (
+    lotId: string,
+    expectedUpdatedAt: string,
+    reason: string,
   ) => Promise<void>;
 }) {
   const [publishing, setPublishing] = useState<'now' | 'later'>();
@@ -159,6 +189,33 @@ export function LotFormPage({
   const [dragIndex, setDragIndex] = useState<number>();
   const [dropOver, setDropOver] = useState(false);
   const [customRun, setCustomRun] = useState(false);
+  // Duplicate supplier labels (owner decision 2026-12-01): checked as staff
+  // leave the field; a code already on another item blocks saving.
+  const [labelConflicts, setLabelConflicts] = useState<SupplierLabelConflict[]>(
+    [],
+  );
+  const [labelPreview, setLabelPreview] = useState<SupplierLabelConflict>();
+  const labelAsked = useRef('');
+  async function checkLabel() {
+    const label = (stateRef.current.supplierLabel ?? '')
+      .trim()
+      .replace(/\s+/g, ' ');
+    labelAsked.current = label;
+    if (!label || !/^[A-Za-z0-9 ./_-]+$/.test(label)) {
+      setLabelConflicts([]);
+      return;
+    }
+    try {
+      const result = await client.supplierLabelCheck(
+        label,
+        editorRef.current?.id,
+      );
+      if (labelAsked.current === label) setLabelConflicts(result.conflicts);
+    } catch {
+      // The save itself still refuses a duplicate; a missed check is harmless.
+    }
+  }
+  const labelTaken = labelConflicts.length > 0;
   const [now, setNow] = useState(() => Date.now());
   const queue = useRef(Promise.resolve());
   const stateRef = useRef(state);
@@ -200,6 +257,33 @@ export function LotFormPage({
       )
       .finally(() => setLoading(false));
   }, [id, client]);
+
+  // New lots start at the batch they were opened from, or the last one used.
+  useEffect(() => {
+    if (id || !batches) return;
+    let active = true;
+    const wanted = new URLSearchParams(window.location.search).get('batch');
+    void batches
+      .picker(wanted ? { id: wanted } : {})
+      .then(async (r) => {
+        const target = wanted ?? r.lastUsedId;
+        const batch =
+          r.items.find((b) => b.id === target) ??
+          (target
+            ? (await batches.picker({ id: target })).items[0]
+            : undefined);
+        if (active && batch && batch.status !== 'closed')
+          setState((s) =>
+            s.locationId
+              ? s
+              : { ...s, locationId: batch.locationId, batchId: batch.id },
+          );
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [id, batches]);
 
   const category = options?.categories.find((c) => c.id === state.categoryId);
   // Main category first, then its subcategories in a second dropdown
@@ -273,6 +357,12 @@ export function LotFormPage({
     (reason: 'auto' | 'button') =>
       enqueue(async () => {
         const parsed = toForm(stateRef.current);
+        // New lots can't be saved without a batch.
+        if (parsed.success && !parsed.data.batchId && !editorRef.current) {
+          if (reason === 'auto') return;
+          setErrors({ batchId: 'Pick the batch this item came from.' });
+          throw new Error('invalid');
+        }
         if (!parsed.success) {
           if (reason === 'button') {
             const e: Record<string, string> = {};
@@ -324,11 +414,13 @@ export function LotFormPage({
     [client, enqueue],
   );
 
+  const labelTakenRef = useRef(false);
+  labelTakenRef.current = labelConflicts.length > 0;
   // Autosave as a draft every 30 seconds once the minimum fields are valid.
   useEffect(() => {
     if (!editable) return;
     const t = setInterval(() => {
-      if (dirty && toForm(stateRef.current).success)
+      if (dirty && !labelTakenRef.current && toForm(stateRef.current).success)
         void save('auto').catch(() => undefined);
     }, AUTOSAVE_MS);
     return () => clearInterval(t);
@@ -693,10 +785,56 @@ export function LotFormPage({
   ).toISOString();
   const runLocked = !!locks?.runTimeLocked;
   const priceLocked = !!locks?.priceLocked;
+  // The same people who may publish (auctions.manage) set Buy now prices.
+  const canSetBuyNow = !!publish;
 
   return (
     <div className="lv-lots">
       {dialog}
+      <Dialog
+        open={!!labelPreview}
+        title={labelPreview ? labelPreview.lotNumber : 'Item'}
+        presentation="drawer"
+        onClose={() => setLabelPreview(undefined)}
+      >
+        {labelPreview && (
+          <div className="lv-label-preview">
+            <img
+              src={productImageSource(labelPreview.thumbnailUrl ?? '')}
+              alt=""
+              loading="lazy"
+            />
+            <h3>{labelPreview.title}</h3>
+            <dl>
+              <div>
+                <dt>Supplier label</dt>
+                <dd>{labelAsked.current}</dd>
+              </div>
+              <div>
+                <dt>Stage</dt>
+                <dd>{stageLabel[labelPreview.stage]}</dd>
+              </div>
+              <div>
+                <dt>Supplier</dt>
+                <dd>{labelPreview.supplierName ?? 'Not set'}</dd>
+              </div>
+            </dl>
+            <div className="lv-label-preview-actions">
+              <a
+                className="agn-button agn-button--secondary agn-button--medium"
+                href={`/lots/${labelPreview.id}`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Open in new tab
+              </a>
+              <Button onClick={() => setLabelPreview(undefined)}>
+                Back to my form
+              </Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
       {publishing && publish && editor && (
         <PublishDialog
           lotNumber={editor.lotNumber}
@@ -911,6 +1049,52 @@ export function LotFormPage({
               error={errors.title}
               onChange={(e) => set('title', e.target.value)}
             />
+            <Input
+              label="Supplier label (optional)"
+              value={state.supplierLabel ?? ''}
+              maxLength={SUPPLIER_LABEL_MAX}
+              disabled={!editable}
+              hint="The code on the sticker the item arrived with, so the warehouse can find it. Staff only; buyers never see it."
+              error={errors.supplierLabel}
+              onChange={(e) => {
+                set('supplierLabel', e.target.value || null);
+                setLabelConflicts([]);
+              }}
+              onBlur={() => void checkLabel()}
+            />
+            {labelTaken && (
+              <div className="lv-label-taken" role="alert">
+                <p>
+                  <TriangleAlert size={18} aria-hidden="true" />
+                  <span>
+                    <strong>
+                      {labelAsked.current} is already used on{' '}
+                      {labelConflicts.length === 1
+                        ? 'another item'
+                        : `${labelConflicts.length} items`}
+                      .
+                    </strong>{' '}
+                    Each supplier label can belong to one item only. Change the
+                    code, or check the item below.
+                  </span>
+                </p>
+                <ul>
+                  {labelConflicts.map((c) => (
+                    <li key={c.id}>
+                      <span>
+                        <b>{c.lotNumber}</b> · {c.title} · {stageLabel[c.stage]}
+                      </span>
+                      <Button
+                        variant="secondary"
+                        onClick={() => setLabelPreview(c)}
+                      >
+                        View item
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <div className="lv-lot-grid2">
               <Select
                 label="Category"
@@ -1127,6 +1311,21 @@ export function LotFormPage({
                 error={errors.retailPriceKobo}
                 onAmountChange={(k) => set('retailPriceKobo', k)}
               />
+              <NairaInput
+                key={`buy-now-${editor?.id ?? 'new'}`}
+                label="Buy now price (₦, optional)"
+                initialValue={
+                  state.fixedPriceKobo ? String(state.fixedPriceKobo / 100) : ''
+                }
+                disabled={!editable || priceLocked || !canSetBuyNow}
+                hint={
+                  canSetBuyNow
+                    ? 'Leave empty for auction only. Buyers pay this price plus 7.5% tax.'
+                    : 'Only staff who manage auctions can set a Buy now price.'
+                }
+                error={errors.fixedPriceKobo}
+                onAmountChange={(k) => set('fixedPriceKobo', k ?? null)}
+              />
             </div>
           </section>
 
@@ -1146,6 +1345,8 @@ export function LotFormPage({
                 onChange={(e) => {
                   set('locationId', e.target.value);
                   set('binId', null);
+                  // A new lot's batch belongs to its location.
+                  if (!editor?.lot.batchId) set('batchId', null);
                 }}
               >
                 <option value="">Choose a pickup location</option>
@@ -1162,21 +1363,22 @@ export function LotFormPage({
                 error={errors.binId}
                 onChange={(v) => set('binId', v)}
               />
-              <Select
-                label="Supplier (optional)"
-                value={state.supplierId ?? ''}
-                disabled={!editable}
-                error={errors.supplierId}
-                onChange={(e) => set('supplierId', e.target.value || null)}
-                hint="Batches and unit cost come with Inventory batches."
-              >
-                <option value="">No supplier</option>
-                {options?.suppliers.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </Select>
+              {batches ? (
+                <BatchSelect
+                  client={batches}
+                  locationId={state.locationId}
+                  value={state.batchId}
+                  preselect={!id && !editor}
+                  disabled={!editable || !!locks?.locationLocked}
+                  error={errors.batchId}
+                  onChange={(v) => set('batchId', v)}
+                />
+              ) : (
+                <p className="agn-hint">
+                  Your role can’t pick batches, so it can’t add lots. Ask an
+                  admin.
+                </p>
+              )}
             </div>
           </section>
         </div>
@@ -1255,25 +1457,39 @@ export function LotFormPage({
               <div className="lv-lot-publishbar">
                 <div className="lv-lot-publishbtns">
                   <Button
-                    disabled={!editable || saving || blocking > 0 || uploading}
+                    disabled={
+                      !editable ||
+                      saving ||
+                      blocking > 0 ||
+                      uploading ||
+                      labelTaken
+                    }
                     onClick={() => void openPublish('now')}
                   >
                     <Send size={16} aria-hidden="true" /> Publish
                   </Button>
                   <Button
                     variant="secondary"
-                    disabled={!editable || saving || blocking > 0 || uploading}
+                    disabled={
+                      !editable ||
+                      saving ||
+                      blocking > 0 ||
+                      uploading ||
+                      labelTaken
+                    }
                     onClick={() => void openPublish('later')}
                   >
                     <CalendarClock size={16} aria-hidden="true" /> Schedule
                   </Button>
                 </div>
                 <small>
-                  {blocking > 0
-                    ? `Finish the ${blocking} ${blocking === 1 ? 'item' : 'items'} in Ready to publish first.`
-                    : uploading
-                      ? 'Wait for the photos to finish uploading.'
-                      : 'Publish goes live in about a minute; Schedule picks a time. Both save your changes first.'}
+                  {labelTaken
+                    ? 'Change the supplier label to save or publish.'
+                    : blocking > 0
+                      ? `Finish the ${blocking} ${blocking === 1 ? 'item' : 'items'} in Ready to publish first.`
+                      : uploading
+                        ? 'Wait for the photos to finish uploading.'
+                        : 'Publish goes live in about a minute; Schedule picks a time. Both save your changes first.'}
                 </small>
               </div>
             )}
@@ -1281,7 +1497,7 @@ export function LotFormPage({
               <Button
                 variant={canOfferPublish ? 'secondary' : 'primary'}
                 busy={saving}
-                disabled={!editable}
+                disabled={!editable || labelTaken}
                 onClick={() =>
                   void save('button')
                     .then(() => {
@@ -1323,6 +1539,15 @@ export function LotFormPage({
               run={enqueue}
               onEditor={setEditor}
               onSchedule={() => void openPublish('later')}
+              onUnschedule={
+                unschedule && editor
+                  ? async (reason) => {
+                      const latest = await client.editor(editor.id);
+                      await unschedule(editor.id, latest.updatedAt, reason);
+                      setEditor(await client.editor(editor.id));
+                    }
+                  : undefined
+              }
             />
           )}
 
@@ -1387,6 +1612,9 @@ export function LotFormPage({
                   <s>{formatNaira(state.retailPriceKobo)}</s>
                 ) : null}
               </p>
+              {state.fixedPriceKobo ? (
+                <p>Buy now {formatNaira(state.fixedPriceKobo)}</p>
+              ) : null}
               <p>0 bids · {hoursLabel(state.runTimeMinutes)}</p>
             </div>
           </section>
@@ -1456,6 +1684,9 @@ function TagEditor({
   );
 }
 
+// Bin label scanning is hidden until the warehouse scans bins (owner request
+// 2026-12-01); the dropdown lists every bin at the chosen pickup centre.
+const BIN_SCAN_ENABLED = false;
 /** Bin dropdown for the chosen location, or scan its QR label (LVBIN:code:bin). */
 function BinPicker({
   location,
@@ -1499,7 +1730,7 @@ function BinPicker({
           </option>
         ))}
       </Select>
-      {location && !disabled && (
+      {BIN_SCAN_ENABLED && location && !disabled && (
         <Input
           label="Or scan the bin label"
           value={scan}

@@ -1,12 +1,15 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
   allowedLotActions,
+  batchPickProblem,
   duplicateLotFields,
   fromLedgerKobo,
   LOT_EXPORT_MAX_ROWS,
@@ -17,8 +20,10 @@ import {
   lotBulkResultSchema,
   lotBulkSchema,
   lotCsvHeaders,
+  LIVE_DELETE_HAS_BIDS,
   lotDeleteRule,
   lotDeleteSchema,
+  lotPurgeSchema,
   lotComingSoonInputSchema,
   lotEditLocks,
   lotEditorSchema,
@@ -42,6 +47,8 @@ import {
   type LotCsvField,
   type LotForm,
   type LotStage,
+  supplierLabelCheckInputSchema,
+  supplierLabelCheckSchema,
 } from '@auction-ng/shared';
 import type { Prisma } from '../generated/prisma/client';
 import { staffAccess } from '../auth/staff-access';
@@ -53,7 +60,13 @@ import {
   publishProblems,
 } from '../lot-setup/publish-rules';
 import { decryptPii, encryptPii } from '../security/pii';
-import { pageIds, rowDetails, summary, tabCounts } from './lots-query';
+import {
+  pageIds,
+  rowDetails,
+  STAGE_SQL,
+  summary,
+  tabCounts,
+} from './lots-query';
 
 type Tx = Prisma.TransactionClient;
 const isUniqueViolation = (error: unknown) =>
@@ -72,6 +85,28 @@ async function inOrder<T extends unknown[]>(
 }
 // Conflicts carry their message to the form (the error filter keeps field errors).
 const conflict = (message: string) => fieldError('form', message, 409);
+type LotDeleteInput = z.infer<typeof lotDeleteSchema>;
+/**
+ * Request bodies and queries: a Zod failure becomes a 400 field error the
+ * form can show next to the field ("lot.title" → "title"), not a 500.
+ */
+function parseLotInput<T extends z.ZodType>(
+  schema: T,
+  input: unknown,
+): z.output<T> {
+  const result = schema.safeParse(input);
+  if (result.success) return result.data;
+  const issue = result.error.issues[0];
+  const path = (issue?.path ?? []).map(String);
+  const field = (path[0] === 'lot' ? path.slice(1) : path).join('.') || 'form';
+  throw fieldError(
+    /^[a-zA-Z][a-zA-Z0-9.]{0,60}$/.test(field) ? field : 'form',
+    issue?.message && !issue.message.startsWith('Invalid')
+      ? issue.message
+      : 'Check this field and try again.',
+    400,
+  );
+}
 // Excel needs the UTF-8 byte-order mark to show ₦ and accents correctly.
 const BOM = String.fromCharCode(0xfeff);
 type Access = Awaited<ReturnType<typeof staffAccess>>;
@@ -114,7 +149,9 @@ const activityLabels: Record<string, string> = {
   'lots.photos_updated': 'Photos changed',
   'lots.image_added': 'Photo added',
   'lots.scheduled': 'Scheduled to publish',
+  'lots.unscheduled': 'Moved back to Coming soon (no date)',
   'lots.upcoming_cancelled': 'Scheduled publish cancelled',
+  'lots.written_off': 'Written off',
   'lots.archived': 'Archived',
   'lots.unarchived': 'Taken out of the archive',
   'lots.deleted': 'Deleted',
@@ -124,6 +161,8 @@ const activityLabels: Record<string, string> = {
   'lots.imported': 'Imported from CSV',
   'lots.unsold_auto_relisted': 'Relisted automatically',
   'lots.unsold_relisted': 'Relisted by staff',
+  'lots.unsold_dismissed': 'Deleted from Unsold review',
+  'lots.unsold_restored': 'Restored to Unsold review',
   'lots.fixed_price_updated': 'Buy now price changed',
   'lots.top_deal_updated': 'Top Deals changed',
   'lots.bidders_viewed': 'Bidder names viewed',
@@ -150,9 +189,79 @@ async function audit(
   });
 }
 
+/**
+ * Other items already using a supplier label (owner decision 2026-12-01):
+ * one code, one item, whatever the supplier or stage. Deleted lots don't
+ * count, and neither do earlier or later relists of the same physical item
+ * (a relist carries the item's sticker onto a new lot).
+ */
+export async function supplierLabelConflicts(
+  tx: Tx,
+  label: string,
+  exceptId: string | null,
+) {
+  return tx.$queryRaw<
+    {
+      id: string;
+      lot_number: string;
+      title: string;
+      stage: string;
+      supplier_name: string | null;
+      thumbnail_url: string | null;
+    }[]
+  >`
+    WITH RECURSIVE same_item(id) AS (
+      SELECT ${exceptId}::uuid WHERE ${exceptId}::uuid IS NOT NULL
+      UNION
+      SELECT CASE WHEN r.lot_id = s.id THEN r.relist_lot_id ELSE r.lot_id END
+      FROM unsold_relists r JOIN same_item s
+        ON r.lot_id = s.id OR r.relist_lot_id = s.id
+    )
+    SELECT l.id::text, l.lot_number, l.title, ${STAGE_SQL} AS stage,
+      sp.name AS supplier_name,
+      (SELECT COALESCE(i.thumbnail_url, i.url) FROM lot_images i
+        WHERE i.lot_id = l.id ORDER BY i.sort_order LIMIT 1) AS thumbnail_url
+    FROM lots l
+    LEFT JOIN lot_settlements s ON s.lot_id = l.id
+    LEFT JOIN suppliers sp ON sp.id = l.supplier_id
+    WHERE l.supplier_label IS NOT NULL
+      AND lower(l.supplier_label) = lower(${label})
+      AND l.deleted_at IS NULL
+      AND l.id NOT IN (SELECT id FROM same_item)
+    ORDER BY l.created_at DESC
+    LIMIT 10`;
+}
+async function assertSupplierLabelFree(
+  tx: Tx,
+  label: string | null,
+  exceptId: string | null,
+) {
+  if (!label) return;
+  const [clash] = await supplierLabelConflicts(tx, label, exceptId);
+  if (clash) throw supplierLabelTaken(label, clash.lot_number);
+}
+function supplierLabelTaken(label: string, lotNumber?: string) {
+  return fieldError(
+    'supplierLabel',
+    lotNumber
+      ? `Supplier label ${label} is already used on ${lotNumber}. Each code can belong to one item only. Check the sticker, or change the code on that item first.`
+      : `Supplier label ${label} is already used on another item. Each code can belong to one item only.`,
+    409,
+  );
+}
+/** A race past the check above hits the partial unique index instead. */
+function isSupplierLabelClash(error: unknown) {
+  const e = error as { meta?: unknown; message?: string };
+  return (
+    String(e?.message ?? '').includes('lots_supplier_label_active_uniq') ||
+    JSON.stringify(e?.meta ?? '').includes('lots_supplier_label_active_uniq')
+  );
+}
+
 function formOf(lot: LotRow): LotForm {
   return {
     title: lot.title,
+    supplierLabel: lot.supplierLabel,
     description: lot.description,
     condition: lot.condition as LotForm['condition'],
     categoryId: lot.categoryId,
@@ -160,8 +269,11 @@ function formOf(lot: LotRow): LotForm {
     binId: lot.binId,
     brandId: lot.brandId,
     supplierId: lot.supplierId,
+    batchId: lot.batchId,
     startPriceKobo: fromLedgerKobo(lot.startPriceKobo),
     retailPriceKobo: fromLedgerKobo(lot.retailPriceKobo),
+    fixedPriceKobo:
+      lot.fixedPriceKobo === null ? null : fromLedgerKobo(lot.fixedPriceKobo),
     // Drafts keep their chosen run time; once scheduled, the real start and
     // end (set by scheduling, relists or extensions) are the run time.
     runTimeMinutes: Math.min(
@@ -262,8 +374,30 @@ export class LotsAdminService {
 
   // ----------------------------------------------------------- list ----
 
+  /** Live duplicate check for the lot form's supplier label field. */
+  async supplierLabelCheck(actorId: string, input: unknown) {
+    const v = parseLotInput(supplierLabelCheckInputSchema, input);
+    return this.db.$transaction(async (tx) => {
+      await this.access(tx, actorId, 'inventory.read');
+      const rows = await supplierLabelConflicts(
+        tx,
+        v.label.replace(/\s+/g, ' '),
+        v.lotId ?? null,
+      );
+      return supplierLabelCheckSchema.parse({
+        conflicts: rows.map((r) => ({
+          id: r.id,
+          lotNumber: r.lot_number,
+          title: r.title,
+          stage: r.stage,
+          supplierName: r.supplier_name,
+          thumbnailUrl: r.thumbnail_url,
+        })),
+      });
+    });
+  }
   async list(actorId: string, input: unknown) {
-    const f = lotListQuerySchema.parse(input);
+    const f = parseLotInput(lotListQuerySchema, input);
     return this.db.$transaction(async (tx) => {
       const access = await this.access(tx, actorId, 'inventory.read');
       const canSeeDeleted = access.permissions.includes('records.purge');
@@ -284,6 +418,7 @@ export class LotsAdminService {
           return {
             id: r.id,
             lotNumber: r.lot_number,
+            supplierLabel: r.supplier_label,
             title: r.title,
             thumbnailUrl: r.thumbnail_url,
             categoryName: r.category_name,
@@ -292,6 +427,7 @@ export class LotsAdminService {
             locationName: r.location_name,
             locationCode: r.location_code,
             binCode: r.bin_code,
+            batchCode: r.batch_code,
             stage: r.stage,
             archived: !!r.archived_at,
             deleted: !!r.deleted_at,
@@ -373,8 +509,8 @@ export class LotsAdminService {
   }
 
   async saveView(actorId: string, input: unknown) {
-    const v = lotViewSaveSchema.parse(input);
-    lotListQuerySchema.partial().parse(v.query);
+    const v = parseLotInput(lotViewSaveSchema, input);
+    parseLotInput(lotListQuerySchema.partial(), v.query);
     return this.db.$transaction(async (tx) => {
       await this.access(tx, actorId, 'inventory.read');
       if ((await tx.staffLotView.count({ where: { userId: actorId } })) >= 20)
@@ -416,7 +552,7 @@ export class LotsAdminService {
   }
 
   async savePreferences(actorId: string, input: unknown) {
-    const prefs = lotPreferencesSchema.parse(input);
+    const prefs = parseLotInput(lotPreferencesSchema, input);
     return this.db.$transaction(async (tx) => {
       const access = await this.access(tx, actorId, 'inventory.read');
       const current = (access.user.staffPreferences ?? {}) as Record<
@@ -489,6 +625,7 @@ export class LotsAdminService {
           bin: true,
           brand: true,
           supplier: true,
+          batch: { include: { stats: true } },
           createdBy: { select: { id: true, name: true } },
         },
       });
@@ -520,6 +657,9 @@ export class LotsAdminService {
             }),
         );
       const bids = await tx.bid.count({ where: { lotId: id } });
+      const unitCost = access.permissions.includes('lots.cost')
+        ? await tx.lotCost.findUnique({ where: { lotId: id } })
+        : null;
       let leader: { name: string; pastWins: number; strikes: number } | null =
         null;
       if (top && ['admin', 'manager'].includes(access.user.role)) {
@@ -612,6 +752,18 @@ export class LotsAdminService {
         binCode: lot.bin?.code ?? null,
         brandName: lot.brand?.name ?? null,
         supplierName: lot.supplier?.name ?? null,
+        batch: lot.batch
+          ? { id: lot.batch.id, code: lot.batch.code, name: lot.batch.name }
+          : null,
+        unitCostKobo: access.permissions.includes('lots.cost')
+          ? kobo(unitCost?.unitCostKobo)
+          : null,
+        unitCostIsEstimate:
+          !!lot.batch &&
+          lot.batch.status !== 'closed' &&
+          (lot.batch.stats?.lotsCount ?? 0) <
+            (lot.batch.itemsReceived ?? lot.batch.itemsExpected),
+        writtenOffAt: lot.writtenOffAt?.toISOString() ?? null,
         startsAt: lot.startAt.toISOString(),
         endsAt: lot.endAt.toISOString(),
         currentPriceKobo: kobo(lot.settlement?.hammerKobo ?? top?.amountKobo),
@@ -638,7 +790,7 @@ export class LotsAdminService {
   }
 
   async bids(actorId: string, id: string, input: unknown) {
-    const { cursor } = pageSchema.parse(input);
+    const { cursor } = parseLotInput(pageSchema, input);
     const offset = offsetCursor.read(cursor);
     return this.db.$transaction(async (tx) => {
       const access = await this.access(tx, actorId, 'inventory.read');
@@ -681,7 +833,7 @@ export class LotsAdminService {
   }
 
   async watchers(actorId: string, id: string, input: unknown) {
-    const { cursor } = pageSchema.parse(input);
+    const { cursor } = parseLotInput(pageSchema, input);
     const offset = offsetCursor.read(cursor);
     return this.db.$transaction(async (tx) => {
       const access = await this.access(tx, actorId, 'inventory.read');
@@ -706,7 +858,7 @@ export class LotsAdminService {
   }
 
   async activity(actorId: string, id: string, input: unknown) {
-    const { cursor } = pageSchema.parse(input);
+    const { cursor } = parseLotInput(pageSchema, input);
     const offset = offsetCursor.read(cursor);
     return this.db.$transaction(async (tx) => {
       const access = await this.access(tx, actorId, 'inventory.read');
@@ -804,6 +956,58 @@ export class LotsAdminService {
       throw fieldError('supplierId', 'Pick a supplier from the list.', 400);
   }
 
+  /**
+   * Every new lot needs a batch (owner decision 2026-11-24). Lots older than
+   * batches may stay without one, but a batch is never removed. The supplier
+   * always follows the batch.
+   */
+  private async withBatch(
+    tx: Tx,
+    lot: LotForm,
+    before: { batchId: string | null } | null,
+  ): Promise<LotForm> {
+    if (!lot.batchId) {
+      if (before && !before.batchId) return lot;
+      throw fieldError(
+        'batchId',
+        before
+          ? 'This lot must stay in a batch. Pick another batch instead.'
+          : 'Pick the batch this item came from. Add the batch first if it isn’t here.',
+        400,
+      );
+    }
+    // An unchanged batch isn't locked, so an edit never waits for it.
+    if (lot.batchId === before?.batchId) {
+      const same = await tx.batch.findUniqueOrThrow({
+        where: { id: lot.batchId },
+        select: { supplierId: true },
+      });
+      return { ...lot, supplierId: same.supplierId };
+    }
+    // Both batches stay open until this lot is saved.
+    for (const id of [lot.batchId, before?.batchId].sort())
+      if (id)
+        await tx.$queryRaw`SELECT id FROM batches WHERE id = ${id}::uuid FOR NO KEY UPDATE`;
+    const batch = await tx.batch.findUnique({ where: { id: lot.batchId } });
+    if (!batch || batch.deletedAt)
+      throw fieldError('batchId', 'Pick an active batch from the list.', 400);
+    const problem = batchPickProblem({
+      status: batch.status,
+      locationId: batch.locationId,
+      lotLocationId: lot.locationId,
+    });
+    if (problem) throw fieldError('batchId', problem, 400);
+    if (before?.batchId) {
+      const old = await tx.batch.findUnique({ where: { id: before.batchId } });
+      if (old?.status === 'closed')
+        throw fieldError(
+          'batchId',
+          'Its batch is closed, so its cost can’t move. Reopen that batch first.',
+        );
+    }
+    return { ...lot, supplierId: batch.supplierId };
+  }
+
   /** Create (id null) or edit a lot. Locked fields can't change. */
   /** A twin request with the same key returns the first one's result. */
   async save(actorId: string, id: string | null, input: unknown) {
@@ -811,7 +1015,7 @@ export class LotsAdminService {
       return await this.saveOnce(actorId, id, input);
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;
-      const v = lotSaveSchema.parse(input);
+      const v = parseLotInput(lotSaveSchema, input);
       const prior = await this.db.idempotencyKey.findUnique({
         where: {
           scope_key: {
@@ -830,7 +1034,7 @@ export class LotsAdminService {
   }
 
   private async saveOnce(actorId: string, id: string | null, input: unknown) {
-    const v = lotSaveSchema.parse(input);
+    const v = parseLotInput(lotSaveSchema, input);
     const requestHash = createHash('sha256')
       .update(
         JSON.stringify({
@@ -842,7 +1046,16 @@ export class LotsAdminService {
       .digest('hex');
     return this.db.$transaction(
       async (tx) => {
-        await this.access(tx, actorId, 'inventory.write');
+        const access = await this.access(tx, actorId, 'inventory.write');
+        // Buy now prices are set by staff who manage auctions, as in Unsold
+        // review and the fixed-price endpoint.
+        const buyNowDenied = () =>
+          fieldError(
+            'fixedPriceKobo',
+            'Only staff who manage auctions can set a Buy now price.',
+            409,
+          );
+        const canSetBuyNow = access.permissions.includes('auctions.manage');
         const replay = await this.replay(
           tx,
           'lot-save',
@@ -853,20 +1066,30 @@ export class LotsAdminService {
         if (replay) return lotEditorSchema.parse(replay);
         let result;
         if (!id) {
-          await this.checkReferences(tx, v.lot, null);
+          const lot = await this.withBatch(tx, v.lot, null);
+          if (lot.fixedPriceKobo !== null && !canSetBuyNow)
+            throw buyNowDenied();
+          await this.checkReferences(tx, lot, null);
+          await assertSupplierLabelFree(tx, lot.supplierLabel, null);
           const now = new Date();
-          const row = await tx.lot.create({
-            data: {
-              ...this.data(v.lot),
-              status: 'draft',
-              createdById: actorId,
-              startAt: now,
-              endAt: new Date(now.getTime() + v.lot.runTimeMinutes * 60_000),
-            },
-            include: { settlement: true, images: true },
-          });
+          const row = await tx.lot
+            .create({
+              data: {
+                ...this.data(lot),
+                status: 'draft',
+                createdById: actorId,
+                startAt: now,
+                endAt: new Date(now.getTime() + v.lot.runTimeMinutes * 60_000),
+              },
+              include: { settlement: true, images: true },
+            })
+            .catch((error: unknown) => {
+              if (lot.supplierLabel && isSupplierLabelClash(error))
+                throw supplierLabelTaken(lot.supplierLabel);
+              throw error;
+            });
           result = (await this.editorOf(tx, row)).editor;
-          await audit(tx, actorId, 'lots.created', row.id, null, v.lot);
+          await audit(tx, actorId, 'lots.created', row.id, null, lot);
         } else {
           const before = await this.lockLot(tx, id);
           if (before.deletedAt) throw new NotFoundException('Lot not found.');
@@ -879,13 +1102,22 @@ export class LotsAdminService {
           if (!locks.editable || before.archivedAt)
             throw conflict(locks.reason ?? 'Archived lots can’t be edited.');
           const old = formOf(before);
-          const changed = (Object.keys(v.lot) as (keyof LotForm)[]).filter(
-            (k) => JSON.stringify(v.lot[k]) !== JSON.stringify(old[k]),
+          // Never wait for a batch while holding a live lot.
+          if (locks.locationLocked && v.lot.batchId !== before.batchId)
+            throw fieldError(
+              'batchId',
+              'The batch can’t change while a lot is live or has bids.',
+            );
+          const lot = await this.withBatch(tx, v.lot, before);
+          const changed = (Object.keys(lot) as (keyof LotForm)[]).filter(
+            (k) => JSON.stringify(lot[k]) !== JSON.stringify(old[k]),
           );
           const blocked = changed.filter(
             (k) =>
               (locks.priceLocked &&
-                (k === 'startPriceKobo' || k === 'retailPriceKobo')) ||
+                (k === 'startPriceKobo' ||
+                  k === 'retailPriceKobo' ||
+                  k === 'fixedPriceKobo')) ||
               (locks.runTimeLocked && k === 'runTimeMinutes') ||
               (locks.categoryLocked && k === 'categoryId') ||
               (locks.locationLocked && k === 'locationId'),
@@ -896,7 +1128,11 @@ export class LotsAdminService {
               locks.reason ?? 'This can’t change now.',
               409,
             );
-          await this.checkReferences(tx, v.lot, before.binId);
+          if (changed.includes('fixedPriceKobo') && !canSetBuyNow)
+            throw buyNowDenied();
+          await this.checkReferences(tx, lot, before.binId);
+          if (changed.includes('supplierLabel'))
+            await assertSupplierLabelFree(tx, lot.supplierLabel, id);
           // Only a draft's end follows its run time; scheduled and live lots
           // keep the times the scheduler or bid engine set.
           const timing =
@@ -907,20 +1143,26 @@ export class LotsAdminService {
                   ),
                 }
               : {};
-          const row = await tx.lot.update({
-            where: { id },
-            data: {
-              ...this.data(v.lot),
-              ...timing,
-              updatedAt: new Date(
-                Math.max(Date.now(), before.updatedAt.getTime() + 1),
-              ),
-            },
-            include: {
-              settlement: true,
-              images: { orderBy: { sortOrder: 'asc' } },
-            },
-          });
+          const row = await tx.lot
+            .update({
+              where: { id },
+              data: {
+                ...this.data(lot),
+                ...timing,
+                updatedAt: new Date(
+                  Math.max(Date.now(), before.updatedAt.getTime() + 1),
+                ),
+              },
+              include: {
+                settlement: true,
+                images: { orderBy: { sortOrder: 'asc' } },
+              },
+            })
+            .catch((error: unknown) => {
+              if (lot.supplierLabel && isSupplierLabelClash(error))
+                throw supplierLabelTaken(lot.supplierLabel);
+              throw error;
+            });
           result = (
             await this.editorOf(
               tx,
@@ -928,11 +1170,13 @@ export class LotsAdminService {
             )
           ).editor;
           await audit(tx, actorId, 'lots.edited', id, old, {
-            ...v.lot,
+            ...lot,
             changed,
           });
-          if (locks.tellBuyers && changed.length)
-            await this.tellBuyers(tx, actorId, id, changed);
+          // The supplier label is staff-only: never tell buyers about it.
+          const public_ = changed.filter((k) => k !== 'supplierLabel');
+          if (locks.tellBuyers && public_.length)
+            await this.tellBuyers(tx, actorId, id, public_);
         }
         await this.remember(
           tx,
@@ -951,6 +1195,7 @@ export class LotsAdminService {
   private data(lot: LotForm) {
     return {
       title: lot.title,
+      supplierLabel: lot.supplierLabel,
       description: lot.description,
       condition: lot.condition,
       categoryId: lot.categoryId,
@@ -958,8 +1203,11 @@ export class LotsAdminService {
       binId: lot.binId,
       brandId: lot.brandId,
       supplierId: lot.supplierId,
+      batchId: lot.batchId,
       startPriceKobo: BigInt(lot.startPriceKobo),
       retailPriceKobo: BigInt(lot.retailPriceKobo),
+      fixedPriceKobo:
+        lot.fixedPriceKobo === null ? null : BigInt(lot.fixedPriceKobo),
       runTimeMinutes: lot.runTimeMinutes,
       details: lot.details,
       included: lot.included,
@@ -1002,7 +1250,7 @@ export class LotsAdminService {
   }
 
   async photos(actorId: string, id: string, input: unknown) {
-    const v = lotPhotoOrderSchema.parse(input);
+    const v = parseLotInput(lotPhotoOrderSchema, input);
     return this.db.$transaction(async (tx) => {
       await this.access(tx, actorId, 'inventory.write');
       const lot = await this.lockLot(tx, id);
@@ -1128,10 +1376,21 @@ export class LotsAdminService {
         runTimeMinutes: runMinutes(source),
         details: source.details ?? {},
       });
+      // A copy is another item, so it needs an open batch of its own.
+      if (!source.batchId)
+        throw conflict(
+          'This lot has no batch. Create the new lot from a batch instead.',
+        );
+      const { supplierId } = await this.withBatch(
+        tx,
+        { ...formOf(source), batchId: source.batchId },
+        null,
+      );
       const now = new Date();
       const row = await tx.lot.create({
         data: {
           ...copy,
+          supplierId,
           details: copy.details as Prisma.InputJsonValue,
           status: 'draft',
           createdById: actorId,
@@ -1165,7 +1424,7 @@ export class LotsAdminService {
    * later uses the normal scheduling step.
    */
   async setComingSoon(actorId: string, id: string, input: unknown) {
-    const v = lotComingSoonInputSchema.parse(input);
+    const v = parseLotInput(lotComingSoonInputSchema, input);
     const hash = createHash('sha256')
       .update(`coming-soon:${id}:${v.comingSoon}:${v.expectedUpdatedAt}`)
       .digest('hex');
@@ -1270,7 +1529,7 @@ export class LotsAdminService {
     input: unknown,
     archived: boolean,
   ) {
-    const v = lotVersionSchema.parse(input);
+    const v = parseLotInput(lotVersionSchema, input);
     return this.db.$transaction(async (tx) => {
       await this.access(tx, actorId, 'records.archive');
       const lot = await this.lockLot(tx, id);
@@ -1282,6 +1541,8 @@ export class LotsAdminService {
         throw conflict(
           'Only drafts and ended lots can be archived. Cancel live or scheduled lots first.',
         );
+      if (!archived && lot.writtenOffAt)
+        throw conflict('Written-off items stay archived.');
       if (archived === !!lot.archivedAt)
         throw conflict(archived ? 'Already archived.' : 'Not archived.');
       await tx.lot.update({
@@ -1340,6 +1601,8 @@ export class LotsAdminService {
         reason: rule.reason,
         block: rule.block,
       };
+    // Never a plain row update: bids must be stopped and checked atomically.
+    if (rule.viaLiveControl) return { ok: 'live' as const, lot };
     await tx.lot.update({
       where: { id },
       data: {
@@ -1371,9 +1634,19 @@ export class LotsAdminService {
     return { ok: true as const, lot };
   }
 
-  async remove(actorId: string, id: string, input: unknown) {
-    const v = lotDeleteSchema.parse(input);
-    return this.db.$transaction(async (tx) => {
+  /**
+   * `liveDelete` deletes a live lot with no bids through the fenced Live
+   * monitor control (LotControlService.deleteLive). Without it, live lots are
+   * refused rather than ever deleted by a plain row update.
+   */
+  async remove(
+    actorId: string,
+    id: string,
+    input: unknown,
+    liveDelete?: (v: LotDeleteInput) => Promise<{ message: string }>,
+  ) {
+    const v = parseLotInput(lotDeleteSchema, input);
+    const outcome = await this.db.$transaction(async (tx) => {
       const access = await this.access(tx, actorId, 'inventory.read');
       const result = await this.deleteOne(
         tx,
@@ -1389,60 +1662,190 @@ export class LotsAdminService {
           result.reason,
           409,
         );
+      if (result.ok === 'live') return 'live' as const;
       return {
         id,
         message: `${result.lot.lotNumber} moved to Deleted. An admin can restore it for ${LOT_RESTORE_DAYS} days.`,
       };
     });
+    if (outcome !== 'live') return outcome;
+    if (!liveDelete)
+      throw new ServiceUnavailableException(
+        'Live lots can’t be deleted right now. Try again shortly.',
+      );
+    try {
+      return { id, message: (await liveDelete(v)).message };
+    } catch (failure) {
+      // Show the reason in the Delete dialog (the safe-exception filter
+      // masks plain conflict messages).
+      if (failure instanceof ConflictException)
+        throw fieldError(
+          failure.message === LIVE_DELETE_HAS_BIDS ? 'delete.never' : 'form',
+          failure.message,
+          409,
+        );
+      throw failure;
+    }
+  }
+
+  /**
+   * Restore one deleted lot as a draft. Returns the reason instead of
+   * throwing when it can't, so bulk restore can list it.
+   */
+  private async restoreOne(
+    tx: Tx,
+    actorId: string,
+    id: string,
+    expectedUpdatedAt?: string,
+  ): Promise<
+    { ok: true; lot: LotRow } | { ok: false; lot: LotRow; reason: string }
+  > {
+    const lot = await this.lockLot(tx, id);
+    const refuse = (reason: string) => ({ ok: false as const, lot, reason });
+    if (!lot.deletedAt) return refuse('It isn’t deleted.');
+    if (expectedUpdatedAt && lot.updatedAt.toISOString() !== expectedUpdatedAt)
+      return refuse('This lot changed. Reload it first.');
+    if (await tx.bid.count({ where: { lotId: id } }))
+      return refuse(
+        'This lot has bid history, so it can’t come back as a draft. Duplicate it instead.',
+      );
+    // Its bid-engine book is closed for good, so it can't go live again.
+    if (await tx.lotControlCommand.count({ where: { lotId: id } }))
+      return refuse(
+        'Lots deleted while live can’t come back. Duplicate it instead.',
+      );
+    if (Date.now() - lot.deletedAt.getTime() > LOT_RESTORE_DAYS * 86_400_000)
+      return refuse(
+        `Lots can be restored for ${LOT_RESTORE_DAYS} days after they’re deleted.`,
+      );
+    if (lot.batchId) {
+      await tx.$queryRaw`SELECT id FROM batches WHERE id = ${lot.batchId}::uuid FOR SHARE`;
+      const batch = await tx.batch.findUnique({
+        where: { id: lot.batchId },
+      });
+      if (batch?.status === 'closed')
+        return refuse(
+          `${batch.code} is closed. Reopen the batch before restoring this lot.`,
+        );
+    }
+    // A deleted scheduled lot had its schedule cancelled; it comes back as
+    // a draft to schedule again.
+    await assertSupplierLabelFree(tx, lot.supplierLabel, id);
+    await tx.lot.update({
+      where: { id },
+      data: {
+        status: 'draft',
+        deletedAt: null,
+        deleteReason: null,
+        deletedById: null,
+        comingSoonAt: null,
+        updatedAt: new Date(Math.max(Date.now(), lot.updatedAt.getTime() + 1)),
+      },
+    });
+    await audit(
+      tx,
+      actorId,
+      'lots.restored',
+      id,
+      { status: lot.status },
+      { status: 'draft' },
+    );
+    return { ok: true, lot };
   }
 
   async restore(actorId: string, id: string, input: unknown) {
-    const v = lotVersionSchema.parse(input);
+    const v = parseLotInput(lotVersionSchema, input);
     return this.db.$transaction(async (tx) => {
       await this.access(tx, actorId, 'records.purge');
-      const lot = await this.lockLot(tx, id);
-      if (!lot.deletedAt) throw conflict('This lot isn’t deleted.');
-      if (lot.updatedAt.toISOString() !== v.expectedUpdatedAt)
-        throw conflict('This lot changed. Reload it first.');
-      if (await tx.bid.count({ where: { lotId: id } }))
-        throw conflict(
-          'This lot has bid history, so it can’t come back as a draft. Duplicate it instead.',
-        );
-      if (Date.now() - lot.deletedAt.getTime() > LOT_RESTORE_DAYS * 86_400_000)
-        throw conflict(
-          `Lots can be restored for ${LOT_RESTORE_DAYS} days after they’re deleted.`,
-        );
-      // A deleted scheduled lot had its schedule cancelled; it comes back as
-      // a draft to schedule again.
-      await tx.lot.update({
-        where: { id },
-        data: {
-          status: 'draft',
-          deletedAt: null,
-          deleteReason: null,
-          deletedById: null,
-          comingSoonAt: null,
-          updatedAt: new Date(
-            Math.max(Date.now(), lot.updatedAt.getTime() + 1),
-          ),
-        },
-      });
-      await audit(
-        tx,
-        actorId,
-        'lots.restored',
-        id,
-        { status: lot.status },
-        { status: 'draft' },
+      const r = await this.restoreOne(tx, actorId, id, v.expectedUpdatedAt);
+      if (!r.ok) throw conflict(r.reason);
+      return { id, message: `${r.lot.lotNumber} restored as a draft.` };
+    });
+  }
+
+  /**
+   * Permanently delete a deleted lot (owner request 2026-11-29). Only lots
+   * without sale or money records: those rows (bids, pre-bids, holds,
+   * invoices, purchases, settlements, live controls, cancellations, relists)
+   * must stay for the accounts and audit trail. The lot's own leftovers go
+   * with it; stored photo files stay, as relisted lots can share them. One
+   * audit row keeps who removed which lot and when.
+   */
+  private async purgeOne(
+    tx: Tx,
+    actorId: string,
+    id: string,
+    expectedUpdatedAt?: string,
+  ): Promise<
+    { ok: true; lot: LotRow } | { ok: false; lot: LotRow; reason: string }
+  > {
+    const lot = await this.lockLot(tx, id);
+    const refuse = (reason: string) => ({ ok: false as const, lot, reason });
+    if (!lot.deletedAt)
+      return refuse(
+        'Delete it first; only deleted lots can be removed permanently.',
       );
-      return { id, message: `${lot.lotNumber} restored as a draft.` };
+    if (expectedUpdatedAt && lot.updatedAt.toISOString() !== expectedUpdatedAt)
+      return refuse('This lot changed. Reload it first.');
+    const [records] = await tx.$queryRaw<{ kept: boolean }[]>`
+      SELECT (
+        EXISTS (SELECT 1 FROM bids WHERE lot_id = ${id}::uuid)
+        OR EXISTS (SELECT 1 FROM pre_bids WHERE lot_id = ${id}::uuid)
+        OR EXISTS (SELECT 1 FROM bid_funding_intents WHERE lot_id = ${id}::uuid)
+        OR EXISTS (SELECT 1 FROM bid_cancellation_approvals WHERE lot_id = ${id}::uuid)
+        OR EXISTS (SELECT 1 FROM invoice_lines WHERE lot_id = ${id}::uuid)
+        OR EXISTS (SELECT 1 FROM purchases WHERE lot_id = ${id}::uuid)
+        OR EXISTS (SELECT 1 FROM lot_settlements WHERE lot_id = ${id}::uuid OR relist_lot_id = ${id}::uuid)
+        OR EXISTS (SELECT 1 FROM lot_control_commands WHERE lot_id = ${id}::uuid)
+        OR EXISTS (SELECT 1 FROM auction_resume_lots WHERE lot_id = ${id}::uuid)
+        OR EXISTS (SELECT 1 FROM unsold_relists WHERE lot_id = ${id}::uuid OR relist_lot_id = ${id}::uuid)
+        OR EXISTS (SELECT 1 FROM unsold_dismissals WHERE lot_id = ${id}::uuid)
+      ) AS kept`;
+    if (records?.kept)
+      return refuse(
+        'It has sale or money records (bids, pre-bids, an invoice, a payment or a relist), so it stays as a record.',
+      );
+    // Its own leftovers, then the lot.
+    await tx.lotImage.deleteMany({ where: { lotId: id } });
+    await tx.imageUpload.deleteMany({ where: { lotId: id } });
+    await tx.watchlist.deleteMany({ where: { lotId: id } });
+    await tx.lotBidderMessage.deleteMany({ where: { lotId: id } });
+    await tx.savedSearchMatch.deleteMany({ where: { lotId: id } });
+    await tx.$executeRaw`DELETE FROM saved_search_scans WHERE lot_id = ${id}::uuid`;
+    await tx.$executeRaw`DELETE FROM search_index_jobs WHERE lot_id = ${id}::uuid`;
+    await tx.lot.delete({ where: { id } });
+    await audit(
+      tx,
+      actorId,
+      'lots.purged',
+      id,
+      {
+        lotNumber: lot.lotNumber,
+        title: lot.title,
+        deleteReason: lot.deleteReason,
+      },
+      { removed: true },
+    );
+    return { ok: true, lot };
+  }
+
+  async purge(actorId: string, id: string, input: unknown) {
+    const v = parseLotInput(lotPurgeSchema, input);
+    return this.db.$transaction(async (tx) => {
+      await this.access(tx, actorId, 'records.purge');
+      const r = await this.purgeOne(tx, actorId, id, v.expectedUpdatedAt);
+      if (!r.ok) throw fieldError('purge.records', r.reason, 409);
+      return {
+        id,
+        message: `${r.lot.lotNumber} was deleted permanently.`,
+      };
     });
   }
 
   // ------------------------------------------------------------- bulk ----
 
   async bulk(actorId: string, input: unknown) {
-    const v = lotBulkSchema.parse(input);
+    const v = parseLotInput(lotBulkSchema, input);
     const hash = createHash('sha256')
       .update(JSON.stringify({ ...v, idempotencyKey: undefined }))
       .digest('hex');
@@ -1463,7 +1866,9 @@ export class LotsAdminService {
         ? 'records.archive'
         : v.action === 'delete'
           ? 'inventory.read'
-          : 'inventory.write';
+          : v.action === 'restore' || v.action === 'purge'
+            ? 'records.purge'
+            : 'inventory.write';
     let done = 0;
     const skipped: { id: string; lotNumber: string; reason: string }[] = [];
     // Each lot in its own transaction: one locked lot never blocks the rest.
@@ -1471,6 +1876,16 @@ export class LotsAdminService {
       try {
         const outcome = await this.db.$transaction(async (tx) => {
           const access = await this.access(tx, actorId, permission);
+          // The Deleted tab: restore, or remove permanently (2026-11-29).
+          if (v.action === 'restore' || v.action === 'purge') {
+            const r =
+              v.action === 'restore'
+                ? await this.restoreOne(tx, actorId, id)
+                : await this.purgeOne(tx, actorId, id);
+            return r.ok
+              ? null
+              : { lotNumber: r.lot.lotNumber, reason: r.reason };
+          }
           if (v.action === 'delete') {
             const r = await this.deleteOne(
               tx,
@@ -1479,6 +1894,12 @@ export class LotsAdminService {
               v.reason ?? 'Bulk delete',
               false,
             );
+            if (r.ok === 'live')
+              return {
+                lotNumber: r.lot.lotNumber,
+                reason:
+                  'It’s live. Delete live lots one at a time from the lot page.',
+              };
             return r.ok
               ? null
               : { lotNumber: r.lot.lotNumber, reason: r.reason };
@@ -1530,21 +1951,36 @@ export class LotsAdminService {
               lotNumber: lot.lotNumber,
               reason: 'Category is locked once a lot is live.',
             };
+          if (c.batchId && c.batchId !== lot.batchId && locks.locationLocked)
+            return {
+              lotNumber: lot.lotNumber,
+              reason: 'The batch can’t change while a lot is live or has bids.',
+            };
           if (c.locationId && locks.locationLocked)
             return {
               lotNumber: lot.lotNumber,
               reason: 'Pickup location is locked once a lot is live.',
             };
-          const next: LotForm = {
-            ...formOf(lot),
-            ...(c.categoryId ? { categoryId: c.categoryId } : {}),
-            ...(c.condition ? { condition: c.condition } : {}),
-            ...(c.startPriceKobo ? { startPriceKobo: c.startPriceKobo } : {}),
-            ...(c.runTimeMinutes ? { runTimeMinutes: c.runTimeMinutes } : {}),
-            ...(c.locationId && c.locationId !== lot.locationId
-              ? { locationId: c.locationId, binId: null }
-              : {}),
-          };
+          if (c.batchId && c.locationId && c.locationId !== lot.locationId)
+            return {
+              lotNumber: lot.lotNumber,
+              reason: 'Change the batch and the location separately.',
+            };
+          const next = await this.withBatch(
+            tx,
+            {
+              ...formOf(lot),
+              ...(c.batchId ? { batchId: c.batchId } : {}),
+              ...(c.categoryId ? { categoryId: c.categoryId } : {}),
+              ...(c.condition ? { condition: c.condition } : {}),
+              ...(c.startPriceKobo ? { startPriceKobo: c.startPriceKobo } : {}),
+              ...(c.runTimeMinutes ? { runTimeMinutes: c.runTimeMinutes } : {}),
+              ...(c.locationId && c.locationId !== lot.locationId
+                ? { locationId: c.locationId, binId: null }
+                : {}),
+            },
+            lot,
+          );
           await this.checkReferences(tx, next, lot.binId);
           await tx.lot.update({
             where: { id },
@@ -1616,7 +2052,7 @@ export class LotsAdminService {
     if (!category)
       throw fieldError('categoryId', 'Pick a category from Lot setup.', 400);
     const rules = await effectiveCategory(tx, category);
-    const [locations, bins, suppliers, brands] = await inOrder(
+    const [locations, bins, batches, brands] = await inOrder(
       () =>
         tx.location.findMany({
           where: { archivedAt: null },
@@ -1629,9 +2065,10 @@ export class LotsAdminService {
           take: 20_000,
         }),
       () =>
-        tx.supplier.findMany({
-          where: { deletedAt: null },
-          select: { id: true, name: true },
+        tx.batch.findMany({
+          where: { status: { not: 'closed' }, deletedAt: null },
+          select: { id: true, code: true, locationId: true, supplierId: true },
+          orderBy: { createdAt: 'desc' },
           take: 5_000,
         }),
       () =>
@@ -1658,7 +2095,7 @@ export class LotsAdminService {
         bins: new Map(
           bins.map((b) => [`${b.locationId}:${b.code.toUpperCase()}`, b.id]),
         ),
-        suppliers: new Map(suppliers.map((s) => [s.name.toLowerCase(), s.id])),
+        batches: new Map(batches.map((b) => [b.code.toUpperCase(), b])),
         brands: new Map(brands.map((b) => [b.name.toLowerCase(), b.id])),
       },
     };
@@ -1684,9 +2121,11 @@ export class LotsAdminService {
                     ? '24'
                     : h === 'pickup_location_code'
                       ? ([...ctx.locations.keys()][0] ?? 'IKJ')
-                      : h === 'included'
-                        ? 'Phone|Charger'
-                        : '',
+                      : h === 'batch'
+                        ? ([...ctx.batches.keys()][0] ?? 'B-0001')
+                        : h === 'included'
+                          ? 'Phone|Charger'
+                          : '',
       );
       const cell = (v: string) =>
         /[",\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
@@ -1785,11 +2224,12 @@ export class LotsAdminService {
           for (const { lot, row } of chunk) {
             const id = rowId(row);
             if (existing.has(id)) continue;
+            const checked = await this.withBatch(tx, lot, null);
             const now = new Date();
             await tx.lot.create({
               data: {
                 id,
-                ...this.data(lot),
+                ...this.data(checked),
                 status: 'draft',
                 createdById: actorId,
                 startAt: now,
@@ -1833,6 +2273,7 @@ export class LotsAdminService {
         categoryIds: base.categoryIds?.join(','),
         locationIds: base.locationIds?.join(','),
         supplierIds: base.supplierIds?.join(','),
+        batchIds: base.batchIds?.join(','),
         addedByIds: base.addedByIds?.join(','),
         cursor,
       });
@@ -1851,6 +2292,7 @@ export class LotsAdminService {
             r.stage,
             r.locationName,
             r.binCode ?? '',
+            r.batchCode ?? '',
             (r.startPriceKobo / 100).toFixed(2),
             r.currentPriceKobo === null
               ? ''
@@ -1875,7 +2317,7 @@ export class LotsAdminService {
       });
     });
     const header =
-      'Lot ID,Title,Category,Condition,Status,Pickup location,Bin,Start price (NGN),Current or winning price (NGN),Retail price (NGN),Bids,Watching,Starts (UTC),Ends (UTC),Added by,Added (UTC)';
+      'Lot ID,Title,Category,Condition,Status,Pickup location,Bin,Batch,Start price (NGN),Current or winning price (NGN),Retail price (NGN),Bids,Watching,Starts (UTC),Ends (UTC),Added by,Added (UTC)';
     return {
       filename: `lots-${new Date().toISOString().slice(0, 10)}.csv`,
       csv: `${BOM}${header}\n${lines.join('\n')}\n`,

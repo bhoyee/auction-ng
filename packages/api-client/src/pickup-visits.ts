@@ -13,6 +13,7 @@ import {
   visitItemPageInputSchema,
   collectionHistoryInputSchema,
   collectionHistoryPageSchema,
+  pickupDeskCountsSchema,
   type CollectionInput,
 } from '@auction-ng/shared/pickup-visit-schemas';
 import { ApiError } from './auth';
@@ -43,6 +44,10 @@ export function createPickupVisitClient(
     return q;
   }
   return {
+    // Counts beside the pickup desk tabs (2026-12-01).
+    async deskCounts() {
+      return pickupDeskCountsSchema.parse(await request('desk-counts'));
+    },
     async history(page: { limit?: number; cursor?: string; q?: string } = {}) {
       const input = collectionHistoryInputSchema.parse(page);
       const params = new URLSearchParams({

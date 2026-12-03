@@ -1,6 +1,6 @@
 import { useKeyboardFieldFocus } from '../components/ui/keyboard-form-scroll';
-import { useState, useRef, type ComponentRef } from 'react';
-import { View, Pressable, TextInput } from 'react-native';
+import { useEffect, useState, useRef, type ComponentRef } from 'react';
+import { View, Pressable, Switch, TextInput } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Eye, EyeOff, ShieldCheck } from 'lucide-react-native';
 import { Page, Notice } from '../components/ui/page';
@@ -12,6 +12,7 @@ import { safeMobilePath } from '../lib/config';
 import { authStyles as a } from '../components/ui/auth-styles';
 import { verifyLoginStep } from '../lib/login-verification';
 import { ApiError } from '@auction-ng/api-client/auth';
+import { nigerianPhoneSchema } from '@auction-ng/shared/auth-schemas';
 function AuthInput(props: React.ComponentProps<typeof Input>) {
   const reveal = useKeyboardFieldFocus();
   return (
@@ -117,12 +118,14 @@ export function CodeInput({
 export default function AuthScreen() {
   const { manager, ready } = useSession();
   const router = useRouter();
-  const params = useLocalSearchParams<{ next?: string }>();
+  const params = useLocalSearchParams<{ next?: string; expired?: string }>();
   const [mode, setMode] = useState('login'),
     [email, setEmail] = useState(''),
     [password, setPassword] = useState(''),
     [confirm, setConfirm] = useState(''),
     [name, setName] = useState(''),
+    [phone, setPhone] = useState(''),
+    [newsAndOffers, setNewsAndOffers] = useState(false),
     [challenge, setChallenge] = useState(''),
     [code, setCode] = useState(''),
     [factor, setFactor] = useState(''),
@@ -130,6 +133,12 @@ export default function AuthScreen() {
     [recovery, setRecovery] = useState(false),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (params.expired === '1')
+      setError(
+        'Your session expired for your security. Sign in again to continue.',
+      );
+  }, [params.expired]);
   async function submit() {
     if (busy || !ready) return;
     setBusy(true);
@@ -138,11 +147,23 @@ export default function AuthScreen() {
       if (!challenge) {
         if (mode === 'signup' && password !== confirm)
           throw Error('Passwords must match.');
+        if (mode === 'signup') {
+          // A Nigerian mobile number is required (owner, 2026-12-02).
+          const checked = nigerianPhoneSchema.safeParse(phone);
+          if (!checked.success)
+            throw Error(
+              checked.error.issues[0]?.message ??
+                'Enter your 11-digit Nigerian phone number, for example 08031234567.',
+            );
+        }
         const result = await manager.auth.requestCode(
           email,
           password,
           mode === 'reset' ? 'reset' : mode === 'signup' ? 'signup' : 'login',
           name,
+          '',
+          mode === 'signup' && newsAndOffers,
+          mode === 'signup' ? phone : '',
         );
         setChallenge(result.challengeId);
         setPassword('');
@@ -207,13 +228,15 @@ export default function AuthScreen() {
       } else
         setError(
           cause instanceof ApiError
-            ? cause.status === 429
-              ? 'Too many attempts. Wait before trying again.'
-              : cause.status === 401 && !challenge
-                ? 'Invalid email or password.'
-                : challenge
-                  ? 'The code could not be verified. Check it and retry.'
-                  : 'Check your details and connection, then retry.'
+            ? cause.code === 'FIELD_ERROR' && cause.detail
+              ? cause.detail
+              : cause.status === 429
+                ? 'Too many attempts. Wait before trying again.'
+                : cause.status === 401 && !challenge
+                  ? 'Invalid email or password.'
+                  : challenge
+                    ? 'The code could not be verified. Check it and retry.'
+                    : 'Check your details and connection, then retry.'
             : cause instanceof Error
               ? cause.message
               : 'Something went wrong. Retry.',
@@ -291,6 +314,20 @@ export default function AuthScreen() {
                 autoComplete="name"
               />
             )}
+            {mode === 'signup' && (
+              <AuthInput
+                label="Phone number"
+                value={phone}
+                // Exactly 11 digits: numbers only, no "+" or spaces.
+                onChangeText={(value) =>
+                  setPhone(value.replace(/\D/g, '').slice(0, 11))
+                }
+                keyboardType="number-pad"
+                autoComplete="tel"
+                maxLength={11}
+                placeholder="08031234567"
+              />
+            )}
             <AuthInput
               label="Email address"
               value={email}
@@ -312,6 +349,16 @@ export default function AuthScreen() {
                 value={confirm}
                 onChange={setConfirm}
               />
+            )}
+            {mode === 'signup' && (
+              <View style={n.between}>
+                <Body style={n.grow}>Send me news and offers</Body>
+                <Switch
+                  accessibilityLabel="Send me news and offers"
+                  value={newsAndOffers}
+                  onValueChange={setNewsAndOffers}
+                />
+              </View>
             )}
           </>
         ) : (

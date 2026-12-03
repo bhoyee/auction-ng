@@ -18,6 +18,7 @@ import {
   catalogueRules,
   pastAuctionPageSchema,
   type CatalogueList,
+  batchPickProblem,
   type CreateLotInput,
   type EditLotInput,
   type ImageUploadInput,
@@ -44,6 +45,12 @@ import { encryptPii } from '../security/pii';
 import { generateImages } from './image-processing';
 import type { ImageStore } from './image-store';
 import { comingSoonLot } from './public-lots';
+import {
+  COMING_SOON_MAX,
+  comingSoonCursorSchema,
+  comingSoonOrder,
+  comingSoonPage,
+} from './coming-soon-order';
 import { effectiveCategory } from '../lot-setup/category-service';
 
 const include = {
@@ -67,6 +74,7 @@ const anchorSchema = z
   .strict();
 const encode = (id: string, value: string, filter: string) =>
   Buffer.from(JSON.stringify({ id, value, filter })).toString('base64url');
+
 function decode(cursor: string | undefined, filter: string) {
   if (!cursor) return undefined;
   try {
@@ -359,38 +367,57 @@ export class CatalogueService {
       serverTime: now.toISOString(),
     };
   }
-  /** Coming soon, date to be announced (owner decision 2026-11-14). */
+  /**
+   * Coming soon, date to be announced (owner decision 2026-11-14). Order
+   * (owner, 2026-12-02): items announced in the last 2 days first, newest
+   * first; then everything else in a shuffle that changes once a day at
+   * midnight Lagos time and is the same for every buyer that day. The cursor
+   * keeps the day and the moment the list was first read, so paging stays
+   * consistent across midnight and new announcements don't shift pages.
+   */
   async comingSoon(input: { limit: number; cursor?: string }) {
-    const cursor = decode(input.cursor, 'coming-soon-v1');
-    if (cursor && !z.iso.datetime().safeParse(cursor.value).success)
-      throw new BadRequestException('Invalid coming soon cursor.');
+    const cursor = decode(input.cursor, 'coming-soon-v2');
     const now = new Date();
-    const rows = await this.db.lot.findMany({
-      where: {
-        ...comingSoonLot,
-        ...(cursor
-          ? {
-              OR: [
-                { comingSoonAt: { gt: new Date(cursor.value) } },
-                {
-                  comingSoonAt: new Date(cursor.value),
-                  id: { gt: cursor.id },
-                },
-              ],
-            }
-          : {}),
-      },
-      orderBy: [{ comingSoonAt: 'asc' }, { id: 'asc' }],
-      take: input.limit + 1,
-      include,
+    let page = comingSoonPage(now);
+    if (cursor) {
+      const parsed = comingSoonCursorSchema.safeParse(
+        (() => {
+          try {
+            return JSON.parse(cursor.value) as unknown;
+          } catch {
+            return null;
+          }
+        })(),
+      );
+      if (!parsed.success)
+        throw new BadRequestException('Invalid coming soon cursor.');
+      page = parsed.data;
+    }
+    const anchor = new Date(page.t);
+    const all = await this.db.lot.findMany({
+      where: { ...comingSoonLot, comingSoonAt: { not: null, lte: anchor } },
+      select: { id: true, comingSoonAt: true },
+      take: COMING_SOON_MAX,
     });
-    const items = rows.slice(0, input.limit),
-      last = items.at(-1);
+    const order = comingSoonOrder(all, page.d, anchor);
+    const ids = order.slice(page.o, page.o + input.limit);
+    const rows = ids.length
+      ? await this.db.lot.findMany({ where: { id: { in: ids } }, include })
+      : [];
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const items = ids
+      .map((id) => byId.get(id))
+      .filter((row): row is NonNullable<typeof row> => !!row);
+    const last = ids.at(-1);
     return {
       items: items.map(dto),
       nextCursor:
-        rows.length > input.limit && last?.comingSoonAt
-          ? encode(last.id, last.comingSoonAt.toISOString(), 'coming-soon-v1')
+        order.length > page.o + input.limit && last
+          ? encode(
+              last,
+              JSON.stringify({ ...page, o: page.o + input.limit }),
+              'coming-soon-v2',
+            )
           : null,
       serverTime: now.toISOString(),
     };
@@ -711,6 +738,8 @@ export class CatalogueService {
           comingSoonLot,
           {
             status: 'cancelled',
+            // Lots deleted while live (no bids) are gone for buyers.
+            deletedAt: null,
             controls: {
               some: {
                 operation: 'cancel',
@@ -771,6 +800,8 @@ export class CatalogueService {
           comingSoonLot,
           {
             status: 'cancelled',
+            // Lots deleted while live (no bids) are gone for buyers.
+            deletedAt: null,
             controls: {
               some: {
                 operation: 'cancel',
@@ -885,7 +916,7 @@ export class CatalogueService {
       })),
     });
   }
-  async categories(input: { limit: number; cursor?: string }) {
+  async categories(input: { limit: number; cursor?: string; icons?: '1' }) {
     const cursor = decode(input.cursor, 'categories');
     const rows = await this.db.category.findMany({
       where: {
@@ -906,6 +937,8 @@ export class CatalogueService {
         name: true,
         slug: true,
         parentId: true,
+        // The icon staff chose (buyer category menu and page, 2026-11-29).
+        icon: true,
         _count: {
           select: {
             lots: {
@@ -919,10 +952,14 @@ export class CatalogueService {
         },
       },
     });
-    const items = rows.slice(0, input.limit).map(({ _count, ...category }) => ({
-      ...category,
-      activeLotCount: _count.lots,
-    }));
+    const items = rows
+      .slice(0, input.limit)
+      .map(({ _count, icon, ...category }) => ({
+        ...category,
+        // Only when asked: installed apps reject unknown fields.
+        ...(input.icons ? { icon } : {}),
+        activeLotCount: _count.lots,
+      }));
     const last = items.at(-1);
     return {
       items,
@@ -1015,6 +1052,22 @@ export class CatalogueService {
     const work = async (tx: Tx) => {
       await this.staff(tx, actorId);
       await this.references(tx, input.categoryId, input.locationId);
+      // Every new lot needs an open batch at its pickup location.
+      if (!input.batchId)
+        throw new BadRequestException(
+          'Pick the batch this item came from. Add the batch first if it isn’t there.',
+        );
+      await tx.$queryRaw`SELECT id FROM batches WHERE id=${input.batchId}::uuid FOR NO KEY UPDATE`;
+      const batch = await tx.batch.findUnique({ where: { id: input.batchId } });
+      const problem = batch
+        ? batchPickProblem({
+            status: batch.status,
+            locationId: batch.locationId,
+            lotLocationId: input.locationId,
+          })
+        : 'Pick a batch from the list.';
+      if (!batch || batch.deletedAt || problem)
+        throw new BadRequestException(problem ?? 'Pick an active batch.');
       await lotSetupReferences(tx, {
         locationId: input.locationId,
         binId: input.binId ?? null,
@@ -1028,6 +1081,8 @@ export class CatalogueService {
       const row = await tx.lot.create({
         data: {
           ...fields(input),
+          supplierId: batch.supplierId,
+          batchId: batch.id,
           lotNumber: input.lotNumber,
           title: input.title,
           description: input.description,

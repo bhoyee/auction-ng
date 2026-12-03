@@ -4,6 +4,10 @@ import { createApi } from '../src/app';
 import { encryptPii, hashPii } from '../src/security/pii';
 import { LedgerService } from '../src/ledger/ledger-service';
 import {
+  LotsAdminService,
+  supplierLabelConflicts,
+} from '../src/lots/lots-admin-service';
+import {
   lotBulkResultSchema,
   lotCsvCheckSchema,
   lotCsvHeaders,
@@ -35,6 +39,8 @@ let otherCategoryId = '';
 let locationId = '';
 let locationCode = '';
 let binId = '';
+let batchId = '';
+let batchCode = '';
 let namespace = '';
 let buyerId = '';
 
@@ -98,6 +104,25 @@ beforeAll(async () => {
     },
   });
   locationId = location.id;
+  const supplier = await db.supplier.create({
+    data: { name: `Supplier ${unique()}`, type: 'retailer' },
+  });
+  batchId = (
+    await db.batch.create({
+      data: {
+        name: 'Test batch',
+        supplierId: supplier.id,
+        locationId,
+        boughtOn: new Date(),
+        receivedOn: new Date(),
+        status: 'received',
+        itemsExpected: 1000,
+        costSupplierKobo: 1_000_000n,
+      },
+    })
+  ).id;
+  batchCode = (await db.batch.findUniqueOrThrow({ where: { id: batchId } }))
+    .code;
   binId = (await db.bin.create({ data: { locationId, code: 'S-01' } })).id;
   namespace = `test:lots:${randomUUID()}:`;
   await db.$executeRaw`INSERT INTO bid_engine_runtime(namespace, redis_run_id) VALUES (${namespace}, 'test')`;
@@ -190,6 +215,7 @@ const form = (extra: Record<string, unknown> = {}) => ({
   binId: null,
   brandId: null,
   supplierId: null,
+  batchId,
   startPriceKobo: 500_000,
   retailPriceKobo: 21_500_000,
   runTimeMinutes: 1440,
@@ -495,6 +521,427 @@ describe('create, edit and locks', () => {
     });
     expect(stale.status).toBe(409);
   });
+
+  it('sets an optional Buy now price on create and edit for staff who manage auctions', async () => {
+    // Empty means auction only.
+    const plain = await create(people.manager);
+    expect(plain.lot.fixedPriceKobo).toBeNull();
+    const priced = await create(people.manager, { fixedPriceKobo: 1_500_000 });
+    expect(priced.lot.fixedPriceKobo).toBe(1_500_000);
+    expect(
+      (await ledger.db.lot.findUniqueOrThrow({ where: { id: priced.id } }))
+        .fixedPriceKobo,
+    ).toBe(1_500_000n);
+    // Changing and removing it.
+    const changed = await ok(
+      lotEditorSchema,
+      people.manager,
+      `lots/${priced.id}`,
+      'PATCH',
+      {
+        lot: { ...priced.lot, fixedPriceKobo: 1_200_000 },
+        expectedUpdatedAt: priced.updatedAt,
+        idempotencyKey: randomUUID(),
+      },
+    );
+    expect(changed.lot.fixedPriceKobo).toBe(1_200_000);
+    const removed = await ok(
+      lotEditorSchema,
+      people.manager,
+      `lots/${priced.id}`,
+      'PATCH',
+      {
+        lot: { ...changed.lot, fixedPriceKobo: null },
+        expectedUpdatedAt: changed.updatedAt,
+        idempotencyKey: randomUUID(),
+      },
+    );
+    expect(removed.lot.fixedPriceKobo).toBeNull();
+    // Buyers see it once the lot is public.
+    await ledger.db.lot.update({
+      where: { id: plain.id },
+      data: {
+        fixedPriceKobo: 900_000n,
+        status: 'scheduled',
+        startAt: new Date(Date.now() + 86_400_000),
+        endAt: new Date(Date.now() + 2 * 86_400_000),
+      },
+    });
+    const { CatalogueService } =
+      await import('../src/catalogue/catalogue-service');
+    const catalogue = new CatalogueService(
+      process.env.LOTS_ADMIN_TEST_DATABASE_URL,
+    );
+    try {
+      expect((await catalogue.detail(plain.id)).fixedPriceKobo).toBe(900_000);
+    } finally {
+      await catalogue.onModuleDestroy();
+    }
+  });
+
+  it('refuses a Buy now price from intake staff and while prices are locked', async () => {
+    const denied = await call(people.intake, 'lots', 'POST', {
+      lot: form({ fixedPriceKobo: 1_000_000 }),
+      expectedUpdatedAt: null,
+      idempotencyKey: randomUUID(),
+    });
+    expect(denied.status).toBe(409);
+    expect(denied.json).toMatchObject({ field: 'fixedPriceKobo' });
+    // Intake can still edit a lot that already has one, leaving it as is.
+    const priced = await create(people.manager, { fixedPriceKobo: 1_000_000 });
+    await ok(lotEditorSchema, people.intake, `lots/${priced.id}`, 'PATCH', {
+      lot: { ...priced.lot, title: 'Tecno Camon 30, boxed' },
+      expectedUpdatedAt: priced.updatedAt,
+      idempotencyKey: randomUUID(),
+    });
+    const live = await seed('live');
+    const editor = await ok(
+      lotEditorSchema,
+      people.manager,
+      `lots/${live.id}/editor`,
+    );
+    const locked = await call(people.manager, `lots/${live.id}`, 'PATCH', {
+      lot: { ...editor.lot, fixedPriceKobo: 2_000_000 },
+      expectedUpdatedAt: editor.updatedAt,
+      idempotencyKey: randomUUID(),
+    });
+    expect(locked.status).toBe(409);
+    expect(locked.json).toMatchObject({ field: 'fixedPriceKobo' });
+  });
+});
+
+describe('supplier label (staff only, 2026-11-28)', () => {
+  const label = () => `SUP-${unique()}`.toUpperCase().slice(0, 40);
+  // Their own account, so these saves don't use up the shared rate limit.
+  let manager: Who;
+  beforeAll(async () => {
+    manager = await staff('manager');
+  });
+  it('saves, changes and clears a supplier label and finds the lot by it', async () => {
+    const code = label();
+    const editor = await create(manager, { supplierLabel: ` ${code} ` });
+    expect(editor.lot.supplierLabel).toBe(code);
+    const page = await ok(
+      lotListPageSchema,
+      manager,
+      `lots?search=${encodeURIComponent(code.toLowerCase())}`,
+    );
+    expect(page.items.map((r: { id: string }) => r.id)).toEqual([editor.id]);
+    expect(page.items[0]?.supplierLabel).toBe(code);
+    const cleared = await ok(
+      lotEditorSchema,
+      manager,
+      `lots/${editor.id}`,
+      'PATCH',
+      {
+        lot: { ...editor.lot, supplierLabel: '' },
+        expectedUpdatedAt: editor.updatedAt,
+        idempotencyKey: randomUUID(),
+      },
+    );
+    expect(cleared.lot.supplierLabel).toBeNull();
+    const bad = await call(manager, 'lots', 'POST', {
+      lot: form({ supplierLabel: 'ABC<script>' }),
+      expectedUpdatedAt: null,
+      idempotencyKey: randomUUID(),
+    });
+    // A plain field error the form shows next to the field, not a 500.
+    expect(bad.status).toBe(400);
+    expect(bad.json).toMatchObject({
+      code: 'FIELD_ERROR',
+      field: 'supplierLabel',
+      message: 'Use letters, numbers, spaces, dashes, dots or slashes.',
+    });
+    const noTitle = await call(manager, 'lots', 'POST', {
+      lot: form({ title: '' }),
+      expectedUpdatedAt: null,
+      idempotencyKey: randomUUID(),
+    });
+    expect(noTitle.status).toBe(400);
+    expect(noTitle.json).toMatchObject({ field: 'title' });
+    const badDelete = await call(manager, `lots/${editor.id}/delete`, 'POST', {
+      reason: 'x',
+    });
+    expect(badDelete.status).toBe(400);
+  });
+
+  it('refuses a second active lot with the same label from the same supplier', async () => {
+    const code = label();
+    const first = await create(manager, { supplierLabel: code });
+    const clash = await call(manager, 'lots', 'POST', {
+      lot: form({ supplierLabel: code.toLowerCase() }),
+      expectedUpdatedAt: null,
+      idempotencyKey: randomUUID(),
+    });
+    expect(clash.status).toBe(409);
+    expect(clash.json).toMatchObject({ field: 'supplierLabel' });
+    expect(JSON.stringify(clash.json)).toContain(first.lotNumber);
+    // Editing another lot onto the same label is refused too.
+    const other = await create(manager);
+    const edit = await call(manager, `lots/${other.id}`, 'PATCH', {
+      lot: { ...other.lot, supplierLabel: code },
+      expectedUpdatedAt: other.updatedAt,
+      idempotencyKey: randomUUID(),
+    });
+    expect(edit.status).toBe(409);
+    // Two racing saves: the database index lets only one through.
+    const racing = label();
+    const results = await Promise.all(
+      [0, 1].map(() =>
+        call(manager, 'lots', 'POST', {
+          lot: form({ supplierLabel: racing }),
+          expectedUpdatedAt: null,
+          idempotencyKey: randomUUID(),
+        }),
+      ),
+    );
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+  });
+
+  it('refuses a code used on any other item, whatever its supplier or stage, but frees it once that item is deleted', async () => {
+    // One code, one item (owner decision 2026-12-01). Called on the service
+    // with its own staff account, so the shared HTTP rate limit isn't used.
+    const service = new LotsAdminService(ledger);
+    const own = await staff('manager');
+    const save = (lot: Record<string, unknown>) =>
+      service.save(own.userId, null, {
+        lot: form(lot),
+        expectedUpdatedAt: null,
+        idempotencyKey: randomUUID(),
+      });
+    const { supplierId } = await ledger.db.batch.findUniqueOrThrow({
+      where: { id: batchId },
+    });
+    const endedCode = label();
+    const ended = await seed('unsold', {
+      supplierLabel: endedCode,
+      supplierId,
+    });
+    await expect(save({ supplierLabel: endedCode })).rejects.toThrow(
+      ended.lotNumber,
+    );
+    // Another supplier may not reuse it either.
+    const supplier = await ledger.db.supplier.create({
+      data: { name: `Other supplier ${unique()}`, type: 'retailer' },
+    });
+    const otherBatch = await ledger.db.batch.create({
+      data: {
+        name: 'Other batch',
+        supplierId: supplier.id,
+        locationId,
+        boughtOn: new Date(),
+        receivedOn: new Date(),
+        status: 'received',
+        itemsExpected: 10,
+        costSupplierKobo: 100_000n,
+      },
+    });
+    await expect(
+      save({ supplierLabel: endedCode, batchId: otherBatch.id }),
+    ).rejects.toMatchObject({ status: 409 });
+    // A deleted item no longer holds its code; restoring it then clashes.
+    const code = label();
+    const deleted = await seed('draft', {
+      supplierLabel: code,
+      supplierId,
+      deletedAt: new Date(),
+      deleteReason: 'Test',
+      deletedById: people.admin.userId,
+    });
+    const fresh = await save({ supplierLabel: code });
+    expect(fresh.lot.supplierLabel).toBe(code);
+    await expect(
+      service.restore(people.admin.userId, deleted.id, {
+        expectedUpdatedAt: deleted.updatedAt.toISOString(),
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('shows staff which items already use a code as they leave the field, ignoring the lot itself and its relists', async () => {
+    const service = new LotsAdminService(ledger);
+    const own = await staff('intake');
+    const code = label();
+    const { supplierId } = await ledger.db.batch.findUniqueOrThrow({
+      where: { id: batchId },
+    });
+    const original = await seed('unsold', { supplierLabel: code, supplierId });
+    const check = await service.supplierLabelCheck(own.userId, {
+      label: code.toLowerCase(),
+    });
+    expect(check.conflicts.map((c) => c.lotNumber)).toEqual([
+      original.lotNumber,
+    ]);
+    expect(check.conflicts[0]?.stage).toBe('unsold');
+    // Its own lot is not a conflict.
+    const self = await service.supplierLabelCheck(own.userId, {
+      label: code,
+      lotId: original.id,
+    });
+    expect(self.conflicts).toEqual([]);
+    // A relist of the same item carries the same sticker.
+    const relisted = await seed('draft', { supplierLabel: code, supplierId });
+    await ledger.db.unsoldRelist.create({
+      data: {
+        lotId: original.id,
+        relistLotId: relisted.id,
+        actorId: people.admin.userId,
+      },
+    });
+    expect(await supplierLabelConflicts(ledger.db, code, relisted.id)).toEqual(
+      [],
+    );
+    expect((await supplierLabelConflicts(ledger.db, code, null)).length).toBe(
+      2,
+    );
+  });
+
+  it('never copies the label when duplicating, never tells buyers and never shows it publicly', async () => {
+    const code = label();
+    const live = await seed('live', { supplierLabel: null });
+    const editor = await ok(lotEditorSchema, manager, `lots/${live.id}/editor`);
+    await ok(anything, manager, `lots/${live.id}`, 'PATCH', {
+      lot: { ...editor.lot, supplierLabel: code },
+      expectedUpdatedAt: editor.updatedAt,
+      idempotencyKey: randomUUID(),
+    });
+    expect(
+      await ledger.db.lotBidderMessage.count({ where: { lotId: live.id } }),
+    ).toBe(0);
+    const labelled = await create(manager, { supplierLabel: label() });
+    const { id } = await ok(
+      lotDuplicateResultSchema,
+      manager,
+      `lots/${labelled.id}/duplicate`,
+      'POST',
+      { idempotencyKey: randomUUID() },
+    );
+    expect(
+      (await ledger.db.lot.findUniqueOrThrow({ where: { id } })).supplierLabel,
+    ).toBeNull();
+    const { CatalogueService } =
+      await import('../src/catalogue/catalogue-service');
+    const catalogue = new CatalogueService(
+      process.env.LOTS_ADMIN_TEST_DATABASE_URL,
+    );
+    try {
+      const publicLot = await catalogue.detail(live.id);
+      expect(JSON.stringify(publicLot)).not.toContain(code);
+    } finally {
+      await catalogue.onModuleDestroy();
+    }
+  });
+});
+
+describe('delete permanently (2026-11-29)', () => {
+  // Its own admin account, so these calls don't use up the shared rate limit.
+  let admin: Who;
+  beforeAll(async () => {
+    admin = await staff('admin');
+  });
+  const deleted = (extra: Record<string, unknown> = {}) =>
+    seed('draft', {
+      deletedAt: new Date(),
+      deleteReason: 'Entered by mistake',
+      deletedById: people.admin.userId,
+      ...extra,
+    });
+  it('removes a deleted lot without sale records, its leftovers, and keeps one audit note', async () => {
+    const lot = await deleted();
+    await ledger.db.lotImage.create({
+      data: { lotId: lot.id, url: 'https://example.test/x.webp', sortOrder: 0 },
+    });
+    await ledger.db.watchlist.create({
+      data: { lotId: lot.id, userId: buyerId },
+    });
+    // Without the typed confirmation nothing is removed.
+    await expect(
+      new LotsAdminService(ledger).purge(admin.userId, lot.id, {
+        expectedUpdatedAt: lot.updatedAt.toISOString(),
+      }),
+    ).rejects.toThrow();
+    const done = await call(admin, `lots/${lot.id}/purge`, 'POST', {
+      expectedUpdatedAt: lot.updatedAt.toISOString(),
+      confirmation: 'DELETE',
+    });
+    expect(done.status).toBe(200);
+    expect(
+      await ledger.db.lot.findUnique({ where: { id: lot.id } }),
+    ).toBeNull();
+    expect(await ledger.db.lotImage.count({ where: { lotId: lot.id } })).toBe(
+      0,
+    );
+    expect(await ledger.db.watchlist.count({ where: { lotId: lot.id } })).toBe(
+      0,
+    );
+    expect(
+      await ledger.db.auditLog.count({
+        where: { entityId: lot.id, action: 'lots.purged' },
+      }),
+    ).toBe(1);
+  });
+
+  // The rules below call the service directly: the whole file shares one
+  // per-address API rate limit.
+  it('keeps lots with sale records, lots not deleted, and refuses non-admins', async () => {
+    const service = new LotsAdminService(ledger);
+    const purge = (who: string, lot: { id: string; updatedAt: Date }) =>
+      service.purge(who, lot.id, {
+        expectedUpdatedAt: lot.updatedAt.toISOString(),
+        confirmation: 'DELETE',
+      });
+    const withBid = await deleted();
+    await bid(withBid.id);
+    await expect(purge(admin.userId, withBid)).rejects.toMatchObject({
+      response: expect.objectContaining({ field: 'purge.records' }),
+    });
+    expect(
+      await ledger.db.lot.findUnique({ where: { id: withBid.id } }),
+    ).not.toBeNull();
+    await expect(purge(admin.userId, await seed('draft'))).rejects.toThrow();
+    await expect(purge(people.manager.userId, await deleted())).rejects.toThrow(
+      'permission',
+    );
+  });
+
+  it('restores or permanently deletes many deleted lots, listing each one left and why', async () => {
+    const service = new LotsAdminService(ledger);
+    const plain = await deleted();
+    const withBid = await deleted();
+    await bid(withBid.id);
+    const purged = await service.bulk(admin.userId, {
+      ids: [plain.id, withBid.id],
+      action: 'purge',
+      confirmation: 'DELETE',
+      idempotencyKey: randomUUID(),
+    });
+    expect(purged.done).toBe(1);
+    expect(purged.skipped).toEqual([
+      expect.objectContaining({
+        lotNumber: withBid.lotNumber,
+        reason: expect.stringContaining('sale or money records'),
+      }),
+    ]);
+    const restoreMe = await deleted();
+    const restored = await service.bulk(admin.userId, {
+      ids: [restoreMe.id, withBid.id],
+      action: 'restore',
+      idempotencyKey: randomUUID(),
+    });
+    expect(restored.done).toBe(1);
+    expect(restored.skipped[0]?.reason).toContain('bid history');
+    expect(
+      (await ledger.db.lot.findUniqueOrThrow({ where: { id: restoreMe.id } }))
+        .deletedAt,
+    ).toBeNull();
+    // Without the typed confirmation nothing is removed.
+    await expect(
+      service.bulk(admin.userId, {
+        ids: [restoreMe.id],
+        action: 'purge',
+        idempotencyKey: randomUUID(),
+      }),
+    ).rejects.toThrow();
+  });
 });
 
 describe('duplicate and delete', () => {
@@ -540,8 +987,17 @@ describe('duplicate and delete', () => {
     const blocked = await del(people.admin, liveWithBids);
     expect(blocked.status).toBe(409);
     expect(blocked.json).toMatchObject({ field: 'delete.never' });
-    expect((await del(people.admin, await seed('live'))).json).toMatchObject({
-      field: 'delete.cancelfirst',
+    // A live lot without bids goes through the fenced bid-engine control
+    // (covered with real Redis in live-monitor-database.test.ts). With the
+    // engine off it is refused, never deleted by a plain row update.
+    const liveNoBids = await seed('live');
+    expect((await del(people.admin, liveNoBids)).status).toBe(503);
+    expect(
+      (await ledger.db.lot.findUniqueOrThrow({ where: { id: liveNoBids.id } }))
+        .deletedAt,
+    ).toBeNull();
+    expect((await del(people.intake, liveNoBids)).json).toMatchObject({
+      field: 'delete.permission',
     });
     expect((await del(people.admin, await seed('sold'))).json).toMatchObject({
       field: 'delete.archiveonly',
@@ -597,10 +1053,10 @@ describe('CSV import', () => {
     const header = lotCsvHeaders([{ key: 'storage' }]).join(',');
     const rows = Array.from({ length: 20 }, (_, i) =>
       i === 4
-        ? `,No title,Open box,5000,215000,24,${locationCode},,,,,,256GB`
+        ? `,No title,Open box,5000,215000,24,${locationCode},,${batchCode},,,,256GB`
         : i === 11
-          ? `Tecno ${i},Works,Open box,5000,215000,24,${locationCode},,,,,,512GB`
-          : `Tecno Camon ${i},Works,Open box,"₦5,000",215000,24,${locationCode},S-01,,,Phone|Charger,,256GB`,
+          ? `Tecno ${i},Works,Open box,5000,215000,24,${locationCode},,${batchCode},,,,512GB`
+          : `Tecno Camon ${i},Works,Open box,"₦5,000",215000,24,${locationCode},S-01,${batchCode},,Phone|Charger,,256GB`,
     );
     const csv = `${header}\n${rows.join('\n')}\n`;
     const check = await ok(
@@ -717,7 +1173,12 @@ describe('safety review fixes', () => {
       freeBin: false,
       expectedUpdatedAt: lot.updatedAt.toISOString(),
     });
-    expect(del.json).toMatchObject({ field: 'delete.cancelfirst' });
+    // Treated as live: only the fenced control may delete it (engine off here).
+    expect(del.status).toBe(503);
+    expect(
+      (await ledger.db.lot.findUniqueOrThrow({ where: { id: lot.id } }))
+        .deletedAt,
+    ).toBeNull();
   });
 
   it('never deletes a cancelled lot; archive only', async () => {
@@ -766,7 +1227,7 @@ describe('safety review fixes', () => {
     const rows = Array.from(
       { length: 3 },
       (_, i) =>
-        `Retry ${i},Works,Open box,5000,215000,24,${locationCode},,,,,,256GB`,
+        `Retry ${i},Works,Open box,5000,215000,24,${locationCode},,${batchCode},,,,256GB`,
     );
     const csv = `${header}\n${rows.join('\n')}\n`;
     const key = randomUUID();
@@ -818,6 +1279,8 @@ describe('coming soon, date to be announced (2026-11-14)', () => {
         userId: buyerId,
         client: 'web',
         buyerMfa: true,
+        // Confirmed it's the owner (password, email code) for bidding.
+        purchaseUnlockedUntil: new Date(Date.now() + 3_600_000),
         familyId: randomUUID(),
         deviceHash: hashPii(`web:${device}`, 'auth-device'),
         accessHash: hashPii(token, 'auth-token'),
@@ -930,6 +1393,19 @@ describe('coming soon, date to be announced (2026-11-14)', () => {
     const soon = await publicCall('/coming-soon-lots?limit=50');
     const ids = (soon.json.items as { id: string }[]).map((l) => l.id);
     expect(ids).toContain(draft.id);
+    // Paging one at a time gives the same daily order, with no repeats.
+    const paged: string[] = [];
+    let next: string | null = null;
+    for (let i = 0; i < 60; i++) {
+      const page = await publicCall(
+        '/coming-soon-lots?limit=1' +
+          (next ? '&cursor=' + encodeURIComponent(next) : ''),
+      );
+      paged.push(...(page.json.items as { id: string }[]).map((l) => l.id));
+      next = page.json.nextCursor as string | null;
+      if (!next) break;
+    }
+    expect(paged).toEqual(ids);
     const upcoming = await publicCall('/upcoming-lots?limit=50');
     expect(
       (upcoming.json.items as { id: string }[]).map((l) => l.id),

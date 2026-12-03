@@ -72,12 +72,25 @@ export function lotStage(input: {
 
 // ---------------------------------------------------------------- delete --
 
+/** Shown when a bid lands before a live delete takes effect. */
+export const LIVE_DELETE_HAS_BIDS =
+  'It has bids now, so it can’t be deleted. Use Cancel in the Live monitor instead: every hold is released and bidders get a message.';
+
 export type LotDeleteDecision =
-  | { allowed: true; cancelsSchedule: boolean }
+  | {
+      allowed: true;
+      cancelsSchedule: boolean;
+      /**
+       * A live lot with no bids (owner decision 2026-11-28): deleted through
+       * the fenced Live monitor control, which stops bidding and Buy Now and
+       * checks for bids in the same step. Never a plain row update.
+       */
+      viaLiveControl?: true;
+    }
   | {
       allowed: false;
-      /** cancel-first: cancel in the Live monitor; archive-only: sold/unsold. */
-      block: 'cancel-first' | 'never' | 'archive-only' | 'permission' | 'done';
+      /** never: live with bids (use Cancel); archive-only: sold/unsold. */
+      block: 'never' | 'archive-only' | 'permission' | 'done';
       reason: string;
     };
 
@@ -109,12 +122,13 @@ export function lotDeleteRule(input: {
             reason:
               'It’s live with bids, so buyers’ money is on hold for it. Cancel it in the Live monitor instead: every hold is refunded and bidders get a message.',
           }
-        : {
-            allowed: false,
-            block: 'cancel-first',
-            reason:
-              'It’s live. Cancel it in the Live monitor first (watchers are told), then delete it.',
-          };
+        : input.canDeleteAny
+          ? { allowed: true, cancelsSchedule: false, viaLiveControl: true }
+          : {
+              allowed: false,
+              block: 'permission',
+              reason: 'Your role can’t delete live lots.',
+            };
     // A cancelled lot may have been live (Live monitor cancel) with bids and
     // a closed bid-engine state, so it is never deleted and restored.
     case 'sold':
@@ -201,7 +215,7 @@ export function lotEditLocks(input: {
       tellBuyers: true,
       reason: input.hasBids
         ? 'This lot has bids, so price and run time are locked and it can’t be deleted. You can still fix the description and photos; bidders will be told about the change.'
-        : 'This lot is live, so price, run time, category and location are locked. You can still fix the description and photos; watchers will be told about the change.',
+        : 'This lot is live, so price, run time, category and location are locked. You can still fix the description and photos; watchers will be told about the change. With no bids yet, it can still be deleted.',
     };
   return {
     ...locked,
@@ -225,6 +239,7 @@ export const DUPLICATE_LOT_FIELDS = [
   'locationId',
   'brandId',
   'supplierId',
+  'batchId',
   'details',
   'included',
   'defects',
@@ -252,6 +267,7 @@ export const lotActions = [
   'unarchive',
   'delete',
   'restore',
+  'purge',
   'live-monitor',
 ] as const;
 export type LotAction = (typeof lotActions)[number];
@@ -268,13 +284,15 @@ export function allowedLotActions(input: {
   permissions: readonly string[];
 }): LotAction[] {
   const can = (p: string) => input.permissions.includes(p);
-  if (input.deleted)
-    return can('records.purge') &&
+  if (input.deleted) {
+    if (!can('records.purge')) return ['view'];
+    const restorable =
       !!input.deletedAt &&
       input.now.getTime() - input.deletedAt.getTime() <
-        LOT_RESTORE_DAYS * 86_400_000
-      ? ['view', 'restore']
-      : ['view'];
+        LOT_RESTORE_DAYS * 86_400_000;
+    // Delete permanently: the server refuses lots with sale records.
+    return restorable ? ['view', 'restore', 'purge'] : ['view', 'purge'];
+  }
   const actions: LotAction[] = ['view'];
   const locks = lotEditLocks(input);
   const write = can('inventory.write');
@@ -298,13 +316,9 @@ export function allowedLotActions(input: {
     canDeleteOwnDrafts: write,
     isCreator: input.isCreator,
   });
-  // Live lots still show Delete to people who may delete, so the dialog can
-  // explain the block; anything else only when it's actually allowed.
-  if (
-    del.allowed ||
-    (can('lots.delete') &&
-      (del.block === 'cancel-first' || del.block === 'never'))
-  )
+  // Live lots with bids still show Delete to people who may delete, so the
+  // dialog can explain the block; anything else only when it's allowed.
+  if (del.allowed || (can('lots.delete') && del.block === 'never'))
     actions.push('delete');
   return actions;
 }
@@ -313,6 +327,46 @@ export function allowedLotActions(input: {
 
 const text = (max: number) => z.string().trim().max(max);
 const tag = z.string().trim().min(1).max(60);
+export const SUPPLIER_LABEL_MAX = 60;
+/** Staff-only supplier sticker code; blank becomes null. */
+export const supplierLabelSchema = z
+  .string()
+  .trim()
+  .max(SUPPLIER_LABEL_MAX, 'Keep the supplier label to 60 characters.')
+  .regex(
+    /^[A-Za-z0-9 ./_-]*$/,
+    'Use letters, numbers, spaces, dashes, dots or slashes.',
+  )
+  .nullable()
+  .default(null)
+  .transform((value) => (value ? value.replace(/\s+/g, ' ') : null));
+// Duplicate supplier labels (owner decision 2026-12-01): one code, one item,
+// whatever the supplier or stage. Checked as staff leave the field.
+export const supplierLabelCheckInputSchema = z
+  .object({
+    label: z
+      .string()
+      .trim()
+      .min(1)
+      .max(SUPPLIER_LABEL_MAX)
+      .regex(/^[A-Za-z0-9 ./_-]+$/),
+    lotId: z.uuid().optional(),
+  })
+  .strict();
+export const supplierLabelConflictSchema = z
+  .object({
+    id: z.uuid(),
+    lotNumber: z.string(),
+    title: z.string(),
+    stage: z.enum(lotStages),
+    supplierName: z.string().nullable(),
+    thumbnailUrl: z.string().nullable(),
+  })
+  .strict();
+export type SupplierLabelConflict = z.infer<typeof supplierLabelConflictSchema>;
+export const supplierLabelCheckSchema = z
+  .object({ conflicts: z.array(supplierLabelConflictSchema).max(10) })
+  .strict();
 const runTime = z
   .number()
   .int()
@@ -335,6 +389,7 @@ export const lotListQuerySchema = z
     categoryIds: csvUuids.optional(),
     locationIds: csvUuids.optional(),
     supplierIds: csvUuids.optional(),
+    batchIds: csvUuids.optional(),
     addedByIds: csvUuids.optional(),
     conditions: z
       .string()
@@ -362,6 +417,8 @@ export const lotListRowSchema = z
   .object({
     id: z.uuid(),
     lotNumber: z.string(),
+    /** Staff-only supplier sticker code (2026-11-28). */
+    supplierLabel: z.string().nullable().default(null),
     title: z.string(),
     thumbnailUrl: z.string().nullable(),
     categoryName: z.string(),
@@ -370,6 +427,7 @@ export const lotListRowSchema = z
     locationName: z.string(),
     locationCode: z.string(),
     binCode: z.string().nullable(),
+    batchCode: z.string().nullable(),
     stage: z.enum(lotStages),
     archived: z.boolean(),
     deleted: z.boolean(),
@@ -436,6 +494,12 @@ export type LotListPage = z.infer<typeof lotListPageSchema>;
 export const lotFormSchema = z
   .object({
     title: z.string().trim().min(1).max(LOT_TITLE_MAX),
+    /**
+     * The code on the sticker the item arrived with (owner request
+     * 2026-11-28), so the warehouse can find it. Staff only; unique per
+     * supplier among active lots. Empty saves as null.
+     */
+    supplierLabel: supplierLabelSchema,
     description: z.string().trim().min(1).max(10_000),
     condition: z.enum(databaseValues.lotConditions),
     categoryId: z.uuid(),
@@ -443,8 +507,21 @@ export const lotFormSchema = z
     binId: z.uuid().nullable(),
     brandId: z.uuid().nullable(),
     supplierId: z.uuid().nullable(),
+    /** Required for new lots; null only on lots older than batches. */
+    batchId: z.uuid().nullable().default(null),
     startPriceKobo: koboSchema.refine((v) => v > 0, 'Set a start price.'),
     retailPriceKobo: koboSchema,
+    /**
+     * Optional Buy now price (owner decision 2026-11-28): empty means
+     * auction only; set, buyers see Buy now. Staff with auctions.manage only.
+     */
+    fixedPriceKobo: koboSchema
+      .refine(
+        (v) => v > 0,
+        'Enter a Buy now price above ₦0, or leave it empty.',
+      )
+      .nullable()
+      .default(null),
     runTimeMinutes: runTime,
     details: lotDetailsSchema,
     included: z.array(tag).max(LOT_TAG_MAX),
@@ -545,6 +622,14 @@ export const lotViewSchema = z
     binCode: z.string().nullable(),
     brandName: z.string().nullable(),
     supplierName: z.string().nullable(),
+    batch: z
+      .object({ id: z.uuid(), code: z.string(), name: z.string() })
+      .strict()
+      .nullable(),
+    /** Null without lots.cost. */
+    unitCostKobo: koboSchema.nullable(),
+    unitCostIsEstimate: z.boolean(),
+    writtenOffAt: z.iso.datetime().nullable(),
     startsAt: z.iso.datetime(),
     endsAt: z.iso.datetime(),
     currentPriceKobo: koboSchema.nullable(),
@@ -631,7 +716,8 @@ export const lotBulkSchema = z
       .array(z.uuid())
       .min(1)
       .max(LOT_PAGE_SIZE * 2),
-    action: z.enum(['edit', 'move', 'archive', 'delete']),
+    // restore and purge act on the Deleted tab (purge: permanently).
+    action: z.enum(['edit', 'move', 'archive', 'delete', 'restore', 'purge']),
     changes: z
       .object({
         categoryId: z.uuid().optional(),
@@ -639,14 +725,28 @@ export const lotBulkSchema = z
         locationId: z.uuid().optional(),
         startPriceKobo: koboSchema.refine((v) => v > 0).optional(),
         runTimeMinutes: runTime.optional(),
+        batchId: z.uuid().optional(),
       })
       .strict()
       .optional(),
     reason: z.string().trim().min(3).max(200).optional(),
+    /** Typed by the admin to delete permanently. */
+    confirmation: z.literal('DELETE').optional(),
     idempotencyKey: z.uuid(),
   })
-  .strict();
+  .strict()
+  .refine((v) => v.action !== 'purge' || v.confirmation === 'DELETE', {
+    message: 'Type DELETE to confirm.',
+    path: ['confirmation'],
+  });
 export type LotBulk = z.infer<typeof lotBulkSchema>;
+/** Permanently delete one deleted lot (2026-11-29). */
+export const lotPurgeSchema = z
+  .object({
+    expectedUpdatedAt: z.iso.datetime(),
+    confirmation: z.literal('DELETE', { error: 'Type DELETE to confirm.' }),
+  })
+  .strict();
 export const lotBulkResultSchema = z
   .object({
     done: z.number().int(),

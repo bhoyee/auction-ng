@@ -1,0 +1,233 @@
+// Node IPC controls exist only in this isolated test process, never in the HTTP API.
+import { randomBytes, randomUUID } from 'node:crypto';
+import {
+  lagosDay,
+  lagosDayRange,
+  quoteCardFunding,
+  shiftLagosDay,
+} from '@auction-ng/shared';
+import { createApi } from '../src/app';
+import { LedgerService } from '../src/ledger/ledger-service';
+import { OverviewMaintenance } from '../src/staff-admin/overview-maintenance';
+import type {
+  PaymentProvider,
+  VerifiedTransfer,
+} from '../src/payments/payment-provider';
+import { topupKey } from '../src/reconciliation/collect';
+import { encryptPii, hashPii } from '../src/security/pii';
+
+// Paystack reconciliation browser fixtures (2026-12-03): a matched day, a
+// closed day and a day with a missing credit, a credit Paystack never saw
+// and a Buy Now payment that isn't recorded. Paystack itself is a fake.
+
+const charges = new Map<string, { at: Date; transfer: VerifiedTransfer }>();
+const provider: PaymentProvider = {
+  async initializeCard() {
+    throw new Error('No checkout here.');
+  },
+  verifySignature: () => false,
+  async assignAccount() {},
+  async getAccount() {
+    return null;
+  },
+  async verifyTransfer(reference) {
+    const hit = charges.get(reference);
+    if (!hit) throw new Error('Unknown payment');
+    return hit.transfer;
+  },
+  async findTransfer(reference) {
+    return charges.get(reference)?.transfer ?? null;
+  },
+  async listTransfers(from, to) {
+    return [...charges]
+      .filter(([, c]) => c.at >= from && c.at < to)
+      .map(([ref]) => ref);
+  },
+  async listPayouts() {
+    return [];
+  },
+  async verifyPayout() {
+    return null;
+  },
+};
+const noon = (day: string) =>
+  new Date(lagosDayRange(day).from.getTime() + 12 * 3_600_000);
+
+async function main() {
+  const url = process.env.DATABASE_URL ?? '';
+  if (
+    process.env.NODE_ENV !== 'test' ||
+    !process.send ||
+    !/^\/auction_ng_test_[a-f0-9]{16}$/.test(new URL(url).pathname)
+  )
+    throw new Error('Isolated browser test process required.');
+  const app = await createApi({
+    databaseUrl: url,
+    mode: 'local',
+    origins: ['http://localhost:3301'],
+    emailProvider: { async sendCode() {} },
+    paymentProvider: provider,
+  });
+  await app.listen(0, '127.0.0.1');
+  const base = await app.getUrl();
+  const ledger = new LedgerService(url);
+  const { db } = ledger;
+  const sessions = {} as Record<
+    string,
+    { token: string; device: string; id: string }
+  >;
+  async function person(name: string, role: string) {
+    const token = randomBytes(32).toString('base64url');
+    const device = randomUUID();
+    const email = `${name.split(' ')[0]?.toLowerCase()}@example.test`;
+    const user = await db.user.create({
+      data: {
+        name,
+        role,
+        emailHash: hashPii(email, 'email'),
+        emailCiphertext: encryptPii(email, 'email'),
+        emailVerifiedAt: new Date(),
+        staffCredential: { create: { passwordHash: 'synthetic-not-a-login' } },
+      },
+    });
+    await db.authSession.create({
+      data: {
+        userId: user.id,
+        client: 'web',
+        staffAuthenticated: true,
+        familyId: randomUUID(),
+        deviceHash: hashPii(`web:${device}`, 'auth-device'),
+        accessHash: hashPii(token, 'auth-token'),
+        refreshHash: hashPii(randomUUID(), 'refresh'),
+        accessExpiresAt: new Date(Date.now() + 3600000),
+        expiresAt: new Date(Date.now() + 3600000),
+      },
+    });
+    return { token, device, id: user.id };
+  }
+  sessions.admin = await person('Olumide Sanni', 'admin');
+  sessions.finance = await person('Ngozi Eze', 'finance');
+
+  /** A buyer's card top-up on `day`, credited or not. */
+  async function topup(
+    name: string,
+    day: string,
+    naira: number,
+    credited: boolean,
+  ) {
+    const email = `${randomUUID()}@example.test`;
+    const user = await db.user.create({
+      data: {
+        name,
+        emailHash: hashPii(email, 'email'),
+        emailCiphertext: encryptPii(email, 'email'),
+        emailVerifiedAt: new Date(),
+      },
+    });
+    const wallet = await ledger.openWallet(user.id);
+    const quote = quoteCardFunding(naira * 100, 'local');
+    const reference = `auction-card-${randomUUID()}`;
+    await db.payment.create({
+      data: {
+        userId: user.id,
+        walletId: wallet.id,
+        provider: 'paystack',
+        providerRef: reference,
+        amountKobo: BigInt(naira * 100),
+        feeKobo: BigInt(quote.feeKobo),
+        creditKobo: BigInt(quote.creditKobo),
+        fundingMethod: 'card',
+        feePolicy: quote.feePolicy,
+        cardType: 'local',
+        initializationKey: randomUUID(),
+        consentedAt: noon(day),
+        createdAt: noon(day),
+        status: credited ? 'credited' : 'pending',
+        verifiedAt: credited ? noon(day) : null,
+      },
+    });
+    if (credited)
+      await ledger.topup({
+        walletId: wallet.id,
+        amountKobo: BigInt(quote.creditKobo),
+        idempotencyKey: topupKey(reference),
+        reference: topupKey(reference),
+      });
+    charges.set(reference, {
+      at: noon(day),
+      transfer: {
+        reference,
+        customerCode: 'CUS_demo',
+        amountKobo: naira * 100,
+        feeKobo: quote.feeKobo,
+        currency: 'NGN',
+        domain: 'test',
+        status: 'success',
+        channel: 'card',
+        customerEmail: email,
+        cardCountry: 'NG',
+      },
+    });
+    return reference;
+  }
+
+  const today = lagosDay();
+  const problemDay = shiftLagosDay(today, -1);
+  const matchedDay = shiftLagosDay(today, -2);
+  const closedDay = shiftLagosDay(today, -3);
+  await topup('Chinedu Eze', problemDay, 25_000, false);
+  const ghost = await topup('Amaka Obi', problemDay, 12_500, true);
+  charges.delete(ghost);
+  const buy = `auction-buy-${randomUUID()}`;
+  charges.set(buy, {
+    at: noon(problemDay),
+    transfer: {
+      reference: buy,
+      customerCode: 'CUS_demo',
+      amountKobo: 1_850_000,
+      feeKobo: 27_750,
+      currency: 'NGN',
+      domain: 'test',
+      status: 'success',
+      channel: 'card',
+    },
+  });
+  await topup('Tunde Bello', problemDay, 50_000, true);
+  await topup('Funke Adeyemi', matchedDay, 40_000, true);
+  await topup('Ibrahim Musa', matchedDay, 15_000, true);
+  await topup('Kemi Lawal', closedDay, 30_000, true);
+
+  const admin = sessions.admin;
+  const post = async (path: string, body: object) => {
+    const r = await fetch(`${base}/admin/finance/reconciliation/${path}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${admin.token}`,
+        'X-Device-Id': admin.device,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ idempotencyKey: randomUUID(), ...body }),
+    });
+    if (!r.ok) throw new Error(`${path} failed: ${r.status}`);
+  };
+  for (const day of [closedDay, matchedDay, problemDay])
+    await post('check', { day });
+  await post('close', { day: closedDay, note: 'Matched first time.' });
+  // The Finance overview shows its cards once its figures exist.
+  await new OverviewMaintenance(ledger).refresh(true);
+
+  process.on('message', (message: { command: string }) => {
+    if (message.command === 'stop') process.exit();
+  });
+  process.on('disconnect', () => process.exit());
+  process.send({
+    ready: true,
+    url: base,
+    sessions,
+    days: { problemDay, matchedDay, closedDay },
+  });
+}
+main().catch((error: unknown) => {
+  console.error(error);
+  process.exit(1);
+});

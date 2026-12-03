@@ -396,7 +396,16 @@ export class StaffSetupService {
         where: { id: who.user.id },
         select: { staffPreferences: true },
       });
-      return staffPreferencesSchema.parse(r.staffPreferences);
+      // The same column also keeps other screens' settings (the Lots list
+      // stores its columns under "lots"); read only the general ones.
+      const stored =
+        r.staffPreferences && typeof r.staffPreferences === 'object'
+          ? (r.staffPreferences as Record<string, unknown>)
+          : {};
+      return staffPreferencesSchema.parse({
+        compactTables: stored.compactTables === true,
+        reduceMotion: stored.reduceMotion === true,
+      });
     });
   }
   async savePreferences(who: AuthIdentity, input: unknown) {
@@ -410,9 +419,20 @@ export class StaffSetupService {
       permission,
       'preferences_saved',
       async (tx) => {
+        const current = await tx.user.findUniqueOrThrow({
+          where: { id: who.user.id },
+          select: { staffPreferences: true },
+        });
+        const kept =
+          current.staffPreferences &&
+          typeof current.staffPreferences === 'object' &&
+          !Array.isArray(current.staffPreferences)
+            ? (current.staffPreferences as Record<string, unknown>)
+            : {};
+        // Keep other screens' settings (such as the Lots list columns).
         await tx.user.update({
           where: { id: who.user.id },
-          data: { staffPreferences: v.preferences },
+          data: { staffPreferences: { ...kept, ...v.preferences } },
         });
         return { id: who.user.id, message: 'Preferences saved.' };
       },
@@ -429,6 +449,8 @@ export class StaffSetupService {
     const mapping: Partial<Record<typeof v.page, StaffPermission>> = {
       overview: 'dashboard.view',
       inventory: 'inventory.read',
+      batches: 'batches.read',
+      invoices: 'invoices.read',
       auctions: 'auctions.manage',
       'bid-review': 'bids.read',
       'live-monitor': 'auctions.manage',
@@ -436,13 +458,25 @@ export class StaffSetupService {
       categories: 'setup.manage',
       centres: 'setup.manage',
       buyers: 'buyers.read',
+      fraud: 'risk.read',
       support: 'support.manage',
       finance: 'finance.read',
       staff: 'staff.manage',
       audit: 'audit.read',
       trash: 'records.archive',
     };
-    const permission = mapping[v.page] ?? access.permissions[0];
+    // Some staff open part of a page: the pickup view of an invoice, or only
+    // the company details.
+    const partial: Partial<Record<typeof v.page, StaffPermission>> = {
+      invoices: 'pickup.manage',
+      finance: 'company.manage',
+    };
+    const wanted = mapping[v.page];
+    const other = partial[v.page];
+    const permission =
+      wanted && !access.permissions.includes(wanted) && other
+        ? other
+        : (wanted ?? access.permissions[0]);
     if (!permission) throw new ForbiddenException();
     return this.staff.mutation(
       who,

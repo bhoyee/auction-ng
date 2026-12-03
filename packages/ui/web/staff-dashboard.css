@@ -526,8 +526,16 @@ html[data-staff-reduce-motion='true'] .agn-dialog * {
   font-weight: 600;
   transition: background-color var(--duration-hover);
 }
+.lv-staff-sidebar nav button svg {
+  flex: none;
+}
+/* Every menu name stays on one straight line. */
 .lv-staff-sidebar nav button span {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .lv-staff-sidebar button:hover,
 .lv-staff-sidebar button:focus-visible {
@@ -1668,4 +1676,199 @@ html[data-staff-reduce-motion='true'] .agn-dialog * {
   .lv-staff-boot-spinner {
     animation-duration: 2.4s;
   }
+}
+
+/* Row actions as icons (2026-11-28): name shown as a tooltip on hover and
+   keyboard focus; tone colours the hover state. 44 px touch target. */
+.lv-icon-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.lv-icon-action {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-slate-600);
+  cursor: pointer;
+  transition:
+    background-color 150ms,
+    color 150ms,
+    border-color 150ms;
+}
+.lv-icon-action:hover:not(:disabled),
+.lv-icon-action:focus-visible {
+  border-color: currentColor;
+}
+.lv-icon-action--neutral:hover:not(:disabled),
+.lv-icon-action--neutral:focus-visible,
+.lv-icon-action--primary:hover:not(:disabled),
+.lv-icon-action--primary:focus-visible {
+  background: var(--color-indigo-50);
+  color: var(--color-indigo-900);
+}
+.lv-icon-action--success:hover:not(:disabled),
+.lv-icon-action--success:focus-visible {
+  background: var(--color-canvas);
+  color: var(--color-win-600);
+}
+.lv-icon-action--danger:hover:not(:disabled),
+.lv-icon-action--danger:focus-visible {
+  background: var(--color-canvas);
+  color: var(--color-outbid-600);
+}
+.lv-icon-action:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: not-allowed;
+}
+.lv-icon-action::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  z-index: 5;
+  padding: 4px 8px;
+  border-radius: var(--radius-control);
+  background: var(--color-ink);
+  color: var(--color-surface);
+  font-size: var(--text-fine);
+  line-height: 18px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity 150ms;
+}
+.lv-icon-action:hover::after,
+.lv-icon-action:focus-visible::after {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lv-icon-action,
+  .lv-icon-action::after {
+    transition: none;
+  }
+}
+
+/* Staff account setup page (2026-11-28): same layout as staff sign-in. */
+.lv-enroll-wait {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--color-slate-600);
+}
+.lv-enroll-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 16px;
+  border-radius: 50%;
+  background: var(--color-canvas);
+}
+.lv-enroll-icon--warn {
+  color: var(--color-outbid-600);
+}
+.lv-enroll-icon--done {
+  color: var(--color-win-600);
+}
+.lv-enroll-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 20px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-canvas);
+}
+.lv-enroll-identity > span:last-child {
+  display: grid;
+  min-width: 0;
+}
+.lv-enroll-identity strong {
+  overflow-wrap: anywhere;
+}
+.lv-enroll-identity small {
+  color: var(--color-slate-600);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.lv-enroll-avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--color-indigo-900);
+  color: var(--color-surface);
+  font-weight: 700;
+}
+.lv-enroll-card form {
+  display: grid;
+  gap: 16px;
+}
+.lv-enroll-checks {
+  display: grid;
+  gap: 6px;
+  margin: -4px 0 4px;
+  padding: 0;
+  list-style: none;
+  color: var(--color-slate-600);
+  font-size: 14px;
+}
+.lv-enroll-checks li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lv-enroll-checks svg {
+  opacity: 0.35;
+}
+.lv-enroll-checks li[data-met='true'] {
+  color: var(--color-win-600);
+}
+.lv-enroll-checks li[data-met='true'] svg {
+  opacity: 1;
+}
+.lv-enroll-card form > button[type='submit'],
+.lv-enroll-action {
+  width: 100%;
+}
+.lv-enroll-action {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 48px;
+  text-decoration: none;
+}
+
+/* Supplier label: the item's own sticker code, staff only (2026-11-28). */
+.lv-supplier-label {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--color-outbid-600) 45%, transparent);
+  border-radius: var(--radius-badge);
+  background: color-mix(
+    in srgb,
+    var(--color-outbid-600) 9%,
+    var(--color-surface)
+  );
+  color: var(--color-outbid-600);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  vertical-align: middle;
 }

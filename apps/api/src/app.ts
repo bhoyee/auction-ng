@@ -1,3 +1,19 @@
+import {
+  BuyersAdminController,
+  BuyerStatsController,
+} from './buyers/buyers-admin-controller';
+import { BuyersAdminService } from './buyers/buyers-admin-service';
+import { BuyerStatsService } from './buyers/buyer-stats';
+import { BuyerDetailService } from './buyers/buyer-detail-service';
+import { BuyerEmailService } from './buyers/buyer-email-service';
+import { StrikeReasonService } from './buyers/strike-reason-service';
+import { EmailGroupService } from './buyers/email-group-service';
+import {
+  EmailGroupController,
+  EmailGroupRunController,
+} from './buyers/email-group-controller';
+import { EmailController } from './email/email-controller';
+import { EmailSender } from './email/email-service';
 import { ContactController } from './contact/contact-controller';
 import { ContactService } from './contact/contact-service';
 import { StaffAdminService } from './staff-admin/staff-admin-service';
@@ -36,12 +52,18 @@ import {
   PublicBidHistoryController,
 } from './buyers/buyer-controller';
 import { BuyerService } from './buyers/buyer-service';
+import { SearchHistoryController } from './search-history/search-history-controller';
+import { SearchHistoryService } from './search-history/search-history-service';
+import { SavedSearchController } from './saved-searches/saved-search-controller';
+import { SavedSearchService } from './saved-searches/saved-search-service';
 import { Controller, Get, Module, Header } from '@nestjs/common';
 import { APP_GUARD, NestFactory, Reflector } from '@nestjs/core';
 import { AuthController } from './auth/auth-controller';
 import { AuthService, type AuthOptions } from './auth/auth-service';
 import { TwoFactorService } from './auth/two-factor-service';
 import { TwoFactorController } from './auth/two-factor-controller';
+import { PurchaseUnlockService } from './auth/purchase-unlock-service';
+import { PurchaseUnlockController } from './auth/purchase-unlock-controller';
 import { AuthGuard, Public, RolesGuard } from './auth/auth-guard';
 import { SafeExceptionFilter } from './auth/safe-exception-filter';
 import { LedgerService } from './ledger/ledger-service';
@@ -80,6 +102,32 @@ import { BidService } from './bids/bid-service';
 import { BidController } from './bids/bid-controller';
 import { ClosingService } from './closing/closing-service';
 import { RelistController } from './closing/relist-controller';
+import { RiskController } from './risk/risk-controller';
+import { RiskService } from './risk/risk-service';
+import { RiskScanController } from './risk/risk-scan-controller';
+import { DiskCheckController } from './alerts/disk-check-controller';
+import { ExpenseController } from './expenses/expense-controller';
+import { ExpenseService } from './expenses/expense-service';
+import { FinanceOverviewController } from './finance/finance-overview-controller';
+import { FinanceOverviewService } from './finance/finance-overview-service';
+import { LedgerExplorerController } from './finance/ledger-explorer-controller';
+import { LedgerExplorerService } from './finance/ledger-explorer-service';
+import {
+  ReconciliationController,
+  ReconciliationJobController,
+} from './reconciliation/reconciliation-controller';
+import { ReconciliationService } from './reconciliation/reconciliation-service';
+import { DiskCheckService } from './alerts/disk-check';
+import { RiskScanService } from './risk/risk-scan';
+import {
+  BuyerInvoiceController,
+  InvoiceController,
+  InvoiceMaintenanceController,
+} from './invoices/invoice-controller';
+import { InvoiceService } from './invoices/invoice-service';
+import { BatchController } from './batches/batch-controller';
+import { BatchMaintenanceController } from './batches/batch-maintenance-controller';
+import { BatchService } from './batches/batch-service';
 import { LotsAdminController } from './lots/lots-admin-controller';
 import { LotsAdminService } from './lots/lots-admin-service';
 import { RelistService } from './closing/relist-service';
@@ -129,6 +177,8 @@ export async function createApi(
     imageStore?: ImageStore;
     searchEngine?: SearchEngine;
     bidOptions?: ConstructorParameters<typeof BidService>[1];
+    /** Tests switch saved searches on without the environment. */
+    savedSearchesEnabled?: boolean;
   } = {},
 ) {
   const auth = new AuthService(options);
@@ -159,14 +209,17 @@ export async function createApi(
   }
   auth.beforeSessionRevocation = (ids) => bids.revokeSessions(ids);
   await auth.revokeLegacyBuyerSessions();
-  const search = new SearchService(
-    catalogue,
-    options.searchEngine ?? configuredSearchEngine(),
-  );
+  const searchEngine = options.searchEngine ?? configuredSearchEngine();
+  const search = new SearchService(catalogue, searchEngine);
+  const savedSearchesEnabled =
+    options.savedSearchesEnabled ??
+    process.env.SAVED_SEARCHES_ENABLED === 'true';
   const provider =
     options.paymentProvider ??
     (process.env.PAYSTACK_SECRET_KEY
-      ? new PaystackProvider(process.env.PAYSTACK_SECRET_KEY)
+      ? new PaystackProvider(process.env.PAYSTACK_SECRET_KEY, fetch, {
+          testBank: process.env.PAYSTACK_TEST_BANK === 'true',
+        })
       : undefined);
   const payments = new PaymentService(ledger, provider);
   const staffAdmin = new StaffAdminService(ledger, auth, bids, catalogue);
@@ -174,6 +227,8 @@ export async function createApi(
   payments.handleStoragePayment = (transfer, reference) =>
     storage.handlePayment(transfer, reference);
   const withdrawals = new WithdrawalService(ledger, auth, provider);
+  withdrawals.fenceEligibility = (tx, userId) =>
+    bids.fenceEligibility(tx, userId);
   payments.handleProviderEvent = (event, data) =>
     withdrawals.providerEvent(event, data);
   const purchases = new PurchaseService(ledger, bids, provider);
@@ -212,6 +267,7 @@ export async function createApi(
       VisitController,
       AuthController,
       TwoFactorController,
+      PurchaseUnlockController,
       WalletController,
       PaymentController,
       WalletControlsController,
@@ -222,15 +278,35 @@ export async function createApi(
       CatalogueController,
       CatalogueAdminController,
       RelistController,
+      RiskController,
+      RiskScanController,
+      DiskCheckController,
+      ExpenseController,
+      FinanceOverviewController,
+      LedgerExplorerController,
+      ReconciliationController,
+      ReconciliationJobController,
       LotsAdminController,
+      BatchController,
+      BatchMaintenanceController,
+      InvoiceController,
+      BuyerInvoiceController,
+      InvoiceMaintenanceController,
       SearchController,
       BidController,
       ClosingController,
       PickupPassController,
       BuyerController,
+      SearchHistoryController,
+      SavedSearchController,
       PublicBidHistoryController,
       LotSetupController,
       ContactController,
+      EmailController,
+      BuyersAdminController,
+      BuyerStatsController,
+      EmailGroupController,
+      EmailGroupRunController,
     ],
     providers: [
       {
@@ -265,6 +341,37 @@ export async function createApi(
         inject: [StaffAdminService],
       },
       {
+        provide: BatchService,
+        useFactory: (s: StaffAdminService) => new BatchService(s),
+        inject: [StaffAdminService],
+      },
+      {
+        provide: ExpenseService,
+        useFactory: (s: StaffAdminService) => new ExpenseService(s),
+        inject: [StaffAdminService],
+      },
+      {
+        provide: FinanceOverviewService,
+        useFactory: (s: StaffAdminService) => new FinanceOverviewService(s),
+        inject: [StaffAdminService],
+      },
+      {
+        provide: LedgerExplorerService,
+        useFactory: (s: StaffAdminService) => new LedgerExplorerService(s),
+        inject: [StaffAdminService],
+      },
+      {
+        provide: ReconciliationService,
+        useFactory: (s: StaffAdminService) =>
+          new ReconciliationService(s, payments, provider),
+        inject: [StaffAdminService],
+      },
+      {
+        provide: InvoiceService,
+        useFactory: (s: StaffAdminService) => new InvoiceService(s, support),
+        inject: [StaffAdminService],
+      },
+      {
         provide: CatalogService,
         useFactory: (s: StaffAdminService, c: CategoryService) =>
           new CatalogService(s, c),
@@ -292,16 +399,60 @@ export async function createApi(
         provide: BuyerService,
         useValue: new BuyerService(options.databaseUrl),
       },
+      {
+        provide: SearchHistoryService,
+        useValue: new SearchHistoryService(ledger.db),
+      },
+      {
+        provide: SavedSearchService,
+        useValue: new SavedSearchService(
+          ledger.db,
+          savedSearchesEnabled,
+          catalogue,
+        ),
+      },
       { provide: AuthService, useValue: auth },
       { provide: ContactService, useValue: new ContactService(ledger.db) },
       { provide: TwoFactorService, useValue: new TwoFactorService(auth) },
+      {
+        provide: PurchaseUnlockService,
+        useValue: new PurchaseUnlockService(auth),
+      },
       { provide: LedgerService, useValue: ledger },
+      { provide: EmailSender, useValue: new EmailSender(ledger.db) },
+      {
+        provide: BuyersAdminService,
+        useValue: new BuyersAdminService(ledger.db),
+      },
+      {
+        provide: BuyerDetailService,
+        useValue: new BuyerDetailService(ledger),
+      },
+      {
+        provide: BuyerEmailService,
+        useValue: new BuyerEmailService(ledger),
+      },
+      {
+        provide: StrikeReasonService,
+        useValue: new StrikeReasonService(ledger),
+      },
+      {
+        provide: EmailGroupService,
+        useValue: new EmailGroupService(ledger),
+      },
+      {
+        provide: BuyerStatsService,
+        useValue: new BuyerStatsService(ledger.db),
+      },
       { provide: BidService, useValue: bids },
       { provide: ClosingService, useValue: closing },
       { provide: PurchaseService, useValue: purchases },
       {
         provide: NotificationService,
-        useValue: new NotificationService(ledger),
+        useValue: new NotificationService(ledger, undefined, {
+          searchEngine,
+          savedSearchesEnabled,
+        }),
       },
       { provide: CatalogueService, useValue: catalogue },
       { provide: RelistService, useValue: new RelistService(ledger, bids) },
@@ -309,6 +460,19 @@ export async function createApi(
       {
         provide: RelistSettingsService,
         useValue: new RelistSettingsService(ledger),
+      },
+      {
+        provide: RiskService,
+        useValue: new RiskService(ledger, staffAdmin, (tx, userId) =>
+          bids.fenceEligibility(tx, userId),
+        ),
+      },
+      { provide: DiskCheckService, useValue: new DiskCheckService(ledger.db) },
+      {
+        provide: RiskScanService,
+        useValue: new RiskScanService(ledger, (tx, userId) =>
+          bids.fenceEligibility(tx, userId),
+        ),
       },
       { provide: SearchService, useValue: search },
       { provide: PaymentService, useValue: payments },
@@ -347,13 +511,33 @@ export async function createApi(
   }) =>
     /^\/admin\/inventory\/csv-(check|import)(\?|$)/.test(req.url ?? '') &&
     /^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '');
+  // Batch attachments are base64 files of up to 5 MB.
+  const batchFileJson = (req: {
+    url?: string;
+    headers: { 'content-type'?: string };
+  }) =>
+    /^\/admin\/batches\/[0-9a-f-]{36}\/files(\?|$)/.test(req.url ?? '') &&
+    /^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '');
+  // A recorded expense may carry a base64 receipt of up to 5 MB.
+  const expenseJson = (req: {
+    url?: string;
+    method?: string;
+    headers: { 'content-type'?: string };
+  }) =>
+    req.method === 'POST' &&
+    /^\/admin\/expenses(\?|$)/.test(req.url ?? '') &&
+    /^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '');
   app.useBodyParser('json', { limit: '1mb', type: supportJson });
+  app.useBodyParser('json', { limit: '8mb', type: expenseJson });
+  app.useBodyParser('json', { limit: '8mb', type: batchFileJson });
   app.useBodyParser('json', { limit: '5mb', type: lotsCsvJson });
   app.useBodyParser('json', {
     limit: '100kb',
     type: (req) =>
       !supportJson(req) &&
       !lotsCsvJson(req) &&
+      !batchFileJson(req) &&
+      !expenseJson(req) &&
       /^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? ''),
   });
   app.useGlobalFilters(new SafeExceptionFilter());

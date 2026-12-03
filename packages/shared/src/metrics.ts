@@ -57,3 +57,55 @@ export function metricChange(current: number, previous: number | null) {
 export function deltaIsGood(metric: OverviewMetric, delta: number) {
   return overviewMetrics[metric].good === 'up' ? delta >= 0 : delta <= 0;
 }
+
+// Finance overview cards (ADMIN_DESIGN §6). Kept apart from overviewMetrics,
+// which lists the home Overview's own cards.
+export const financeMetrics = {
+  netRevenue: {
+    label: 'Net revenue',
+    definition:
+      'Buyer premium, lot fees, storage fees and bid-cancellation charges, excluding VAT, minus refunds of those fees.',
+    format: 'money',
+    good: 'up',
+  },
+  grossProfit: {
+    label: 'Gross profit',
+    definition:
+      'Item sales, buyer premium, lot fees, storage fees and cancellation charges, less refunds and the batch cost of stock sold (items refunded in full come back, so their cost is left out). Excludes VAT.',
+    format: 'money',
+    good: 'up',
+  },
+  operatingProfit: {
+    label: 'Operating profit',
+    definition:
+      'Gross profit less recorded and approved expenses. Pending, rejected and voided expenses are left out.',
+    format: 'money',
+    good: 'up',
+  },
+  expenses: {
+    label: 'Expenses',
+    definition:
+      'Recorded and approved company expenses, by expense date. Stock purchases live in inventory batches.',
+    format: 'money',
+    good: 'down',
+  },
+  refunds: {
+    label: 'Refunds',
+    definition:
+      'Items and fees refunded to buyers by staff in the period, excluding VAT.',
+    format: 'money',
+    good: 'down',
+  },
+  walletFloat: {
+    label: 'Wallet float',
+    definition:
+      'All buyer wallet balances, available and held for bids, at the latest refresh. Money we hold for buyers, not revenue.',
+    format: 'money',
+    good: 'info',
+  },
+} as const;
+export type FinanceMetric = keyof typeof financeMetrics;
+export function financeDeltaIsGood(metric: FinanceMetric, delta: number) {
+  const good = financeMetrics[metric].good;
+  return good === 'info' ? null : good === 'up' ? delta >= 0 : delta <= 0;
+}

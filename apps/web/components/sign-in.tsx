@@ -28,12 +28,20 @@ export function SignIn({
     [password, setPassword] = useState(''),
     [confirm, setConfirm] = useState(''),
     [name, setName] = useState(''),
+    [phone, setPhone] = useState(''),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [done, setDone] = useState(false),
     [website, setWebsite] = useState(''),
+    [newsAndOffers, setNewsAndOffers] = useState(false),
     [errorVersion, setErrorVersion] = useState(0);
   const dismissError = useCallback(() => setError(''), []);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('expired') === '1')
+      setError(
+        'Your session expired for your security. Sign in again to continue.',
+      );
+  }, []);
   const [factorStep, setFactorStep] = useState(false);
   const [factor, setFactor] = useState<TwoFactorProof>({
     method: 'authenticator',
@@ -63,6 +71,19 @@ export function SignIn({
       showError('The passwords do not match. Enter them again.');
       return;
     }
+    if (signup && !challenge) {
+      // A Nigerian mobile number is required (owner, 2026-12-02).
+      const { nigerianPhoneSchema } =
+        await import('@auction-ng/shared/auth-schemas');
+      const checked = nigerianPhoneSchema.safeParse(phone);
+      if (!checked.success) {
+        showError(
+          checked.error.issues[0]?.message ??
+            'Enter your 11-digit Nigerian phone number, for example 08031234567.',
+        );
+        return;
+      }
+    }
     setBusy(true);
     try {
       if (!challenge) {
@@ -72,6 +93,8 @@ export function SignIn({
           forgot ? 'reset' : signup ? 'signup' : 'login',
           name,
           website,
+          signup && newsAndOffers,
+          signup ? phone : '',
         );
         setChallenge(result.challengeId);
         setPassword('');
@@ -109,6 +132,15 @@ export function SignIn({
           showError(
             'Check your authenticator code, or use an unused recovery code.',
           );
+        return;
+      }
+      // A reason the API chose to show, like a phone already in use.
+      if (
+        error instanceof ApiError &&
+        error.code === 'FIELD_ERROR' &&
+        error.detail
+      ) {
+        showError(error.detail);
         return;
       }
       showError(
@@ -218,6 +250,26 @@ export function SignIn({
                     required
                   />
                 )}
+                {signup && (
+                  <Input
+                    label="Phone number"
+                    type="tel"
+                    inputMode="numeric"
+                    autoComplete="tel-national"
+                    placeholder="08031234567"
+                    value={phone}
+                    // Exactly 11 digits: numbers only, no "+" or spaces.
+                    onChange={(event) =>
+                      setPhone(
+                        event.target.value.replace(/\D/g, '').slice(0, 11),
+                      )
+                    }
+                    minLength={11}
+                    maxLength={11}
+                    pattern="0[789][01][0-9]{8}"
+                    required
+                  />
+                )}
                 <Input
                   label="Email address"
                   type="email"
@@ -274,6 +326,17 @@ export function SignIn({
                   required
                 />
               )}
+            {signup && !challenge && (
+              <label className="agn-saved-switch">
+                <input
+                  type="checkbox"
+                  name="news_and_offers"
+                  checked={newsAndOffers}
+                  onChange={(event) => setNewsAndOffers(event.target.checked)}
+                />
+                <span>Send me news and offers</span>
+              </label>
+            )}
             <Button type="submit" busy={busy} disabled={!auth}>
               {challenge
                 ? forgot

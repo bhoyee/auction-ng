@@ -1,43 +1,16 @@
 'use client';
-import {
-  Baby,
-  CookingPot,
-  Laptop,
-  Monitor,
-  Shirt,
-  Smartphone,
-  Sofa,
-  Tag,
-  Wrench,
-} from '@auction-ng/ui/web/icons';
+import type { CategoryIconId } from '@auction-ng/shared/lot-setup';
+import { categoryIconBank } from '@auction-ng/ui/web/category-icons';
+import { Tag } from '@auction-ng/ui/web/icons';
 
-const icons = {
-  smartphone: Smartphone,
-  laptop: Laptop,
-  'cooking-pot': CookingPot,
-  monitor: Monitor,
-  shirt: Shirt,
-  sofa: Sofa,
-  baby: Baby,
-  wrench: Wrench,
-  tag: Tag,
-} as const;
-
-export const iconLabels: Record<keyof typeof icons, string> = {
-  smartphone: 'Phone',
-  laptop: 'Laptop',
-  'cooking-pot': 'Kitchen',
-  monitor: 'Screen',
-  shirt: 'Clothing',
-  sofa: 'Furniture',
-  baby: 'Baby',
-  wrench: 'Tools',
-  tag: 'Tag',
-};
+// The shared icon bank (2026-11-29); see packages/ui/web/category-icons.tsx.
+export const iconLabels = Object.fromEntries(
+  Object.entries(categoryIconBank).map(([id, { label }]) => [id, label]),
+) as Record<CategoryIconId, string>;
 
 /** The bare Lucide icon for a category (no wrapper). */
 export function categoryIconOf(name: string) {
-  return icons[name as keyof typeof icons] ?? Tag;
+  return categoryIconBank[name as CategoryIconId]?.Icon ?? Tag;
 }
 
 export function CategoryIcon({
@@ -47,7 +20,7 @@ export function CategoryIcon({
   name: string;
   size?: 'small' | 'large';
 }) {
-  const Icon = icons[name as keyof typeof icons] ?? Tag;
+  const Icon = categoryIconOf(name);
   return (
     <span className={`lv-setup-icon lv-setup-icon--${size}`} aria-hidden="true">
       <Icon size={size === 'large' ? 26 : 18} />

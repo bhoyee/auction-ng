@@ -227,6 +227,12 @@ The admin is built in eight smaller tasks. Every one follows `docs/ADMIN_DESIGN.
 
 **Unsold review (2026-11-13):** "Publish queue" menu renamed Unsold review with a live sidebar count; Unsold items tab lists no-bid items with no automatic relist left and lets staff with the new `lots.relist` permission relist each one (price, buy-now price, start now or later, run length, reason) through scheduling, once per item. Admins set automatic relists, run length and an optional % price cut in Settings › Fees and rules › Unsold items. Automatic relists now keep bin, brand and item details. API integration tests cover settings, rule-driven auto relists, manual relist, idempotency and a five-way concurrent relist. **MONEY/BID CHANGE — needs human review.** Still open for the publish queue: scheduling draft lots in bulk with an endings-per-hour chart.
 
+**Unsold review bulk actions (2026-11-24):** tick some or all items, then relist them together at their current prices (typed RELIST) or delete them from the list (typed DELETE, restorable for 30 days). API tests cover prices kept, skipped items, replay, concurrent staff, relist/delete races and the 30-day limit; browser tests cover the screen at 360, 768 and 1280 px. **MONEY/BID CHANGE — needs human review.**
+
+**Inventory batches and Suppliers (2026-11-24):** /batches (cards, tabs, filters, CSV, recovery chart, what's left, lots, attachments, activity), Add/Edit batch with inline supplier, mark received, close/reopen, write off, rebuilt Lot setup › Suppliers, batch required on every new lot, batch filter/column/bulk edit, unit cost for finance and admin, Overview stock at cost by age and recovery by supplier. Local demo data: `pnpm --filter api db:seed:batches`. Unit, API (every role) and real-API browser tests. **MONEY/BID CHANGE — needs human review** (relists now carry the batch). Reports and Expenses pages don't exist yet, so supplier recovery shows on Overview and Suppliers.
+
+**Invoices (2026-11-24):** /orders/invoices list with drawer, full page, PDFs, combined receipts (staff and buyer web), refund requests and approval by a second person, notes, disputes through support, resend, pickup view without money, company details. API tests cover permissions, partial and full refunds, concurrent approvals and collection; browser tests use the real API. **MONEY/BID CHANGE — needs human review.**
+
 **Lots inventory (2026-11-13):** /lots list (summary cards, status tabs with counts, saved views, filters with chips, sort, saved columns, table/grid, live countdowns, bulk edit/move/archive/delete with skip reasons, export, labels), lot view (bids with full and masked names, watchers, details, activity, invoice and pickup, journey, quick actions), one create/edit form (photos with reorder/cover/defect, category fields and defaults, autosave, leave guard, checklist, buyer preview), duplicate, archive with undo, soft delete with 30-day admin restore, per-category CSV import (2,000 rows, problem report). API tests for every role, tab counts, filters, locks, delete rules, bulk and CSV; 50,000-lot performance test (p95 under 140 ms); browser tests for the main flows. Still open: publish/schedule from Lots (bulk publish panel), Inventory batches, mobile intake.
 
 **Publishing from the lot form (2026-11-14):** Publish (go live in about a minute) and Schedule (WAT time) buttons on drafts through the audited scheduling step; a "Where it shows" card for staff with auctions.manage: Top deals (existing endpoint) and Upcoming with a time or "Coming soon, date to be announced" (watch only, no pre-bids; web, mobile and watch list); "−N%" below-retail badge back on buyer cards and the form preview; development photo store on disk when R2 isn't set. Open: no screen to reschedule a scheduled lot.
@@ -235,17 +241,38 @@ The admin is built in eight smaller tasks. Every one follows `docs/ADMIN_DESIGN.
 **Build:** Lots table + drawer + full page (matching `admin-lots.png`); mobile intake flow (camera, offline queue); bulk CSV import with validation report; label printing; Publish queue (run time per lot, publish now or later, end-time preview, chart of endings per hour with quiet-hours warning, scheduled publishes; run time locked after first bid); Inventory batches (supplier, cost, cost allocation to lots, recovery chart, aging).
 **Done when:** a warehouse user can intake 20 lots in under 15 minutes on a phone; batch margin and recovery figures match hand calculations on fixtures.
 
-### [ ] T15f — Orders, pickup desk and buyers
+### [x] T15f — Orders, pickup desk and buyers
 
 **Depends on:** T12, T15b
 **Build:** Invoices list/detail; Pickup desk tablet screen (matching `admin-pickup.png`) with QR scan, ID check, per-item tick, problem report; Buyers list and 360° detail; strikes, suspension, fraud flags view.
 **Done when:** an item cannot be marked collected without the ID check and all items ticked; every buyer action requires a reason and is audited.
 
-### [ ] T15g — Finance: revenue, ledger, refunds, payouts, expenses, P&L, reconciliation (MONEY/BID)
+**Buyers module (2026-12-01 to 2026-12-02, PRs #106–#116):**
+
+- Email service: Brevo in production, Mailpit locally, with delivery webhooks. Includes the news-and-offers choice (sign-up, profile, app settings and Account, one-click unsubscribe) and a footer from Company details.
+- Buyers list at /buyers: cards, tabs, search, filters, saved columns, export (logged). Fast at 500,000 buyers.
+- Buyer page at /buyers/:id, with one link per tab:
+  - header, cards and profile; notes with @mentions; a logged phone reveal
+  - strikes, with reasons edited in Fees and rules
+  - suspension, with an optional end date and an email to the buyer
+  - refreshes itself every 15 seconds and when staff change the buyer
+- Send email to one buyer: editable templates, a live preview, a test to yourself, 20 an hour per staff member per buyer.
+- Email a group:
+  - filters, saved groups, a live count with exclusions, lots and a button
+  - scheduling between 7am and 9pm Lagos time
+  - approval over a limit set in Settings
+  - templates, a report per send, and search with pages
+- Sign-up requires an 11-digit Nigerian phone number on web and mobile.
+- Fraud flags view: built earlier in Fraud and risk.
+- Every buyer action needs a reason and is audited.
+- Pickup desk (owner, 2026-12-02): scanning the buyer's pickup pass is the identity check. Staff tick the items handed over, and part-collection is allowed. No separate "ID checked" tick. With this decision, T15f is done.
+
+### [x] T15g — Finance: revenue, ledger, refunds, payouts, expenses, P&L, reconciliation (MONEY/BID)
 
 **Depends on:** T05, T06, T15c
 **Build:** Finance overview (matching `admin-finance.png`); ledger explorer (read-only); top-ups; refund/payout request → approve → pay workflow with threshold and separation of duties; `expenses` table with categories, receipts, budgets and approval; simple P&L; daily Paystack reconciliation with exceptions and day closing.
 **Done when:** the requester cannot approve their own item (tested); refunds and payouts move money only through the ledger service; P&L lines reconcile to ledger and invoice totals on fixtures.
+**Progress (2026-12-03):** part 1 refunds (one approval) and part 2 expenses merged. Part 3 adds Finance › Overview: KPIs with comparison, net revenue parts by month, customer wallets, simple P&L and expenses against budget, from the `finance_monthly` read model; P&L lines are tested against invoice, refund, batch-cost, expense and ledger fixtures. **MONEY/BID CHANGE — needs human review** (staff refunds record their item part). Part 4a adds Paystack reconciliation: each Lagos day matched nightly (top-ups, Buy Now, storage fees and withdrawals against the ledger), exceptions with "Credit wallet now" (the webhook's verified credit-once path), explain notes, day closing (frozen in the database, admin-only reopen), an Unreconciled KPI and overview card. **MONEY/BID CHANGE — needs human review.** The combined approvals card was done in part 3. Part 4b adds Finance › Wallets and ledger (read-only: the customer wallet float and every ledger transaction with its double-entry lines, filtered by type, buyer, reference and Lagos dates, cursor pages of 50) and a P&L CSV export for the overview's chosen months (a column per month, total, previous period, change and % of net sales; audited). T15g is complete.
 
 ### [ ] T15h — Support tickets and disputes
 
@@ -293,10 +320,12 @@ The admin is built in eight smaller tasks. Every one follows `docs/ADMIN_DESIGN.
 **Build:** review of rate limits, auth, webhook handling, roles, secrets; dependency audit; fraud flags (shared devices/BVNs bidding on the same lot); withdrawal limits.
 **Done when:** a separate review (fresh agent or human) finds no high-severity issues open.
 
+**Bid and Buy Now confirmation (2026-11-27):** password, email code and authenticator (when on) before bids, automatic limits, pre-bids and Buy Now, then 30 minutes free per sign-in and device; checked before any money is reserved. Wallet-funded and "your bid is live" emails. API tests cover every refusal, the 30-minute window, retries, devices, sign-out and simultaneous codes; browser test covers the website flow. **MONEY/BID CHANGE — needs human review.**
+
 ### [ ] T21 — Private beta readiness
 
 **Depends on:** T18, T19, T20
-**Build:** terms, privacy policy and condition-grade pages (content from the business owner); invite-only sign-up; feedback button; admin report of daily sales and non-payment rate.
+**Build:** terms, privacy policy and condition-grade pages (content from the business owner); invite-only sign-up; feedback button; admin report of daily sales and cancellation rate.
 **Done when:** the full flow (top up → bid → win → pick up → refund) passes end to end five times in a row on staging with Paystack test mode.
 
 ---
@@ -316,3 +345,33 @@ The admin is built in eight smaller tasks. Every one follows `docs/ADMIN_DESIGN.
 **T15d lot-panel refinement (2026-11-08):** redesigned bid history with item context, bid-method badges, compact aligned rows and fixed pagination; redesigned the lot workspace with gallery/zoom, schedule/overview, details and activity timeline. Removed visible permission/audit explanation without changing enforcement. Shared web/admin/native modal close controls are red with hover/pressed feedback. Added the approved thirty-minute extension through shared UI/Zod/Lua options. Targeted validation includes the exact-once 30-minute extension/notice scenario and responsive/long-amount/close-hover checks; T15d remains in progress.
 
 **T15d tracking clarity (2026-11-08):** Back to Live monitor uses a solid indigo background with distinct hover/focus feedback. Just closed displays each item's existing friendly reference before its bid count, preserving the fixed five-row panel. Targeted UI checks and the local admin build pass; T15d remains in progress.
+
+Pickup camera correction (2026-11-26): camera action no longer disappears when browser scanning is unavailable; explain HTTPS/browser requirements and retain code entry. Responsive fallback checks pass at 360/768/1280px. Cross-browser decoder support and physical-device acceptance remain open; T15f is not completed by this correction.
+
+Pickup PWA (2026-11-26): focused /pickup/desk entry, compact staff sign-in, existing queue/checklist and scan/code dialog, install manifest/icons and scoped network-only service worker. Targeted responsive/permission/logout/expiry/install-file checks pass; see docs/specs/pickup-app.md and docs/design/pickup-app/. Physical phone camera and installation require HTTPS acceptance; T15f/T16 remain open.
+
+Pickup app discovery (2026-11-26): Pickup Desk shows an Open Pickup app action, the current staff host's full /pickup/desk address and a phone/tablet home-screen note above its tabs. Targeted responsive link checks pass at 360/768/1280px; no permission or pickup-rule changes.
+
+Staff directory visibility (2026-11-26, T15a follow-up): default-visible database flag and index; filter ordinary staff records/global staff search before pagination and exclude hidden accounts from role display counts. Authenticated, interactive staff:directory operator command supports HIDE/SHOW with reason and audit; no public toggle. Existing access, MFA, role-safety checks and audit attribution remain intact. Production activation requires deployment/migration and operator credential entry; see docs/specs/staff-directory-visibility.md. T15a remains open.
+
+Staff password change (2026-11-26, T15a follow-up): Account security now opens a dedicated current/new/confirm password popup, followed by email verification and enrolled authenticator/recovery proof. A staff-only typed endpoint revokes all own sessions and audits the change; other staff access is preserved. Targeted security/browser checks and responsive screenshots accompany docs/specs/staff-password-change.md. T15a remains open.
+
+Staff inactivity (2026-11-26, T15a follow-up): fifteen-minute server-enforced inactivity limit, final-minute warning and explicit Stay signed in, preserving the eight-hour absolute limit. Activity is preserved across token rotation; polling/refresh never count. Covers the staff portal and focused Pickup app, with concurrency/HTTP/buyer regressions and responsive browser checks. Additive migration and policy are documented in docs/specs/staff-session-expiry.md. T15a remains open; production activation requires deployment/migration.
+
+Inventory batch navigation (2026-11-26, T15e correction): selecting a batch row/code, including re-selecting the current batch or using a direct link, reveals and focuses its loaded details. Loading/error states are revealed too. Default list selection and silent updates keep the current scroll position. Targeted browser review at 360/768/1280; see docs/design/batch-detail-navigation.
+
+Inventory batch deletion (2026-11-26, T15e correction): unused Arriving batches support reasoned, typed-code soft deletion, a permission-scoped Deleted tab and 30-day restore. The private worker removes only expired unused batches, preserving audit history; received/ever-linked stock remains protected by API and database guards. Targeted integration/concurrency, unit and responsive browser checks; see docs/specs/unused-batch-deletion.md and docs/design/batch-deletion. T15e remains open for its remaining acceptance criteria.
+
+Buyer inactivity (2026-11-27, T04/T14 security follow-up): server-enforced fifteen-minute buyer inactivity expiry across web/mobile, one-minute continuation warning, protected-state clearing and sign-in redirect; strict typed activity/session endpoints, additive timestamp migration, restored deadline metadata, rotation/concurrency/origin/rate-limit tests, shared client deadline tests and responsive browser review. Existing staff timeout remains intact. Android/iOS bundle verification is separate from physical-device acceptance, which remains pending. See docs/specs/buyer-session-expiry.md and docs/design/buyer-idle-timeout.
+
+Result emails (2026-11-27, owner request): every losing bidder gets a short loss email with their first name and the item photo; the winner receipt shows the photo and greets by name. Tests in apps/api/tests/watch-results.test.ts.
+
+Recent searches (2026-11-27, search & retention step 1): guests keep 8 recent searches in the browser; signed-in buyers keep 20 on their account (8 shown) with merge on sign-in, remove one and clear all. New buyer-only `/buyers/search-history` endpoints with a `SEARCH_HISTORY_ENABLED` off switch; cookie/privacy policies updated. Tests: shared rules, API ownership/limits/validation, guest browser check at 360/768/1280. Mobile follows in the combined app release; next steps are the no-results page, saved-search alerts, guest alerts, ending-soon reminders and similar lots in result emails.
+
+No-results page (2026-11-27, search & retention step 2): no-results panel with tips, save search (hidden until step 3 alerts), category links and closing-next deals; saved searches API with 20 per buyer. Tests in apps/api/tests/buyers.test.ts.
+
+Saved-search alerts (2026-11-28, search & retention step 3): in-app alert per saved search when matching items go live, daily 08:00 WAT digest email, optional straight-away emails (3 a day), `/saved-searches` page, account badge, homepage row and save button on search results; `SAVED_SEARCHES_ENABLED` on. Tests in apps/api/tests/saved-search-alerts.test.ts and apps/api/tests/buyers.test.ts.
+
+Ending-soon reminders (2026-11-28, search & retention step 5): bell notice per watched item not bid on about an hour before it ends, one phone notification and one combined email per check, Watchlist switch to turn them off. Tests in apps/api/tests/watch-ending.test.ts, native-push.test.ts and buyers.test.ts. Step 4 (guest email alerts) parked.
+
+Mobile app 1.1.0 (2026-11-28): recent searches, save search, no-results card, Saved searches screen, Watchlist reminder switch and Account badge in the app. Tests in tests/native-mobile-search.test.ts; Android/iOS bundle export passes. APK built from main after merge.

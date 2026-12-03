@@ -1,4 +1,4 @@
-﻿import { beforeAll, afterAll, it, expect, vi } from 'vitest';
+﻿import { beforeAll, afterAll, describe, it, expect, vi } from 'vitest';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { LedgerService } from '../src/ledger/ledger-service';
 import { WithdrawalService } from '../src/withdrawals/withdrawal-service';
@@ -424,6 +424,12 @@ async function fixture(bank = true) {
   });
   return { user, wallet, session, account, email };
 }
+const inProgress = (error: unknown) =>
+  !!error &&
+  typeof error === 'object' &&
+  'getResponse' in error &&
+  typeof error.getResponse === 'function' &&
+  (error.getResponse() as { code?: string }).code === 'WITHDRAWAL_IN_PROGRESS';
 async function start(
   f: Awaited<ReturnType<typeof fixture>>,
   key = randomUUID(),
@@ -871,6 +877,18 @@ async function codeFor(id: string) {
   const row = await ledger.db.withdrawal.findUniqueOrThrow({ where: { id } });
   return decryptPii(Buffer.from(row.codeCiphertext), 'withdrawal-code');
 }
+/** Sends a confirmed withdrawal and settles it as paid by the bank. */
+async function settle(id: string) {
+  await service.process(id);
+  const row = await ledger.db.withdrawal.findUniqueOrThrow({ where: { id } });
+  const transfer = transfers.get(row.reference);
+  if (!transfer) throw Error('Missing transfer');
+  transfer.status = 'success';
+  await service.process(id);
+  expect(
+    (await ledger.db.withdrawal.findUniqueOrThrow({ where: { id } })).status,
+  ).toBe('success');
+}
 it('enforces the WAT daily limit under parallel confirmation', async () => {
   const f = await fixture();
   await ledger.topup(
@@ -882,27 +900,34 @@ it('enforces the WAT daily limit under parallel confirmation', async () => {
     },
     'bank',
   );
-  const drafts = await Promise.all(
-    [1, 2].map(() =>
-      service.start(f.user.id, f.session.id, {
-        bankId: f.account.id,
-        amountKobo: 30000000,
-        acceptedTotalKobo: 30010000,
-        password: 'Example-password-384!',
-        idempotencyKey: randomUUID(),
-      }),
-    ),
-  );
+  // One withdrawal at a time (2026-12-03), so the limit counts the day's
+  // earlier withdrawals: the second one is refused at confirmation.
+  const big = () =>
+    service.start(f.user.id, f.session.id, {
+      bankId: f.account.id,
+      amountKobo: 30000000,
+      acceptedTotalKobo: 30010000,
+      password: 'Example-password-384!',
+      idempotencyKey: randomUUID(),
+    });
+  const first = await big();
+  await service.confirm(f.user.id, f.session.id, {
+    id: first.id,
+    code: await codeFor(first.id),
+  });
+  await settle(first.id);
+  const second = await big();
+  const code = await codeFor(second.id);
   const results = await Promise.allSettled(
-    drafts.map(async (row) =>
-      service.confirm(f.user.id, f.session.id, {
-        id: row.id,
-        code: await codeFor(row.id),
-      }),
+    [1, 2, 3].map(() =>
+      service.confirm(f.user.id, f.session.id, { id: second.id, code }),
     ),
   );
-  expect(results.filter((row) => row.status === 'fulfilled')).toHaveLength(1);
-  expect((await ledger.balances(f.wallet.id)).heldKobo).toBe(30010000n);
+  expect(results.every((row) => row.status === 'rejected')).toBe(true);
+  for (const row of results)
+    if (row.status === 'rejected')
+      expect(String(row.reason)).toContain('daily withdrawal limit');
+  expect((await ledger.balances(f.wallet.id)).heldKobo).toBe(0n);
 });
 it('serializes a withdrawal against a competing bid reservation without overspending', async () => {
   const f = await fixture();
@@ -955,6 +980,8 @@ it('expires codes and rejects reused keys, changed fees and mismatched verified 
   } finally {
     vi.useRealTimers();
   }
+  // Its clock-time expiry hasn't passed in real time; clear it for the next.
+  await service.cancel(f.user.id, draft.id);
   const next = await start(f);
   await service.confirm(f.user.id, f.session.id, {
     id: next.id,
@@ -1215,6 +1242,11 @@ it('requires an enrolled authenticator after withdrawal email verification and p
   );
   expect(results.every((row) => row.id === draft.id)).toBe(true);
   expect((await ledger.balances(f.wallet.id)).heldKobo).toBe(101000n);
+  // A second withdrawal waits until the first is finished (2026-12-03).
+  expect(inProgress(await start(f).catch((error: unknown) => error))).toBe(
+    true,
+  );
+  await settle(draft.id);
   const second = await start(f),
     secondCode = codes.get(f.email);
   if (!secondCode) throw Error('Missing second email');
@@ -1224,8 +1256,11 @@ it('requires an enrolled authenticator after withdrawal email verification and p
       id: second.id,
       code: secondCode,
     }),
-  ).rejects.toThrow();
-  expect((await ledger.balances(f.wallet.id)).heldKobo).toBe(101000n);
+  ).rejects.toMatchObject({
+    response: { code: 'TWO_FACTOR_INVALID' },
+  });
+  // The reused authenticator code holds nothing for the second one.
+  expect((await ledger.balances(f.wallet.id)).heldKobo).toBe(0n);
 });
 
 it('does not switch an enrolled buyer bank without the additional factor after a valid email code', async () => {
@@ -1496,4 +1531,277 @@ it('withdrawal rotation rejects the successor after refresh-token replay revokes
     service.confirm(f.user.id, f.current.id, { id: f.draft.id, code: f.code }),
   ).rejects.toThrow();
   expect(await ledger.balances(f.wallet.id)).toEqual(before);
+});
+
+// One withdrawal in progress at a time (owner, 2026-12-03).
+it('refuses a second withdrawal while a draft is waiting for its code', async () => {
+  const f = await fixture(),
+    key = randomUUID(),
+    first = await start(f, key);
+  // An exact retry still answers with the same draft.
+  expect((await start(f, key)).id).toBe(first.id);
+  const second = await start(f).catch((error: unknown) => error);
+  expect(inProgress(second)).toBe(true);
+  expect(
+    await ledger.db.withdrawal.count({ where: { userId: f.user.id } }),
+  ).toBe(1);
+  // Cancelling it frees the buyer to start again.
+  await service.cancel(f.user.id, first.id);
+  const next = await start(f);
+  expect(next.id).not.toBe(first.id);
+});
+it('lets a new withdrawal start once the draft expires or runs out of attempts', async () => {
+  const f = await fixture(),
+    first = await start(f);
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(Date.now() + 360000);
+  let second;
+  try {
+    second = await start(f);
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(second.id).not.toBe(first.id);
+  // Back in real time the first draft is live again, so retire it.
+  await service.cancel(f.user.id, first.id);
+  await ledger.db.withdrawal.update({
+    where: { id: second.id },
+    data: { attempts: 5 },
+  });
+  expect((await start(f)).id).not.toBe(second.id);
+});
+it('refuses a new withdrawal while one is under review, queued or being sent', async () => {
+  // Under review (funds that need checking), then cancelled by the buyer.
+  const f = await fixture(false),
+    draft = await start(f);
+  await service.confirm(f.user.id, f.session.id, {
+    id: draft.id,
+    code: await codeFor(draft.id),
+  });
+  expect(
+    (await ledger.db.withdrawal.findUniqueOrThrow({ where: { id: draft.id } }))
+      .status,
+  ).toBe('review');
+  expect(inProgress(await start(f).catch((error: unknown) => error))).toBe(
+    true,
+  );
+  await service.cancel(f.user.id, draft.id);
+  await expect(start(f)).resolves.toMatchObject({ status: 'draft' });
+
+  // Queued, then on its way to the bank.
+  const g = await fixture(),
+    sent = await start(g);
+  await service.confirm(g.user.id, g.session.id, {
+    id: sent.id,
+    code: await codeFor(sent.id),
+  });
+  for (const status of ['queued', 'processing', 'pending']) {
+    if (status !== 'queued')
+      await ledger.db.withdrawal.update({
+        where: { id: sent.id },
+        data: { status },
+      });
+    expect(inProgress(await start(g).catch((error: unknown) => error))).toBe(
+      true,
+    );
+  }
+});
+it('creates exactly one draft from parallel starts with different keys', async () => {
+  const f = await fixture();
+  const results = await Promise.allSettled([1, 2, 3, 4, 5].map(() => start(f)));
+  expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  for (const r of results)
+    if (r.status === 'rejected') expect(inProgress(r.reason)).toBe(true);
+  expect(
+    await ledger.db.withdrawal.count({ where: { userId: f.user.id } }),
+  ).toBe(1);
+});
+it('never confirms a second withdrawal while another is held, even from an older draft', async () => {
+  const f = await fixture(),
+    first = await start(f);
+  // A second draft made before the rule existed.
+  const older = await ledger.db.withdrawal.findUniqueOrThrow({
+    where: { id: first.id },
+  });
+  const otherId = randomUUID();
+  await ledger.db.withdrawal.create({
+    data: {
+      ...older,
+      id: otherId,
+      requestKey: randomUUID(),
+      reference: 'wd_' + otherId.replaceAll('-', ''),
+      codeHash: hashPii(otherId + ':123456', 'withdrawal-code'),
+      codeCiphertext: encryptPii('123456', 'withdrawal-code'),
+      emailedAt: new Date(),
+    },
+  });
+  const results = await Promise.allSettled([
+    service.confirm(f.user.id, f.session.id, {
+      id: first.id,
+      code: await codeFor(first.id),
+    }),
+    service.confirm(f.user.id, f.session.id, { id: otherId, code: '123456' }),
+  ]);
+  expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+  const rejected = results.find((r) => r.status === 'rejected');
+  expect(rejected && inProgress(rejected.reason)).toBe(true);
+  // Exactly one hold: money for one withdrawal only.
+  expect((await ledger.balances(f.wallet.id)).heldKobo).toBe(101000n);
+  expect(
+    await ledger.db.withdrawal.count({
+      where: { userId: f.user.id, status: { not: 'draft' } },
+    }),
+  ).toBe(1);
+});
+it('matches a retried start after the session is refreshed on the same device', async () => {
+  const f = await fixture(),
+    key = randomUUID(),
+    first = await start(f, key);
+  // A reload refreshes the session: a new row in the same sign-in family.
+  const refreshed = await ledger.db.authSession.create({
+    data: {
+      userId: f.user.id,
+      buyerMfa: true,
+      familyId: f.session.familyId,
+      deviceHash: f.session.deviceHash,
+      client: 'web',
+      accessHash: randomBytes(32).toString('hex'),
+      refreshHash: randomBytes(32).toString('hex'),
+      accessExpiresAt: new Date(Date.now() + 900000),
+      expiresAt: new Date(Date.now() + 900000),
+    },
+  });
+  const again = await service.start(f.user.id, refreshed.id, {
+    bankId: f.account.id,
+    amountKobo: 100000,
+    acceptedTotalKobo: 101000,
+    password: 'Example-password-384!',
+    idempotencyKey: key,
+  });
+  expect(again.id).toBe(first.id);
+  // Another sign-in (a different family) can't reuse the request.
+  const other = await ledger.db.authSession.create({
+    data: {
+      userId: f.user.id,
+      buyerMfa: true,
+      familyId: randomUUID(),
+      deviceHash: f.session.deviceHash,
+      client: 'web',
+      accessHash: randomBytes(32).toString('hex'),
+      refreshHash: randomBytes(32).toString('hex'),
+      accessExpiresAt: new Date(Date.now() + 900000),
+      expiresAt: new Date(Date.now() + 900000),
+    },
+  });
+  await expect(
+    service.start(f.user.id, other.id, {
+      bankId: f.account.id,
+      amountKobo: 100000,
+      acceptedTotalKobo: 101000,
+      password: 'Example-password-384!',
+      idempotencyKey: key,
+    }),
+  ).rejects.toThrow('Use a new request key');
+  expect(
+    await ledger.db.withdrawal.count({ where: { userId: f.user.id } }),
+  ).toBe(1);
+});
+describe('one BVN and one bank account per buyer', () => {
+  const digits = (n: number) =>
+    String(
+      (BigInt('0x' + randomBytes(6).toString('hex')) %
+        (9n * 10n ** BigInt(n - 1))) +
+        10n ** BigInt(n - 1),
+    );
+  async function buyer() {
+    const email = randomUUID() + '@example.test';
+    return ledger.db.user.create({
+      data: {
+        name: 'Linked check',
+        emailHash: hashPii(email, 'email'),
+        emailCiphertext: encryptPii(email, 'email'),
+        emailVerifiedAt: new Date(),
+      },
+    });
+  }
+  function flowCounting() {
+    const calls = { resolve: 0 };
+    const provider = {
+      async resolvePayoutAccount() {
+        calls.resolve++;
+        return { accountName: 'AMINA YUSUF', bankName: 'Synthetic bank' };
+      },
+      async payoutCustomer() {
+        return 'CUS_' + randomUUID().replaceAll('-', '');
+      },
+      async validatePayoutCustomer() {},
+      async verifyPayoutCustomer() {
+        return false;
+      },
+    } as unknown as PaymentProvider;
+    return {
+      calls,
+      flow: new WithdrawalService(ledger, auth, provider, { enabled: true }),
+    };
+  }
+  const input = (bvn: string, accountNumber: string) => ({
+    bankCode: '058',
+    accountNumber,
+    bvn,
+    firstName: 'Amina',
+    lastName: 'Yusuf',
+    consent: true as const,
+  });
+  const code = (promise: Promise<unknown>) =>
+    promise.then(
+      () => 'accepted',
+      (error: unknown) =>
+        (error as { getResponse?: () => { code?: string } }).getResponse?.()
+          .code ?? 'other',
+    );
+
+  it('refuses a BVN or account already linked to another buyer before calling Paystack, with no penalty', async () => {
+    const { flow, calls } = flowCounting();
+    const [first, second] = [await buyer(), await buyer()];
+    const bvn = digits(11),
+      account = digits(10);
+    await flow.verifyBank(first.id, input(bvn, account));
+    expect(calls.resolve).toBe(1);
+
+    // Same BVN, another bank account (e.g. a second bank): refused.
+    expect(await code(flow.verifyBank(second.id, input(bvn, digits(10))))).toBe(
+      'BVN_ALREADY_LINKED',
+    );
+    // Another BVN, the same bank account: refused.
+    expect(
+      await code(flow.verifyBank(second.id, input(digits(11), account))),
+    ).toBe('BANK_ACCOUNT_ALREADY_LINKED');
+    expect(calls.resolve).toBe(1);
+    const after = await ledger.db.user.findUniqueOrThrow({
+      where: { id: second.id },
+    });
+    expect(after.bvnHash).toBeNull();
+    expect(after.status).toBe(first.status);
+    expect(
+      await ledger.db.withdrawalBank.count({ where: { userId: second.id } }),
+    ).toBe(0);
+
+    // Trying was not an offence: their own details still work.
+    const own = await flow.verifyBank(second.id, input(digits(11), digits(10)));
+    expect(own.status).toBe('pending');
+  });
+
+  it('lets exactly one of two buyers racing with the same BVN keep it', async () => {
+    const { flow } = flowCounting();
+    const [a, b] = [await buyer(), await buyer()];
+    const bvn = digits(11);
+    const results = await Promise.all([
+      code(flow.verifyBank(a.id, input(bvn, digits(10)))),
+      code(flow.verifyBank(b.id, input(bvn, digits(10)))),
+    ]);
+    expect(results.sort()).toEqual(['BVN_ALREADY_LINKED', 'accepted']);
+    expect(
+      await ledger.db.user.count({ where: { bvnHash: hashPii(bvn, 'bvn') } }),
+    ).toBe(1);
+  });
 });

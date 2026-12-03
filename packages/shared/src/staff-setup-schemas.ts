@@ -123,6 +123,8 @@ export const staffAuditDetailSchema = z
 export const staffPageSchema = z.enum([
   'overview',
   'inventory',
+  'batches',
+  'invoices',
   'auctions',
   'bid-review',
   'live-monitor',
@@ -131,6 +133,7 @@ export const staffPageSchema = z.enum([
   'centres',
   'lot-setup',
   'buyers',
+  'fraud',
   'support',
   'finance',
   'staff',

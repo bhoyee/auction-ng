@@ -3,6 +3,9 @@ import { createClient } from 'redis';
 import { z } from 'zod';
 import {
   BID_STREAM_NAMESPACE,
+  formatNaira,
+  RISK_RULE_INFO,
+  RISK_RULE_KEYS,
   staffPermissionsFor,
   staffNotificationPermissions,
   staffNotificationHref,
@@ -15,8 +18,16 @@ import type { AuthIdentity } from '../auth/auth-service';
 import type { LedgerService } from '../ledger/ledger-service';
 import type { Prisma } from '../generated/prisma/client';
 import { staffAccess } from '../auth/staff-access';
-import { queueSaleAlert } from '../alerts/admin-alert-service';
+import {
+  queueSaleAlert,
+  queueSystemAlert,
+} from '../alerts/admin-alert-service';
 import { encryptPii, decryptPii, hashPii } from '../security/pii';
+import {
+  diskMessage,
+  readServerDisk,
+  type ReadDisk,
+} from '../alerts/disk-check';
 type Tx = Prisma.TransactionClient;
 export const staffNoticeMessageSchema = z
   .object({
@@ -42,7 +53,10 @@ const cursorSchema = z
   .object({ at: z.iso.datetime(), id: z.uuid(), scope: z.string() })
   .strict();
 export class StaffActivityService {
-  constructor(private readonly ledger: LedgerService) {}
+  constructor(
+    private readonly ledger: LedgerService,
+    private readonly readDisk: ReadDisk = readServerDisk,
+  ) {}
   private async access(tx: Tx, who: AuthIdentity) {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(715,1)`;
     const a = await staffAccess(tx, who.user.id);
@@ -190,6 +204,158 @@ export class StaffActivityService {
         },
       };
     }
+    // Bid engine health (2026-11-28): every admin is told by email, in the
+    // dashboard and on WhatsApp when bidding stays paused or resumes itself.
+    if (kind === 'bidding.paused')
+      return {
+        permission: 'staff.manage',
+        message: {
+          title: 'Bidding is paused',
+          description:
+            'The bid engine could not confirm its saved data after a restart, so bidding stays paused to protect buyers’ money. A technical review is needed before bidding can restart.',
+          href: '/?section=auctions',
+        },
+      };
+    if (kind === 'bidding.resumed')
+      return {
+        permission: 'staff.manage',
+        message: {
+          title: 'Bidding resumed automatically',
+          description:
+            'The bid engine restarted, checked its saved data against the database and resumed bidding. No action is needed.',
+          href: '/?section=auctions',
+        },
+      };
+    // Expenses (2026-12-02): approvers hear when a large expense waits.
+    if (kind === 'expense.review') {
+      const e = await tx.expense.findUnique({
+        where: { id },
+        select: {
+          status: true,
+          amountKobo: true,
+          vendor: true,
+          category: { select: { name: true } },
+          recordedBy: { select: { name: true } },
+        },
+      });
+      if (!e || e.status !== 'pending') return;
+      return {
+        permission: 'expenses.approve',
+        message: {
+          title: 'Expense waiting for approval',
+          description: (
+            e.recordedBy.name +
+            ' recorded ' +
+            formatNaira(Number(e.amountKobo)) +
+            ' for ' +
+            e.category.name +
+            ' (' +
+            e.vendor +
+            ').'
+          ).slice(0, 300),
+          href: '/?section=finance&tab=expenses&expense=' + id,
+        },
+      };
+    }
+    // Paystack reconciliation (2026-12-03): once per day that doesn't match,
+    // with the count as it is when the notice goes out.
+    if (kind === 'reconciliation.exceptions') {
+      const d = await tx.reconciliationDay.findUnique({
+        where: { id },
+        select: {
+          day: true,
+          status: true,
+          openExceptions: true,
+          openKobo: true,
+        },
+      });
+      if (!d || d.status !== 'open' || !d.openExceptions) return;
+      const day = d.day.toISOString().slice(0, 10);
+      return {
+        permission: 'reconciliation.manage',
+        message: {
+          title: 'Paystack payments don’t match',
+          description: (
+            `${d.openExceptions} ${d.openExceptions === 1 ? 'item' : 'items'} (${formatNaira(Number(d.openKobo))}) on ` +
+            new Date(day + 'T12:00:00.000Z').toLocaleDateString('en-NG', {
+              day: 'numeric',
+              month: 'short',
+              year: 'numeric',
+              timeZone: 'Africa/Lagos',
+            }) +
+            ' need checking in Reconciliation.'
+          ).slice(0, 300),
+          href: '/?section=finance&tab=reconciliation&day=' + day,
+        },
+      };
+    }
+    // Server disk (2026-12-02): every admin, with the disk as it is now.
+    if (kind === 'system.disk')
+      return {
+        permission: 'staff.manage',
+        message: diskMessage(await this.readDisk()),
+      };
+    // Fraud and risk (2026-11-30): every admin hears about a high-risk flag
+    // straight away, with what the system already did about it.
+    if (kind === 'risk.flag') {
+      const f = await tx.riskFlag.findUnique({
+        where: { id },
+        select: {
+          ruleKey: true,
+          autoAction: true,
+          status: true,
+          user: { select: { name: true } },
+        },
+      });
+      if (!f || f.status !== 'open') return;
+      const rule = RISK_RULE_KEYS.find((k) => k === f.ruleKey);
+      return {
+        permission: 'staff.manage',
+        message: {
+          title:
+            'High-risk flag: ' +
+            (rule ? RISK_RULE_INFO[rule].label : f.ruleKey),
+          description:
+            f.user.name +
+            (f.autoAction === 'held'
+              ? '. Their withdrawal is on hold until someone reviews it.'
+              : f.autoAction === 'suspended'
+                ? '. The account was suspended automatically.'
+                : '. No automatic action was taken.') +
+            ' Review it in Fraud and risk.',
+          href: '/?section=fraud&flag=' + id,
+        },
+      };
+    }
+    // Email a group (2026-12-01): admins who can approve hear when a large
+    // group email is waiting for them.
+    if (kind === 'email-group.review') {
+      const c = await tx.emailCampaign.findUnique({
+        where: { id },
+        select: {
+          subject: true,
+          status: true,
+          recipientCount: true,
+          createdBy: { select: { name: true } },
+        },
+      });
+      if (!c || c.status !== 'waiting_approval') return;
+      return {
+        permission: 'buyers.email_approve',
+        message: {
+          title: 'Group email waiting for approval',
+          description: (
+            c.createdBy.name +
+            ' wants to email ' +
+            (c.recipientCount ?? 0).toLocaleString('en-NG') +
+            ' buyers: “' +
+            c.subject +
+            '”.'
+          ).slice(0, 300),
+          href: '/?section=buyers&group=' + id,
+        },
+      };
+    }
     if (kind === 'sale.completed') {
       const r = await tx.invoice.findUnique({
         where: { id },
@@ -274,6 +440,17 @@ export class StaffActivityService {
           // queued once per event, sent later by the notification job.
           if (event.kind === 'sale.completed' && !event.recipientCursor)
             await queueSaleAlert(tx, event.id, event.entityId, event.createdAt);
+          if (
+            (event.kind === 'bidding.paused' ||
+              event.kind === 'bidding.resumed') &&
+            !event.recipientCursor
+          )
+            await queueSystemAlert(
+              tx,
+              event.id,
+              event.kind === 'bidding.paused' ? 'paused' : 'resumed',
+              event.createdAt,
+            );
           const recipients = await tx.user.findMany({
             where: {
               role: {

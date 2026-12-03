@@ -1,9 +1,44 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { Search } from '@auction-ng/ui/web/icons';
 import type { MarketplaceCategory } from '@auction-ng/ui/web';
-import { apiUrl } from '../lib/session';
+import { searchHistoryRules } from '@auction-ng/shared/search-history';
+import { apiUrl, useBuyer } from '../lib/session';
+
+// Loaded when the search box is first opened, not with every page.
+const RecentSearchesPanel = dynamic(() => import('./recent-searches-panel'), {
+  ssr: false,
+});
+
+/**
+ * Signing in moves searches made as a guest to the account; signing out
+ * clears them from this browser so nothing is left on a shared device. The
+ * code that talks to the API loads only when there is something to move.
+ */
+function useGuestSearchSync() {
+  const { tokens, deviceId } = useBuyer();
+  const accessToken = tokens?.accessToken;
+  const signedIn = useRef(false);
+  useEffect(() => {
+    const was = signedIn.current;
+    signedIn.current = Boolean(accessToken);
+    try {
+      if (!localStorage.getItem(searchHistoryRules.storageKey)) return;
+      if (!accessToken) {
+        if (was) localStorage.removeItem(searchHistoryRules.storageKey);
+        return;
+      }
+    } catch {
+      return;
+    }
+    void import('../lib/recent-searches').then(
+      ({ moveGuestSearchesToAccount }) =>
+        moveGuestSearchesToAccount(accessToken, deviceId),
+    );
+  }, [accessToken, deviceId]);
+}
 
 export function MarketplaceSearch({
   categories,
@@ -17,6 +52,13 @@ export function MarketplaceSearch({
   const [selected, setSelected] = useState(-1);
   const router = useRouter();
   const box = useRef<HTMLDivElement>(null);
+  const [opened, setOpened] = useState(false);
+  useGuestSearchSync();
+  const showRecent = opened && open && query.trim().length < 2;
+  const go = (href: string) => {
+    setOpen(false);
+    router.push(href);
+  };
   const categoryMatches =
     query.trim().length >= 2
       ? categories
@@ -106,7 +148,10 @@ export function MarketplaceSearch({
           autoComplete="off"
           maxLength={120}
           value={query}
-          onFocus={() => setOpen(true)}
+          onFocus={() => {
+            setOpened(true);
+            setOpen(true);
+          }}
           onChange={(event) => {
             setQuery(event.target.value);
             setSelected(-1);
@@ -116,6 +161,16 @@ export function MarketplaceSearch({
             if (event.key === 'Escape') {
               setOpen(false);
               setSelected(-1);
+            }
+            const firstRecent = showRecent
+              ? box.current?.querySelector<HTMLElement>(
+                  '.agn-recent-searches a',
+                )
+              : null;
+            if (event.key === 'ArrowDown' && firstRecent) {
+              event.preventDefault();
+              firstRecent.focus();
+              return;
             }
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
               if (!options.length) return;
@@ -156,6 +211,16 @@ export function MarketplaceSearch({
           <span>Search</span>
         </button>
       </form>
+      {showRecent && (
+        <RecentSearchesPanel
+          box={box}
+          onPick={(item: string, href: string) => {
+            setQuery(item);
+            go(href);
+          }}
+          onClose={() => setOpen(false)}
+        />
+      )}
       {open && query.trim().length >= 2 && (
         <div
           className="agn-search-suggestions"

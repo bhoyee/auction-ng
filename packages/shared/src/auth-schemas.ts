@@ -29,6 +29,20 @@ export const buyerAuthRateLimits = {
   reset: { ip: 5, device: 3 },
 } as const;
 export const buyerPasswordSchema = z.string().min(12).max(128);
+/** Placeholder shown in phone fields. */
+export const NIGERIAN_PHONE_EXAMPLE = '08031234567';
+/**
+ * A Nigerian mobile number as people write it: exactly 11 digits, no "+" or
+ * spaces, starting 070, 080, 081, 090 or 091 (owner, 2026-12-02). The server
+ * stores it as +234… (normalizeNigerianPhone).
+ */
+export const nigerianPhoneSchema = z
+  .string()
+  .regex(/^\d*$/, 'Use numbers only, for example 08031234567.')
+  .regex(
+    /^0[789][01]\d{8}$/,
+    'Enter your 11-digit Nigerian phone number, for example 08031234567.',
+  );
 export const requestCodeSchema = z.discriminatedUnion('purpose', [
   z
     .object({
@@ -45,7 +59,11 @@ export const requestCodeSchema = z.discriminatedUnion('purpose', [
       purpose: z.literal('signup'),
       password: buyerPasswordSchema,
       name: z.string().trim().min(1).max(120),
+      /** Required at sign-up (owner, 2026-12-02). */
+      phone: nigerianPhoneSchema,
       website: z.string().max(200).optional(),
+      /** "Send me news and offers", unticked by default (2026-12-01). */
+      newsAndOffers: z.boolean().optional(),
     })
     .strict(),
   z

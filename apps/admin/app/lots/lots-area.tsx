@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { LotSetupOptions } from '@auction-ng/shared';
 import { createCatalogueClient } from '@auction-ng/api-client';
+import { createBatchesClient } from '@auction-ng/api-client/batches';
 import { createLotsClient } from '@auction-ng/api-client/lots';
 import { createLotSetupClient } from '@auction-ng/api-client/lot-setup';
 import { createStaffAdminClient } from '@auction-ng/api-client/staff-admin';
@@ -51,6 +52,13 @@ export function LotsArea({
     () => createLotsClient(apiUrl, credentials),
     [apiUrl, credentials],
   );
+  const batches = useMemo(
+    () =>
+      permissions.includes('batches.read')
+        ? createBatchesClient(apiUrl, credentials)
+        : undefined,
+    [apiUrl, credentials, permissions],
+  );
   const catalogue = useMemo(
     () => createCatalogueClient(apiUrl, credentials),
     [apiUrl, credentials],
@@ -99,6 +107,19 @@ export function LotsArea({
     },
     [preBids],
   );
+  // Back to "Coming soon, date to be announced" (2026-11-29); the server
+  // releases every active pre-bid and emails those buyers.
+  const unschedule = useCallback(
+    async (lotId: string, expectedUpdatedAt: string, reason: string) => {
+      await preBids.schedule(lotId, {
+        action: 'unschedule',
+        expectedUpdatedAt,
+        idempotencyKey: crypto.randomUUID(),
+        reason,
+      });
+    },
+    [preBids],
+  );
   const canPublish = permissions.includes('auctions.manage');
   const [route, setRoute] = useState<Route>(() =>
     lotsRoute(window.location.pathname),
@@ -116,7 +137,10 @@ export function LotsArea({
       .catch(() => undefined);
   }, [setup]);
   useEffect(() => {
-    const sync = () => setRoute(lotsRoute(window.location.pathname));
+    const sync = () => {
+      if (window.location.pathname.startsWith('/lots'))
+        setRoute(lotsRoute(window.location.pathname));
+    };
     window.addEventListener('popstate', sync);
     return () => window.removeEventListener('popstate', sync);
   }, []);
@@ -142,14 +166,17 @@ export function LotsArea({
         id={route.kind === 'edit' ? route.id : null}
         client={client}
         catalogue={catalogue}
+        batches={batches}
         options={options}
         go={go}
         publish={canPublish ? publish : undefined}
+        unschedule={canPublish ? unschedule : undefined}
       />
     );
   return (
     <LotsList
       client={client}
+      batches={batches}
       options={options}
       staff={staff}
       permissions={permissions}

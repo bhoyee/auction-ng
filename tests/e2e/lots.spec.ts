@@ -30,7 +30,17 @@ const PERMISSIONS = [
   'lots.relist',
   'auctions.manage',
   'setup.read',
+  'batches.read',
 ];
+const BATCH = {
+  id: '7b6b6f2e-6a0e-4b2a-9b7a-1b2c3d4e5f60',
+  code: 'B-0012',
+  name: 'Konga returns, November',
+  supplierName: 'Konga returns',
+  status: 'selling',
+  itemsExpected: 200,
+  lots: 3,
+};
 // A 1×1 PNG for photo uploads and fake image responses.
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -111,6 +121,7 @@ function fake() {
     id: randomUUID(),
     lotNumber: nextNumber(),
     title: 'Tecno Camon 30, 256GB',
+    supplierLabel: null,
     description: 'Returned to seller unused. Powers on and was reset.',
     condition: 'open_box',
     categoryId: category.id,
@@ -118,8 +129,10 @@ function fake() {
     binId: location.bins[0]?.id ?? null,
     brandId: null,
     supplierId: null,
+    batchId: BATCH.id,
     startPriceKobo: 500_000,
     retailPriceKobo: 21_500_000,
+    fixedPriceKobo: null,
     runTimeMinutes: 1440,
     details: { storage: '256GB' },
     included: ['Phone', 'Charger'],
@@ -183,6 +196,7 @@ function fake() {
     });
   const form = (l: Lot): LotForm => ({
     title: l.title,
+    supplierLabel: l.supplierLabel,
     description: l.description,
     condition: l.condition,
     categoryId: l.categoryId,
@@ -190,8 +204,10 @@ function fake() {
     binId: l.binId,
     brandId: l.brandId,
     supplierId: l.supplierId,
+    batchId: l.batchId,
     startPriceKobo: l.startPriceKobo,
     retailPriceKobo: l.retailPriceKobo,
+    fixedPriceKobo: l.fixedPriceKobo,
     runTimeMinutes: l.runTimeMinutes,
     details: l.details,
     included: l.included,
@@ -200,6 +216,7 @@ function fake() {
   const row = (l: Lot) => ({
     id: l.id,
     lotNumber: l.lotNumber,
+    supplierLabel: l.supplierLabel,
     title: l.title,
     thumbnailUrl: l.photos[0]?.thumbnailUrl ?? null,
     categoryName: category.name,
@@ -208,6 +225,7 @@ function fake() {
     locationName: location.name,
     locationCode: location.code,
     binCode: location.bins.find((b) => b.id === l.binId)?.code ?? null,
+    batchCode: l.batchId ? BATCH.code : null,
     stage: l.stage,
     archived: l.archived,
     deleted: !!l.deletedAt,
@@ -362,6 +380,13 @@ function fake() {
         ],
         suppliers: [{ id: randomUUID(), name: 'Konga returns' }],
       });
+    if (path === '/admin/batches/picker')
+      return json({
+        items: [{ ...BATCH, locationId: location.id }],
+        nextCursor: null,
+        lastUsedId: null,
+        canAdd: false,
+      });
     if (path === '/admin/lot-setup/staff-options')
       return json({
         items: [{ id: ADMIN, name: 'Halima Bello', roleName: 'Intake' }],
@@ -415,13 +440,16 @@ function fake() {
       const lot = lots.get(schedule[1] ?? '');
       if (!lot) return json({}, 404);
       scheduled.push({ lotId: lot.id, ...body });
-      lot.stage = 'scheduled';
+      const back = body.action === 'unschedule';
+      lot.stage = back ? 'draft' : 'scheduled';
+      lot.comingSoon = back;
       touch(lot);
       return json({
         lotId: lot.id,
-        status: 'scheduled',
-        startsAt: body.startsAt,
-        endsAt: body.endsAt,
+        status: back ? 'draft' : 'scheduled',
+        // Like the API: the lot's own times when no new ones are sent.
+        startsAt: body.startsAt ?? lot.startsAt,
+        endsAt: body.endsAt ?? lot.endsAt,
         updatedAt: iso(),
       });
     }
@@ -474,6 +502,24 @@ function fake() {
         preferences: { hiddenColumns: [], layout: 'table' },
       });
     if (rest === 'preferences') return json(body);
+    // One code, one item (2026-12-01): KONGA-A1-0042 is taken.
+    if (rest === 'supplier-label-check')
+      return json({
+        conflicts:
+          (url.searchParams.get('label') ?? '').toLowerCase() ===
+          'konga-a1-0042'
+            ? [
+                {
+                  id: '6f1f7c2e-1d3b-4c55-9a77-2f5b8c1d9e01',
+                  lotNumber: 'LOT-8J7H6G',
+                  title: 'Samsung Galaxy A15, 128GB',
+                  stage: 'live',
+                  supplierName: 'Konga returns',
+                  thumbnailUrl: null,
+                },
+              ]
+            : [],
+      });
     if (rest === 'lots' && method === 'GET') {
       const tab = url.searchParams.get('tab') ?? 'all';
       const search = (url.searchParams.get('search') ?? '').toLowerCase();
@@ -542,7 +588,16 @@ function fake() {
         bins: new Map(
           location.bins.map((b) => [`${location.id}:${b.code}`, b.id]),
         ),
-        suppliers: new Map(),
+        batches: new Map([
+          [
+            BATCH.code,
+            {
+              id: BATCH.id,
+              locationId: location.id,
+              supplierId: randomUUID(),
+            },
+          ],
+        ]),
         brands: new Map(),
       });
       if (rest === 'csv-check')
@@ -594,6 +649,10 @@ function fake() {
           binCode: location.bins.find((b) => b.id === lot.binId)?.code ?? null,
           brandName: null,
           supplierName: null,
+          batch: { id: BATCH.id, code: BATCH.code, name: BATCH.name },
+          unitCostKobo: null,
+          unitCostIsEstimate: false,
+          writtenOffAt: null,
           startsAt: lot.startsAt,
           endsAt: lot.endsAt,
           currentPriceKobo: lot.bids ? 8_600_000 : null,
@@ -770,14 +829,20 @@ async function open(page: Page) {
 test('creates a lot with custom fields and photos, edits, duplicates, deletes the copy and restores it', async ({
   page,
 }, testInfo) => {
+  // A long journey; CI's dev server can need more than the default 30 s.
+  test.slow();
   await page.setViewportSize({ width: 1440, height: 1100 });
   const api = await open(page);
   await page.goto(staffUrl + '/lots');
   await expect(
     page.getByRole('heading', { name: 'Lots', level: 1 }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Create lot' }).click();
-  await expect(page).toHaveURL(/\/lots\/new$/);
+  // In CI's dev server the first click can land before the list hydrates;
+  // retry it until the form opens (the navigation itself is still checked).
+  await expect(async () => {
+    await page.getByRole('button', { name: 'Create lot' }).click();
+    await expect(page).toHaveURL(/\/lots\/new$/, { timeout: 2000 });
+  }).toPass({ timeout: 15000 });
 
   // Create: category fields appear, photos wait for the first save.
   const form = page.locator('.lv-lot-form');
@@ -796,6 +861,7 @@ test('creates a lot with custom fields and photos, edits, duplicates, deletes th
   await form
     .getByLabel('Pickup hub')
     .selectOption({ label: 'Ikeja hub · IKJ' });
+  await form.getByLabel('Batch', { exact: true }).selectOption(BATCH.id);
   await form
     .getByLabel('Bin (optional)')
     .selectOption(location.bins[0]?.id ?? '');
@@ -859,11 +925,48 @@ test('creates a lot with custom fields and photos, edits, duplicates, deletes th
 
   // Restore it as admin from the Deleted tab.
   await page.getByRole('button', { name: 'Lots', exact: true }).first().click();
-  await page.getByRole('tab', { name: /^Deleted/ }).click();
+  // Wait until the Deleted tab is really open (CI's dev server can be slow
+  // to switch) and its deleted copy has loaded before selecting it.
+  await expect(async () => {
+    await page.getByRole('tab', { name: /^Deleted/ }).click();
+    await expect(page.getByRole('tab', { name: /^Deleted/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+      { timeout: 2000 },
+    );
+  }).toPass({ timeout: 15000 });
+  // The deleted lot's own row checkbox (not the header's select-all).
+  const deletedBox = page.getByRole('checkbox', { name: /^Select LOT-/ });
+  await expect(deletedBox.first()).toBeVisible();
+  await expect(page.locator('.lv-lots-table')).toContainText('Deleted');
+  // Deleted tab bulk bar: only what applies to deleted lots (2026-11-29).
+  // A late list reload can clear the selection, so tick until the bar stays.
+  const bulk = page.getByRole('region', { name: 'Selected lots' });
+  await expect(async () => {
+    await deletedBox.first().check({ timeout: 2000 });
+    await expect(bulk.getByRole('button', { name: 'Restore' })).toBeVisible({
+      timeout: 2000,
+    });
+    await bulk.screenshot({
+      path: testInfo.outputPath('deleted-bulk-bar-1440.png'),
+      timeout: 2000,
+    });
+  }).toPass({ timeout: 15000 });
+  await expect(
+    bulk.getByRole('button', { name: 'Delete permanently' }),
+  ).toBeVisible();
+  await expect(bulk.getByRole('button', { name: /Publish/ })).toHaveCount(0);
+  await expect(bulk.getByRole('button', { name: /Edit fields/ })).toHaveCount(
+    0,
+  );
+  await deletedBox.first().uncheck();
   await page
     .getByRole('button', { name: /More actions for/ })
     .first()
     .click();
+  await expect(
+    page.getByRole('menuitem', { name: 'Delete permanently' }),
+  ).toBeVisible();
   await page.getByRole('menuitem', { name: 'Restore' }).click();
   await expect(page.getByText(/restored as a draft/)).toBeVisible();
   expect(api.lots.get(copyId)?.deletedAt).toBeNull();
@@ -941,10 +1044,10 @@ test('imports a 20-row CSV with 2 bad rows as 18 drafts', async ({
   const header = lotCsvHeaders(category.fields).join(',');
   const rows = Array.from({ length: 20 }, (_, i) =>
     i === 3
-      ? ',No title,Open box,5000,215000,24,IKJ,,,,,,256GB'
+      ? ',No title,Open box,5000,215000,24,IKJ,,B-0012,,,,256GB'
       : i === 9
-        ? `Tecno ${i},Works,Open box,5000,215000,24,IKJ,,,,,,512GB`
-        : `Tecno Camon ${i},Works,Open box,"₦5,000",215000,24,IKJ,S-01,,,Phone|Charger,,256GB`,
+        ? `Tecno ${i},Works,Open box,5000,215000,24,IKJ,,B-0012,,,,512GB`
+        : `Tecno Camon ${i},Works,Open box,"₦5,000",215000,24,IKJ,S-01,B-0012,,Phone|Charger,,256GB`,
   );
   await dialog.locator('input[type=file]').setInputFiles({
     name: 'phones.csv',
@@ -1179,6 +1282,7 @@ test('publishes a finished draft from the lot form', async ({
   await form
     .getByLabel('Pickup hub')
     .selectOption({ label: 'Ikeja hub · IKJ' });
+  await form.getByLabel('Batch', { exact: true }).selectOption(BATCH.id);
   await form
     .getByLabel('Bin (optional)')
     .selectOption(location.bins[0]?.id ?? '');
@@ -1265,6 +1369,164 @@ test('chooses Top deals and Coming soon from the lot form', async ({
   // "Set a go-live time" opens the Schedule dialog.
   await card.getByRole('button', { name: 'Set a go-live time' }).click();
   await expect(page.getByLabel('Goes live (WAT)')).toBeVisible();
+});
+
+test('sets an optional Buy now price in the lot form', async ({
+  page,
+}, testInfo) => {
+  const api = await open(page);
+  const draft = api.addDraft({ title: 'Hisense 43-inch smart TV' });
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.goto(staffUrl + `/lots/${draft.id}/edit`);
+  const price = page.getByRole('region', { name: 'Price' });
+  const buyNow = price.getByLabel('Buy now price (₦, optional)');
+  await expect(buyNow).toBeEnabled();
+  await expect(buyNow).toHaveValue('');
+  await expect(price).toContainText('Leave empty for auction only.');
+  await buyNow.fill('185000');
+  await page.getByRole('button', { name: 'Save as draft' }).click();
+  await expect.poll(() => draft.fixedPriceKobo).toBe(18_500_000);
+  // Removing it saves auction only.
+  await page.goto(staffUrl + `/lots/${draft.id}/edit`);
+  await expect(buyNow).toHaveValue('185000');
+  for (const width of [360, 768, 1280]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await price.scrollIntoViewIfNeeded();
+    await price.screenshot({
+      path: testInfo.outputPath(`lot-form-buy-now-${width}.png`),
+    });
+  }
+  await buyNow.fill('');
+  await page.getByRole('button', { name: 'Save as draft' }).click();
+  await expect.poll(() => draft.fixedPriceKobo).toBeNull();
+});
+
+test('records a supplier label and shows it in red on the lot page and list', async ({
+  page,
+}, testInfo) => {
+  const api = await open(page);
+  const draft = api.addDraft({ title: 'Philips air fryer, 4.1L' });
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.goto(staffUrl + `/lots/${draft.id}/edit`);
+  const field = page.getByLabel('Supplier label (optional)');
+  await expect(field).toBeVisible();
+  await expect(page.getByText('buyers never see it')).toBeVisible();
+  await field.fill('JUMIA-2611-0042');
+  await page.getByRole('button', { name: 'Save as draft' }).click();
+  await expect.poll(() => draft.supplierLabel).toBe('JUMIA-2611-0042');
+  await page.goto(staffUrl + `/lots/${draft.id}`);
+  const pill = page
+    .locator('.lv-lot-meta .lv-supplier-label')
+    .filter({ hasText: 'Supplier label: JUMIA-2611-0042' });
+  await expect(pill).toBeVisible();
+  for (const width of [360, 768, 1280]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.locator('.lv-lots-head').screenshot({
+      path: testInfo.outputPath(`lot-supplier-label-${width}.png`),
+    });
+  }
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.goto(staffUrl + '/lots');
+  await page.getByRole('tab', { name: /^Drafts/ }).click();
+  await expect(
+    page.locator('.lv-supplier-label', { hasText: 'JUMIA-2611-0042' }).first(),
+  ).toBeVisible();
+});
+
+test('warns as soon as a supplier label is already used and blocks saving until it changes', async ({
+  page,
+}, testInfo) => {
+  const api = await open(page);
+  const draft = api.addDraft({ title: 'Binatone blender with grinder' });
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.goto(staffUrl + `/lots/${draft.id}/edit`);
+  // Bin label scanning is hidden for now; the bin dropdown is enough.
+  await expect(page.getByLabel('Or scan the bin label')).toHaveCount(0);
+  const field = page.getByLabel('Supplier label (optional)');
+  await field.fill('konga-a1-0042');
+  // Leaving the field checks straight away, before the rest of the form.
+  await page.getByLabel('Title buyers will see').focus();
+  const notice = page.getByRole('alert').filter({ hasText: 'already used' });
+  await expect(notice).toContainText('LOT-8J7H6G');
+  await expect(notice).toContainText('Samsung Galaxy A15, 128GB');
+  await expect(
+    page.getByRole('button', { name: 'Save as draft' }),
+  ).toBeDisabled();
+  for (const width of [360, 768, 1280]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await notice.screenshot({
+      path: testInfo.outputPath(`label-taken-${width}.png`),
+    });
+  }
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  // View the item without losing the form, then come back.
+  await notice.getByRole('button', { name: 'View item' }).click();
+  const panel = page.getByRole('dialog', { name: 'LOT-8J7H6G' });
+  await expect(panel).toContainText('Konga returns');
+  await expect(
+    panel.getByRole('link', { name: 'Open in new tab' }),
+  ).toHaveAttribute('href', /\/lots\/6f1f7c2e/);
+  await panel.getByRole('button', { name: 'Back to my form' }).click();
+  await expect(panel).not.toBeVisible();
+  await expect(field).toHaveValue('konga-a1-0042');
+  // A different code clears the warning and saving works again.
+  await field.fill('KONGA-A1-0043');
+  await page.getByLabel('Title buyers will see').focus();
+  await expect(notice).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save as draft' }).click();
+  await expect.poll(() => draft.supplierLabel).toBe('KONGA-A1-0043');
+});
+
+test('moves a scheduled lot back to Coming soon, and offers a go-live time from Coming soon', async ({
+  page,
+}, testInfo) => {
+  const api = await open(page);
+  const lot = api.addDraft({
+    title: 'Samsung 32-inch smart TV',
+    stage: 'scheduled',
+    photos: [0, 1].map((i) => ({
+      id: randomUUID(),
+      url: `http://localhost:4000/fake-image/${i}.png`,
+      thumbnailUrl: `http://localhost:4000/fake-image/${i}.png`,
+      sortOrder: i,
+      isDefect: false,
+    })),
+  });
+  await page.setViewportSize({ width: 1280, height: 1100 });
+  await page.goto(staffUrl + `/lots/${lot.id}/edit`);
+  const card = page.getByRole('region', { name: 'Where it shows' });
+  await expect(
+    card.getByRole('button', { name: /Change go-live time/ }),
+  ).toBeVisible();
+  for (const width of [360, 768, 1280]) {
+    await page.setViewportSize({ width, height: 1100 });
+    await card.scrollIntoViewIfNeeded();
+    await card.screenshot({
+      path: testInfo.outputPath(`upcoming-scheduled-${width}.png`),
+    });
+  }
+  await page.setViewportSize({ width: 1280, height: 1100 });
+  await card
+    .getByRole('button', { name: /Move to Coming soon \(no date\)/ })
+    .click();
+  const dialog = page.getByRole('dialog', { name: /Move .* to Coming soon\?/ });
+  await expect(dialog).toContainText('Buyers can still watch it');
+  await dialog.getByRole('button', { name: 'Move to Coming soon' }).click();
+  await expect(dialog).not.toBeVisible();
+  const sent = api.scheduled.at(-1) as { action: string; reason: string };
+  expect(sent.action).toBe('unschedule');
+  expect(sent.reason.length).toBeGreaterThanOrEqual(5);
+  // Now Coming soon: the go-live time can be set again from the same card.
+  await expect(
+    card.getByLabel(/Coming soon, date to be announced/),
+  ).toBeChecked();
+  await expect(
+    card.getByRole('button', { name: /Set a go-live time/ }),
+  ).toBeEnabled();
+  await expect(card).toContainText('Setting a time opens pre-bids');
+  await card.screenshot({
+    path: testInfo.outputPath('upcoming-coming-soon-1280.png'),
+  });
 });
 
 test('Coming soon tab after Unsold, with coloured counters', async ({

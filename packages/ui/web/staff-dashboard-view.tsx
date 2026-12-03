@@ -10,6 +10,7 @@ import {
   Headphones,
   Wallet,
   ShieldCheck,
+  ShieldAlert,
   ScrollText,
   Archive,
   Menu,
@@ -18,6 +19,8 @@ import {
   Building2,
   Search,
   ChevronRight,
+  Layers,
+  ReceiptText,
   ScanLine,
   PanelLeftClose,
   PanelLeftOpen,
@@ -32,10 +35,13 @@ const icons = {
   overview: LayoutDashboard,
   'live-monitor': Activity,
   inventory: Package,
+  batches: Layers,
+  invoices: ReceiptText,
   auctions: Gavel,
   'bid-review': ScrollText,
   pickup: MapPin,
   buyers: Users,
+  fraud: ShieldAlert,
   support: Headphones,
   finance: Wallet,
   staff: ShieldCheck,
@@ -95,11 +101,19 @@ export const staffNavigation: {
   label: string;
   permission: StaffPermission;
   /** Another permission that also opens this section. */
-  alsoPermission?: StaffPermission;
+  alsoPermission?: StaffPermission | readonly StaffPermission[];
 }[] = [
   { id: 'overview', label: 'Overview', permission: 'dashboard.view' },
   { id: 'live-monitor', label: 'Live monitor', permission: 'auctions.manage' },
   { id: 'inventory', label: 'Inventory', permission: 'inventory.read' },
+  {
+    id: 'invoices',
+    label: 'Invoices',
+    permission: 'invoices.read',
+    // The pickup desk opens an invoice without its money.
+    alsoPermission: 'pickup.manage',
+  },
+  { id: 'batches', label: 'Inventory batches', permission: 'batches.read' },
   {
     id: 'auctions',
     label: 'Unsold review',
@@ -111,19 +125,29 @@ export const staffNavigation: {
   { id: 'centres', label: 'Pickup centres', permission: 'setup.manage' },
   { id: 'lot-setup', label: 'Lot setup', permission: 'setup.read' },
   { id: 'buyers', label: 'Buyers', permission: 'buyers.read' },
+  { id: 'fraud', label: 'Fraud and risk', permission: 'risk.read' },
   { id: 'support', label: 'Customer support', permission: 'support.manage' },
-  { id: 'finance', label: 'Finance', permission: 'finance.read' },
+  {
+    id: 'finance',
+    label: 'Finance',
+    permission: 'finance.read',
+    alsoPermission: ['company.manage', 'email.templates', 'expenses.read'],
+  },
   { id: 'staff', label: 'Staff & roles', permission: 'staff.manage' },
   { id: 'audit', label: 'Audit log', permission: 'audit.read' },
   { id: 'trash', label: 'Archived records', permission: 'records.archive' },
 ];
 export function staffSectionAllowed(
-  item: { permission: string; alsoPermission?: string },
+  item: { permission: string; alsoPermission?: string | readonly string[] },
   permissions: readonly string[],
 ) {
+  const also =
+    typeof item.alsoPermission === 'string'
+      ? [item.alsoPermission]
+      : (item.alsoPermission ?? []);
   return (
     permissions.includes(item.permission) ||
-    (!!item.alsoPermission && permissions.includes(item.alsoPermission))
+    also.some((p) => permissions.includes(p))
   );
 }
 export function StaffShell({

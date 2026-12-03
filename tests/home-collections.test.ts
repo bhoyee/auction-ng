@@ -1,6 +1,9 @@
 import { expect, it } from 'vitest';
 import type { CatalogueLot } from '../packages/shared/src/catalogue-schemas';
-import { homeCollections } from '../apps/web/lib/home-collections';
+import {
+  homeCollections,
+  homeUpcoming,
+} from '../apps/web/lib/home-collections';
 
 it('reserves imminent home lots and selects unique deals from the remaining stock', () => {
   const now = Date.parse('2026-10-27T12:00:00Z');
@@ -123,4 +126,49 @@ it('never automatically fills Top Deals with unselected lots', () => {
   expect(
     homeCollections([{ ...lot, isTopDeal: true }], now).deals,
   ).toHaveLength(1);
+});
+
+it('shows dated upcoming deals first, then Coming soon ones, up to eight', () => {
+  type Lot = {
+    id: string;
+    status: string;
+    startsAt: string;
+    comingSoon?: boolean;
+  };
+  const now = Date.parse('2026-11-28T12:00:00Z');
+  const dated: Lot[] = Array.from({ length: 5 }, (_, index) => ({
+    id: `up-${index}`,
+    status: 'scheduled' as const,
+    startsAt: new Date(now + (5 - index) * 60_000).toISOString(),
+  }));
+  const started: Lot = {
+    id: 'started',
+    status: 'scheduled' as const,
+    startsAt: new Date(now - 1).toISOString(),
+  };
+  const soon: Lot[] = Array.from({ length: 6 }, (_, index) => ({
+    id: `soon-${index}`,
+    status: 'draft' as const,
+    // Coming soon drafts keep an old placeholder date; it is ignored.
+    startsAt: new Date(now - 86_400_000).toISOString(),
+    comingSoon: true,
+  }));
+  const picked = homeUpcoming([...dated, started], soon, now);
+  expect(picked.map((lot) => lot.id)).toEqual([
+    'up-4',
+    'up-3',
+    'up-2',
+    'up-1',
+    'up-0',
+    'soon-0',
+    'soon-1',
+    'soon-2',
+  ]);
+  // With nothing dated, Coming soon deals still show.
+  expect(homeUpcoming([], soon, now, 4).map((lot) => lot.id)).toEqual([
+    'soon-0',
+    'soon-1',
+    'soon-2',
+    'soon-3',
+  ]);
 });

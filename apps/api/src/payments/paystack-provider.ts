@@ -153,6 +153,12 @@ export class PaystackProvider implements PaymentProvider {
   constructor(
     private readonly secret: string,
     private readonly fetcher: typeof fetch = fetch,
+    /**
+     * Local development only: offer Paystack's test bank (001), which test
+     * mode resolves without the 3-a-day limit on real banks. Never shown in
+     * production (2026-12-03).
+     */
+    private readonly options: { testBank?: boolean } = {},
   ) {
     if (!/^sk_test_[A-Za-z0-9]+$/.test(secret))
       throw new Error('Only a Paystack test secret key is allowed.');
@@ -183,6 +189,22 @@ export class PaystackProvider implements PaymentProvider {
         },
       );
       if (allowMissing && response.status === 404) return null;
+      // Paystack answers an unknown payment reference with 400.
+      if (
+        allowMissing &&
+        path.startsWith('/transaction/verify/') &&
+        response.status === 400
+      )
+        return null;
+      // Paystack couldn't find the account: the buyer can fix this, so it
+      // isn't reported as our failure.
+      if (
+        path.startsWith('/bank/resolve?') &&
+        (response.status === 400 || response.status === 422)
+      )
+        throw new BadRequestException(
+          'We couldn’t find that account. Check the bank and the account number.',
+        );
       if (!response.ok) {
         if (path === '/transfer' && response.status === 400) {
           const failure = z
@@ -204,7 +226,11 @@ export class PaystackProvider implements PaymentProvider {
         .parse(await response.json());
       return includeMeta ? parsed : parsed.data;
     } catch (error) {
-      if (error instanceof PayoutSetupError) throw error;
+      if (
+        error instanceof PayoutSetupError ||
+        error instanceof BadRequestException
+      )
+        throw error;
       throw new ServiceUnavailableException(
         'Bank transfer service is unavailable. Try again later.',
       );
@@ -246,10 +272,19 @@ export class PaystackProvider implements PaymentProvider {
         }),
       })
       .parse(await this.request(`/bank?${query}`, undefined, false, true));
+    const testBank =
+      this.options.testBank &&
+      process.env.NODE_ENV !== 'production' &&
+      !page.cursor
+        ? [{ name: 'Paystack test bank (local testing only)', code: '001' }]
+        : [];
     return paymentBankPageSchema.parse({
-      items: raw.data
-        .filter((bank) => bank.active && !bank.is_deleted)
-        .map((bank) => ({ name: bank.name, code: bank.code })),
+      items: [
+        ...testBank,
+        ...raw.data
+          .filter((bank) => bank.active && !bank.is_deleted)
+          .map((bank) => ({ name: bank.name, code: bank.code })),
+      ].slice(0, page.limit),
       nextCursor: raw.meta.next
         ? Buffer.from(raw.meta.next).toString('base64url')
         : null,
@@ -336,6 +371,22 @@ export class PaystackProvider implements PaymentProvider {
     };
   }
   async verifyTransfer(reference: string) {
+    return this.transaction(
+      await this.request(
+        `/transaction/verify/${encodeURIComponent(reference)}`,
+      ),
+    );
+  }
+  /** Like verifyTransfer, but null when Paystack has no such payment. */
+  async findTransfer(reference: string) {
+    const raw = await this.request(
+      `/transaction/verify/${encodeURIComponent(reference)}`,
+      undefined,
+      true,
+    );
+    return raw === null ? null : this.transaction(raw);
+  }
+  private transaction(raw: unknown) {
     const value = z
       .object({
         reference: z.string(),
@@ -359,11 +410,7 @@ export class PaystackProvider implements PaymentProvider {
           .nullish(),
         channel: z.string().optional(),
       })
-      .parse(
-        await this.request(
-          `/transaction/verify/${encodeURIComponent(reference)}`,
-        ),
-      );
+      .parse(raw);
     return {
       reference: value.reference,
       amountKobo: value.amount,
@@ -402,13 +449,42 @@ export class PaystackProvider implements PaymentProvider {
           .filter(
             (row) =>
               row.authorization?.channel === 'dedicated_nuban' ||
-              (row.authorization?.channel === 'card' &&
-                row.reference.startsWith('auction-card-')) ||
-              (row.authorization?.channel === 'bank_transfer' &&
-                row.reference.startsWith('auction-transfer-')),
+              // Wallet top-ups by card or transfer checkout, Buy Now
+              // payments and storage fees (2026-12-03: the last two are
+              // reconciled too).
+              (['card', 'bank_transfer'].includes(
+                row.authorization?.channel ?? '',
+              ) &&
+                /^auction-(card|transfer|buy|storage)-/.test(row.reference)),
           )
           .map((row) => row.reference),
       );
+      if (rows.length < 50) return result;
+    }
+    throw new ServiceUnavailableException('Reconciliation page limit reached.');
+  }
+  /** Withdrawal transfers Paystack created in [from, to), any status. */
+  async listPayouts(from: Date, to: Date) {
+    const result: string[] = [];
+    for (let page = 1; page <= 10000; page++) {
+      const query = new URLSearchParams({
+        from: from.toISOString(),
+        to: to.toISOString(),
+        perPage: '50',
+        page: String(page),
+      });
+      const rows = z
+        .array(
+          z.object({
+            reference: z.string().nullish(),
+            domain: z.literal('test'),
+          }),
+        )
+        .max(50)
+        .parse(await this.request(`/transfer?${query}`));
+      for (const row of rows)
+        if (row.reference && /^wd_[a-f0-9]{32}$/.test(row.reference))
+          result.push(row.reference);
       if (rows.length < 50) return result;
     }
     throw new ServiceUnavailableException('Reconciliation page limit reached.');

@@ -5,6 +5,12 @@ import { BuyerService } from '../src/buyers/buyer-service';
 import { createAuthClient } from '../../../packages/api-client/src/auth';
 import { createBuyerClient } from '../../../packages/api-client/src/buyers';
 import { createPaymentClient } from '../../../packages/api-client/src/payments';
+import { createSearchHistoryClient } from '../../../packages/api-client/src/search-history';
+import {
+  createSavedSearchClient,
+  savedSearchAvailability,
+} from '../../../packages/api-client/src/saved-searches';
+import { SavedSearchService } from '../src/saved-searches/saved-search-service';
 import { encryptPii, hashPii } from '../src/security/pii';
 
 let app: Awaited<ReturnType<typeof createApi>>;
@@ -91,6 +97,7 @@ beforeAll(async () => {
   app = await createApi({
     databaseUrl,
     mode: 'local',
+    savedSearchesEnabled: true,
     paymentProvider: {
       async listBanks(input) {
         return {
@@ -141,6 +148,10 @@ beforeAll(async () => {
     email,
     'Synthetic fixture password 42',
     'signup',
+    'GiddyDeal buyer',
+    '',
+    false,
+    '080' + String(30000000 + Math.floor(Math.random() * 9999999)),
   );
   const code = codes.get(email);
   if (!code) throw new Error('Missing synthetic OTP');
@@ -960,4 +971,256 @@ it('reports only your own bidding, won and lost positions for displayed lots', a
       })
     ).status,
   ).toBe(401);
+});
+
+it('keeps an owned, deduplicated recent-search list capped at 20, showing 8, uncached', async () => {
+  const history = createSearchHistoryClient(url, {
+    accessToken: token,
+    deviceId,
+  });
+  expect(await history.clear()).toEqual({ enabled: true, items: [] });
+  // A guest list merged on sign-in arrives newest first.
+  await history.record(['Kettle', '  rice   cooker ', 'fan']);
+  await history.record(['FAN']);
+  expect((await history.list()).items.map((i) => i.query)).toEqual([
+    'FAN',
+    'Kettle',
+    'rice cooker',
+  ]);
+  for (let i = 0; i < 25; i += 1) await history.record([`item ${i}`]);
+  const page = await history.list();
+  expect(page.items).toHaveLength(8);
+  expect(page.items[0]?.query).toBe('item 24');
+  expect(await buyers.db.buyerSearchHistory.count({ where: { userId } })).toBe(
+    20,
+  );
+  // Another buyer's searches are never shown, removed or cleared.
+  await buyers.db.buyerSearchHistory.create({
+    data: { userId: otherId, queryKey: 'item 24', query: 'item 24' },
+  });
+  expect((await history.remove('ITEM 24')).items[0]?.query).toBe('item 23');
+  await history.clear();
+  expect((await history.list()).items).toEqual([]);
+  expect(
+    await buyers.db.buyerSearchHistory.count({ where: { userId: otherId } }),
+  ).toBe(1);
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    'X-Device-Id': deviceId,
+    'Content-Type': 'application/json',
+  };
+  const read = await fetch(`${url}/buyers/search-history`, { headers });
+  expect(read.headers.get('cache-control')).toBe('no-store');
+  expect((await fetch(`${url}/buyers/search-history`)).status).toBe(401);
+  for (const body of [
+    { queries: ['fan'], userId: otherId },
+    { queries: [] },
+    { queries: Array(9).fill('fan') },
+    { queries: ['x'.repeat(121)] },
+    { queries: ['   '] },
+  ])
+    expect(
+      (
+        await fetch(`${url}/buyers/search-history`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(body),
+        })
+      ).status,
+    ).toBe(400);
+  expect(
+    (await fetch(`${url}/buyers/search-history?userId=${otherId}`, { headers }))
+      .status,
+  ).toBe(400);
+});
+
+it('saves searches once per wording and filters, owner-only, capped at 20', async () => {
+  expect(await savedSearchAvailability(url)).toEqual({ enabled: true });
+  const saved = createSavedSearchClient(url, { accessToken: token, deviceId });
+  const category = await buyers.db.category.findFirstOrThrow();
+  const first = await saved.save({ query: '  iPhone 13 ' });
+  expect(first.created).toBe(true);
+  // Same words in other capitals: the same saved search.
+  expect(await saved.save({ query: 'iphone   13' })).toEqual({
+    id: first.id,
+    created: false,
+  });
+  // Same words with a category filter: a separate saved search.
+  const filtered = await saved.save({
+    query: 'iphone 13',
+    categoryId: category.id,
+    maxPriceKobo: 5000000,
+  });
+  expect(filtered.created).toBe(true);
+  const page = await saved.list();
+  expect(page.limit).toBe(20);
+  expect(page.items.map((i) => i.id)).toEqual([filtered.id, first.id]);
+  expect(page.items[0]).toMatchObject({
+    query: 'iphone 13',
+    categoryId: category.id,
+    maxPriceKobo: 5000000,
+  });
+  // Another buyer can't see or remove it.
+  const other = await buyers.db.buyerSavedSearch.create({
+    data: { userId: otherId, query: 'fan', filterKey: 'fan|||' },
+  });
+  expect(page.items.some((i) => i.id === other.id)).toBe(false);
+  await expect(saved.remove(other.id)).rejects.toMatchObject({ status: 404 });
+  await saved.remove(first.id);
+  expect((await saved.list()).items.map((i) => i.id)).toEqual([filtered.id]);
+  await expect(
+    saved.save({ query: 'fan', categoryId: randomUUID() }),
+  ).rejects.toMatchObject({ status: 400 });
+  // Concurrent saves can't pass the limit of 20.
+  const results = await Promise.allSettled(
+    Array.from({ length: 22 }, (_, i) => saved.save({ query: `item ${i}` })),
+  );
+  expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(19);
+  expect(
+    results.filter(
+      (r) =>
+        r.status === 'rejected' &&
+        (r.reason as { status?: number }).status === 409,
+    ),
+  ).toHaveLength(3);
+  expect(await buyers.db.buyerSavedSearch.count({ where: { userId } })).toBe(
+    20,
+  );
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    'X-Device-Id': deviceId,
+    'Content-Type': 'application/json',
+  };
+  for (const body of [
+    { query: 'fan', userId: otherId },
+    { query: '' },
+    { query: 'fan', categoryId: 'not-a-uuid' },
+    { query: 'fan', maxPriceKobo: 1.5 },
+  ])
+    expect(
+      (
+        await fetch(`${url}/buyers/saved-searches`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(body),
+        })
+      ).status,
+    ).toBe(400);
+  expect((await fetch(`${url}/buyers/saved-searches`)).status).toBe(401);
+  // Switched off: nothing is shown and nothing can be saved.
+  const off = new SavedSearchService(buyers.db, false);
+  expect(off.enabled).toBe(false);
+  expect(await off.list(userId)).toEqual({
+    enabled: false,
+    limit: 20,
+    digest: false,
+    items: [],
+  });
+  await expect(off.save(userId, { query: 'fan' })).rejects.toThrow();
+  expect(await off.summary(userId)).toEqual({ newMatches: 0 });
+});
+
+it('saved-search alert settings are owner-only and strict', async () => {
+  const saved = createSavedSearchClient(url, { accessToken: token, deviceId });
+  const mine = (await saved.list()).items[0];
+  if (!mine) throw Error('Expected a saved search from the previous test');
+  expect(mine).toMatchObject({ instantEmail: false, newMatches: 0 });
+  await saved.setInstantEmail(mine.id, true);
+  expect((await saved.list()).items[0]?.instantEmail).toBe(true);
+  expect(await saved.setDigest(false)).toEqual({ digest: false });
+  expect((await saved.list()).digest).toBe(false);
+  await saved.setDigest(true);
+  expect(await saved.summary()).toEqual({ newMatches: 0 });
+  expect((await saved.newItems()).items).toEqual([]);
+  await saved.viewed(mine.id);
+  const other = await buyers.db.buyerSavedSearch.findFirstOrThrow({
+    where: { userId: otherId },
+  });
+  await expect(saved.setInstantEmail(other.id, true)).rejects.toMatchObject({
+    status: 404,
+  });
+  await expect(saved.viewed(other.id)).rejects.toMatchObject({ status: 404 });
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    'X-Device-Id': deviceId,
+    'Content-Type': 'application/json',
+  };
+  for (const [path, body] of [
+    [`/buyers/saved-searches/${mine.id}`, { instantEmail: 'yes' }],
+    [
+      `/buyers/saved-searches/${mine.id}`,
+      { instantEmail: true, userId: otherId },
+    ],
+    ['/buyers/saved-searches/settings', { digest: true, extra: 1 }],
+    ['/buyers/saved-searches/not-a-uuid', { instantEmail: true }],
+  ] as const)
+    expect(
+      (
+        await fetch(`${url}${path}`, {
+          method: 'PATCH',
+          headers,
+          body: JSON.stringify(body),
+        })
+      ).status,
+    ).toBe(400);
+  expect(
+    (await fetch(`${url}/buyers/saved-searches/new-items?limit=9`, { headers }))
+      .status,
+  ).toBe(400);
+  expect(
+    (
+      await fetch(`${url}/buyers/saved-searches/summary?userId=${otherId}`, {
+        headers,
+      })
+    ).status,
+  ).toBe(400);
+  expect((await fetch(`${url}/buyers/saved-searches/summary`)).status).toBe(
+    401,
+  );
+});
+
+it('ending-soon reminder settings are owner-only and strict', async () => {
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    'X-Device-Id': deviceId,
+    'Content-Type': 'application/json',
+  };
+  const read = async () =>
+    (await fetch(`${url}/buyers/reminders`, { headers })).json();
+  expect(await read()).toEqual({ endingSoon: true });
+  const off = await fetch(`${url}/buyers/reminders`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ endingSoon: false }),
+  });
+  expect(off.status).toBe(200);
+  expect(await read()).toEqual({ endingSoon: false });
+  for (const body of [
+    { endingSoon: 'no' },
+    { endingSoon: true, userId: otherId },
+    {},
+  ])
+    expect(
+      (
+        await fetch(`${url}/buyers/reminders`, {
+          method: 'PATCH',
+          headers,
+          body: JSON.stringify(body),
+        })
+      ).status,
+    ).toBe(400);
+  expect(
+    (await fetch(`${url}/buyers/reminders?userId=${otherId}`, { headers }))
+      .status,
+  ).toBe(400);
+  expect((await fetch(`${url}/buyers/reminders`)).status).toBe(401);
+  // Another buyer's setting is untouched.
+  expect(
+    (
+      await buyers.db.user.findUniqueOrThrow({
+        where: { id: otherId },
+        select: { endingSoonReminders: true },
+      })
+    ).endingSoonReminders,
+  ).toBe(true);
 });

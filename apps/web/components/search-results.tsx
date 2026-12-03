@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createSearchClient } from '@auction-ng/api-client/search';
 import { createCatalogueClient } from '@auction-ng/api-client/catalogue';
 import { BuyerPage } from '@auction-ng/ui/web/buyer-page';
@@ -10,7 +10,10 @@ import { ErrorState } from '@auction-ng/ui/web/error-state';
 import { LotCardSkeleton } from '@auction-ng/ui/web/auction';
 import { CatalogueFilters } from '@auction-ng/ui/web/marketplace-sections';
 import { apiUrl } from '../lib/session';
+import { useRecentSearches } from '../lib/recent-searches';
 import { CatalogueGrid } from './catalogue-grid';
+import { NoResults } from './no-results';
+import { SaveSearch } from './save-search';
 type Result = Awaited<
   ReturnType<ReturnType<typeof createSearchClient>['search']>
 >;
@@ -31,6 +34,15 @@ export function SearchResults({
   const [error, setError] = useState(false);
   const [cursor, setCursor] = useState<string>();
   const [version, setVersion] = useState(0);
+  const { record, ready } = useRecentSearches();
+  const recorded = useRef('');
+  useEffect(() => {
+    // Every way into a search (header box, recent list, links) is saved once,
+    // after sign-in is restored so a buyer's search goes to their account.
+    if (!ready || !query || recorded.current === query) return;
+    recorded.current = query;
+    void record(query);
+  }, [query, record, ready]);
   useEffect(() => {
     let active = true;
     setData(undefined);
@@ -101,8 +113,17 @@ export function SearchResults({
         <LotCardSkeleton />
       ) : (
         <BuyerStack>
+          {data.items.length && query ? (
+            <SaveSearch query={query} filters={filters} />
+          ) : null}
           {data.items.length ? (
             <CatalogueGrid lots={data.items} serverTime={data.serverTime} />
+          ) : query && !cursor ? (
+            <NoResults
+              query={query}
+              filters={filters}
+              categories={categories}
+            />
           ) : (
             <EmptyState title="No matching deals">
               Try a shorter item name or browse another category.

@@ -129,7 +129,11 @@ export class SupportService {
     });
     if (
       !session ||
-      user.status !== 'active' ||
+      // A suspended buyer can still message support (2026-11-30).
+      !(
+        user.status === 'active' ||
+        (user.role === 'buyer' && user.status === 'suspended')
+      ) ||
       user.role !== identity.user.role ||
       (user.role === 'buyer'
         ? !session.buyerMfa
@@ -492,7 +496,11 @@ export class SupportService {
             where: { emailHash: hashPii(staffInput.buyerEmail, 'email') },
           })
         : await tx.user.findUnique({ where: { id: identity.user.id } });
-      if (!buyer || buyer.role !== 'buyer' || buyer.status !== 'active')
+      if (
+        !buyer ||
+        buyer.role !== 'buyer' ||
+        !['active', 'suspended'].includes(buyer.status)
+      )
         throw new BadRequestException('Use an active buyer account.');
       if (
         (await tx.supportConversation.count({

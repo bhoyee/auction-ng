@@ -1,9 +1,11 @@
 import type { CatalogueLot } from '@auction-ng/shared/catalogue-schemas';
+// Small schema-free modules: the home page's first load must not build every
+// validation schema in the app (the main entry does).
+import { imageRules } from '@auction-ng/shared/image-rules';
 import {
-  imageRules,
   merchandisingRules,
   topDealEligible,
-} from '@auction-ng/shared';
+} from '@auction-ng/shared/merchandising';
 
 /** Reserve each lot once, so browsing another home rail reveals new inventory. */
 type HomeLot = Pick<
@@ -88,3 +90,9 @@ export function buyerHomeCollections<T extends HomeLot>(
   ).deals.slice(0, 4);
   return { closing, ending, deals };
 }
+
+// Upcoming Deals: shared with the app (dated first, then Coming soon).
+export {
+  HOME_UPCOMING_MAX,
+  homeUpcoming,
+} from '@auction-ng/shared/home-upcoming';

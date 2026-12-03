@@ -4,8 +4,15 @@ import { googleServicesFileFor } from './lib/google-services.cjs';
 import launchTheme from './assets/launch-theme.json';
 
 const androidPackage = 'ng.giddydeal.app';
+const defaultProjectId = 'c7cb2c0d-fa52-46ec-8b08-d51cdd25ac63';
 export default ({ config }: ConfigContext): ExpoConfig => {
-  validateBuildEndpoints(process.env.EAS_BUILD_PROFILE, process.env);
+  // Builds and over-the-air updates (scripts/mobile-update.mjs sets the
+  // channel) both need public HTTPS endpoints, never a local address.
+  validateBuildEndpoints(
+    process.env.EAS_BUILD_PROFILE ?? process.env.GIDDYDEAL_UPDATE_CHANNEL,
+    process.env,
+  );
+  const projectId = process.env.EXPO_PUBLIC_EAS_PROJECT_ID || defaultProjectId;
   const googleServicesFile = googleServicesFileFor(
     process.env.EAS_BUILD_PROFILE,
     process.env.GOOGLE_SERVICES_JSON,
@@ -44,11 +51,18 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     },
     extra: {
       ...config.extra,
-      eas: {
-        projectId:
-          process.env.EXPO_PUBLIC_EAS_PROJECT_ID ||
-          'c7cb2c0d-fa52-46ec-8b08-d51cdd25ac63',
-      },
+      eas: { projectId },
+    },
+    // Over-the-air updates (owner-approved 2026-11-29): screens and app code
+    // update without a new APK. An update only reaches installs with the same
+    // app version, so anything native (permissions, native packages, SDK,
+    // icon or splash) needs a version bump and a new build.
+    runtimeVersion: { policy: 'appVersion' },
+    updates: {
+      url: `https://u.expo.dev/${projectId}`,
+      // Check on launch without delaying it; a new update applies next launch.
+      checkAutomatically: 'ON_LOAD',
+      fallbackToCacheTimeout: 0,
     },
   };
 };

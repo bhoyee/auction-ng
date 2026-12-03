@@ -6,7 +6,13 @@ import { startBidWorker } from './bid-worker';
 import { startBidPersistenceWorker } from './bid-persistence-worker';
 import { startClosingWorker } from './closing-worker';
 import { startPickupStorageWorker } from './pickup-storage-worker';
+import { startBatchWorker } from './batch-worker';
 import { startOverviewWorker } from './overview-worker';
+import { startRiskWorker } from './risk-worker';
+import { startEmailWorker } from './email-worker';
+import { startBuyerStatsWorker } from './buyer-stats-worker';
+import { startDiskCheckWorker } from './disk-check-worker';
+import { startEmailGroupWorker } from './email-group-worker';
 import { startLiveMonitorWorker } from './live-monitor-worker';
 
 async function main() {
@@ -64,7 +70,8 @@ async function main() {
         method: 'POST',
         redirect: 'error',
         headers: { Authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(120000),
+        // Every reference is verified with Paystack; a busy week takes a while.
+        signal: AbortSignal.timeout(900000),
       });
       if (!response.ok) throw new Error('Reconciliation failed.');
       const report = (await response.json()) as { mismatchCount?: unknown };
@@ -76,7 +83,7 @@ async function main() {
         throw new Error('Invalid reconciliation report.');
       if (report.mismatchCount > 0)
         console.warn(
-          'Paystack reconciliation found mismatches. Review the encrypted audit report.',
+          'Paystack reconciliation found payments that don’t match. Review them in Finance › Reconciliation.',
         );
       return { mismatchCount: report.mismatchCount };
     },
@@ -105,8 +112,17 @@ async function main() {
     Awaited<ReturnType<typeof startPickupStorageWorker>> | undefined;
   let withdrawalWorker:
     Awaited<ReturnType<typeof startWithdrawalWorker>> | undefined;
+  let batchWorker: Awaited<ReturnType<typeof startBatchWorker>> | undefined;
   let overviewWorker:
     Awaited<ReturnType<typeof startOverviewWorker>> | undefined;
+  let riskWorker: Awaited<ReturnType<typeof startRiskWorker>> | undefined;
+  let emailWorker: Awaited<ReturnType<typeof startEmailWorker>> | undefined;
+  let buyerStatsWorker:
+    Awaited<ReturnType<typeof startBuyerStatsWorker>> | undefined;
+  let diskCheckWorker:
+    Awaited<ReturnType<typeof startDiskCheckWorker>> | undefined;
+  let emailGroupWorker:
+    Awaited<ReturnType<typeof startEmailGroupWorker>> | undefined;
   let liveMonitorWorker:
     Awaited<ReturnType<typeof startLiveMonitorWorker>> | undefined;
   try {
@@ -119,7 +135,37 @@ async function main() {
         apiUrl: process.env.INTERNAL_API_URL ?? 'http://localhost:4000',
       });
     if (process.env.BID_MAINTENANCE_TOKEN)
+      batchWorker = await startBatchWorker(connection, {
+        token: process.env.BID_MAINTENANCE_TOKEN,
+        apiUrl: process.env.INTERNAL_API_URL ?? 'http://localhost:4000',
+      });
+    if (process.env.BID_MAINTENANCE_TOKEN)
       overviewWorker = await startOverviewWorker(connection, {
+        token: process.env.BID_MAINTENANCE_TOKEN,
+        apiUrl: process.env.INTERNAL_API_URL ?? 'http://localhost:4000',
+      });
+    if (process.env.BID_MAINTENANCE_TOKEN)
+      riskWorker = await startRiskWorker(connection, {
+        token: process.env.BID_MAINTENANCE_TOKEN,
+        apiUrl: process.env.INTERNAL_API_URL ?? 'http://localhost:4000',
+      });
+    if (process.env.BID_MAINTENANCE_TOKEN)
+      emailWorker = await startEmailWorker(connection, {
+        token: process.env.BID_MAINTENANCE_TOKEN,
+        apiUrl: process.env.INTERNAL_API_URL ?? 'http://localhost:4000',
+      });
+    if (process.env.BID_MAINTENANCE_TOKEN)
+      buyerStatsWorker = await startBuyerStatsWorker(connection, {
+        token: process.env.BID_MAINTENANCE_TOKEN,
+        apiUrl: process.env.INTERNAL_API_URL ?? 'http://localhost:4000',
+      });
+    if (process.env.BID_MAINTENANCE_TOKEN)
+      diskCheckWorker = await startDiskCheckWorker(connection, {
+        token: process.env.BID_MAINTENANCE_TOKEN,
+        apiUrl: process.env.INTERNAL_API_URL ?? 'http://localhost:4000',
+      });
+    if (process.env.BID_MAINTENANCE_TOKEN)
+      emailGroupWorker = await startEmailGroupWorker(connection, {
         token: process.env.BID_MAINTENANCE_TOKEN,
         apiUrl: process.env.INTERNAL_API_URL ?? 'http://localhost:4000',
       });
@@ -173,7 +219,13 @@ async function main() {
       });
   } catch (error) {
     await liveMonitorWorker?.close();
+    await batchWorker?.close();
     await overviewWorker?.close();
+    await riskWorker?.close();
+    await emailWorker?.close();
+    await buyerStatsWorker?.close();
+    await diskCheckWorker?.close();
+    await emailGroupWorker?.close();
     await pickupStorageWorker?.close();
     await supportWorker?.close();
     await withdrawalWorker?.close();
@@ -199,7 +251,13 @@ async function main() {
     process.once(signal, () => {
       void Promise.all([
         liveMonitorWorker?.close(),
+        batchWorker?.close(),
         overviewWorker?.close(),
+        riskWorker?.close(),
+        emailWorker?.close(),
+        buyerStatsWorker?.close(),
+        diskCheckWorker?.close(),
+        emailGroupWorker?.close(),
         pickupStorageWorker?.close(),
         supportWorker?.close(),
         worker.close(),

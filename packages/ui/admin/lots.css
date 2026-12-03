@@ -1971,3 +1971,106 @@ button.lv-lot-photo-state:hover {
   line-height: 1.4;
   vertical-align: middle;
 }
+
+/* Scheduled lot: change time / back to Coming soon (2026-11-29). */
+.lv-lot-where-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 4px;
+}
+
+/* Duplicate supplier label (owner decision 2026-12-01). */
+.lv-label-taken {
+  display: grid;
+  gap: 8px;
+  margin-top: -4px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-outbid-600);
+  border-radius: var(--radius-control);
+  background: color-mix(
+    in srgb,
+    var(--color-outbid-600) 8%,
+    var(--color-surface)
+  );
+  color: var(--color-ink);
+  font-size: 14px;
+}
+.lv-label-taken > p {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+}
+.lv-label-taken > p svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--color-outbid-600);
+}
+.lv-label-taken ul {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lv-label-taken li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+}
+.lv-label-taken li span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.lv-label-preview {
+  display: grid;
+  gap: 12px;
+  padding: 0 16px 24px;
+}
+.lv-label-preview img {
+  width: 100%;
+  max-height: 240px;
+  object-fit: contain;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-canvas);
+}
+.lv-label-preview h3 {
+  margin: 0;
+  font-size: 18px;
+}
+.lv-label-preview dl {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+}
+.lv-label-preview dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-line);
+}
+.lv-label-preview dl div:last-child {
+  border-bottom: 0;
+}
+.lv-label-preview dt {
+  color: var(--color-slate-600);
+}
+.lv-label-preview dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+}
+.lv-label-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

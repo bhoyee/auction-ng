@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { View, Pressable, ScrollView } from 'react-native';
+import { View, Pressable, ScrollView, Switch } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { ChevronRight, FileText } from 'lucide-react-native';
 import { FlashList } from '@shopify/flash-list';
 import { createBuyerClient } from '@auction-ng/api-client';
+import { createBuyerRemindersClient } from '@auction-ng/api-client/buyer-reminders';
+import { createBuyerEmailClient } from '@auction-ng/api-client/buyer-email';
 import { formatNaira, type BuyerBidPage } from '@auction-ng/shared';
 import {
   Page,
@@ -55,6 +57,98 @@ function usePages() {
         : undefined,
   };
 }
+/** "Remind me 1 hour before watched items end" (2026-11-28). */
+function WatchlistReminderSwitch() {
+  const { manager, session, online } = useSession();
+  const [message, setMessage] = useState('');
+  const read = useLiveRead(
+    () => manager.run((c) => createBuyerRemindersClient(apiUrl, c).get()),
+    [session?.user.id],
+    60000,
+  );
+  const [value, setValue] = useState<boolean>();
+  const endingSoon = value ?? read.data?.endingSoon;
+  if (endingSoon === undefined) return null;
+  return (
+    <View style={n.surface}>
+      <View style={n.between}>
+        <View style={n.grow}>
+          <Body style={n.bold}>Remind me before items end</Body>
+          <Body tone="secondary">
+            About an hour before a watched item ends, if you haven’t bid.
+          </Body>
+        </View>
+        <Switch
+          accessibilityLabel="Remind me 1 hour before watched items end"
+          value={endingSoon}
+          onValueChange={(next) => {
+            if (!online) {
+              setMessage('You’re offline. Reconnect, then try again.');
+              return;
+            }
+            setValue(next);
+            void manager
+              .run((c) => createBuyerRemindersClient(apiUrl, c).set(next))
+              .then(() => setMessage(''))
+              .catch(() => {
+                setValue(!next);
+                setMessage(
+                  'That didn’t save. Check your connection and try again.',
+                );
+              });
+          }}
+        />
+      </View>
+      <Notice tone="warning" message={message} onClose={() => setMessage('')} />
+    </View>
+  );
+}
+/** "Send me news and offers" (2026-12-01); order emails always go. */
+export function NewsEmailSwitch() {
+  const { manager, session, online } = useSession();
+  const [message, setMessage] = useState('');
+  const read = useLiveRead(
+    () => manager.run((c) => createBuyerEmailClient(apiUrl, c).get()),
+    [session?.user.id],
+    60000,
+  );
+  const [value, setValue] = useState<boolean>();
+  const newsAndOffers = value ?? read.data?.newsAndOffers;
+  if (newsAndOffers === undefined) return null;
+  return (
+    <View style={n.surface}>
+      <View style={n.between}>
+        <View style={n.grow}>
+          <Body style={n.bold}>Send me news and offers</Body>
+          <Body tone="secondary">
+            Emails about your own bids, orders and pickups always go.
+          </Body>
+        </View>
+        <Switch
+          accessibilityLabel="Send me news and offers"
+          value={newsAndOffers}
+          onValueChange={(next) => {
+            if (!online) {
+              setMessage('You’re offline. Reconnect, then try again.');
+              return;
+            }
+            setValue(next);
+            void manager
+              .run((c) => createBuyerEmailClient(apiUrl, c).set(next))
+              .then(() => setMessage(''))
+              .catch(() => {
+                setValue(!next);
+                setMessage(
+                  'That didn’t save. Check your connection and try again.',
+                );
+              });
+          }}
+        />
+      </View>
+      <Notice tone="warning" message={message} onClose={() => setMessage('')} />
+    </View>
+  );
+}
 export function WatchlistScreen() {
   const activity = useBuyerActivity();
   const { manager, session } = useSession();
@@ -82,6 +176,7 @@ export function WatchlistScreen() {
     <Page title="Your watchlist" back={false} scroll={false}>
       <Private>
         <View style={n.content}>
+          <WatchlistReminderSwitch />
           <Tabs
             label="Saved deals"
             items={['Watching', 'Won', 'Lost'].map((value) => ({

@@ -27,6 +27,7 @@ import type { ServerResponse } from 'node:http';
 import { z } from 'zod';
 import {
   lotActivityRowSchema,
+  supplierLabelCheckSchema,
   lotBidRowSchema,
   lotBulkResultSchema,
   lotBulkSchema,
@@ -43,6 +44,7 @@ import {
   lotSavedViewSchema,
   lotTabPageSchema,
   lotVersionSchema,
+  lotPurgeSchema,
   lotViewSaveSchema,
   lotViewSchema,
   lotWatcherRowSchema,
@@ -51,6 +53,7 @@ import { Capabilities, Roles, type AuthRequest } from '../auth/auth-guard';
 import { AuthService } from '../auth/auth-service';
 import { clientIp } from '../security/client-ip';
 import { LotsAdminService } from './lots-admin-service';
+import { LiveMonitorService } from '../staff-admin/live-monitor-service';
 
 const schema = (value: z.ZodType) =>
   z.toJSONSchema(value, { target: 'openapi-3.0', io: 'input' }) as SchemaObject;
@@ -72,6 +75,7 @@ export class LotsAdminController {
   constructor(
     @Inject(LotsAdminService) private readonly lots: LotsAdminService,
     @Inject(AuthService) private readonly auth: AuthService,
+    @Inject(LiveMonitorService) private readonly monitor: LiveMonitorService,
   ) {}
   private async actor(request: AuthRequest, response: ServerResponse) {
     response.setHeader('Cache-Control', 'no-store');
@@ -95,6 +99,20 @@ export class LotsAdminController {
     @Res({ passthrough: true }) s: ServerResponse,
   ) {
     return this.lots.list(await this.actor(r, s), query);
+  }
+
+  @Get('supplier-label-check')
+  @ApiOperation({
+    summary:
+      'Items already using a supplier label (any supplier or stage; deleted lots and relists of the same item excluded).',
+  })
+  @ApiOkResponse({ schema: schema(supplierLabelCheckSchema) })
+  async supplierLabelCheck(
+    @Query() query: Record<string, string>,
+    @Req() r: AuthRequest,
+    @Res({ passthrough: true }) s: ServerResponse,
+  ) {
+    return this.lots.supplierLabelCheck(await this.actor(r, s), query);
   }
 
   @Get('setup')
@@ -320,7 +338,7 @@ export class LotsAdminController {
   @HttpCode(200)
   @ApiOperation({
     summary:
-      'Soft delete with a reason (drafts; scheduled lots are cancelled first). Live and ended lots are refused.',
+      'Soft delete with a reason (drafts; scheduled lots are cancelled first; live lots without bids are stopped and deleted atomically). Live lots with bids and ended lots are refused.',
   })
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiBody({ schema: schema(lotDeleteSchema) })
@@ -330,7 +348,13 @@ export class LotsAdminController {
     @Req() r: AuthRequest,
     @Res({ passthrough: true }) s: ServerResponse,
   ) {
-    return this.lots.remove(await this.actor(r, s), uuid(id), body);
+    const actor = await this.actor(r, s);
+    const identity = r.identity;
+    const lotId = uuid(id);
+    return this.lots.remove(actor, lotId, body, (v) => {
+      if (!identity) throw new UnauthorizedException();
+      return this.monitor.lotControls.deleteLive(identity, lotId, v);
+    });
   }
 
   @Post('lots/:id/restore')
@@ -347,6 +371,23 @@ export class LotsAdminController {
     @Res({ passthrough: true }) s: ServerResponse,
   ) {
     return this.lots.restore(await this.actor(r, s), uuid(id), body);
+  }
+
+  @Post('lots/:id/purge')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Admins permanently delete a deleted lot that has no sale or money records (typed DELETE to confirm).',
+  })
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiBody({ schema: schema(lotPurgeSchema) })
+  async purge(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Req() r: AuthRequest,
+    @Res({ passthrough: true }) s: ServerResponse,
+  ) {
+    return this.lots.purge(await this.actor(r, s), uuid(id), body);
   }
 
   @Post('bulk')

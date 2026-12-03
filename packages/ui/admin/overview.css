@@ -15,6 +15,10 @@
 #staff-overview-live-status:empty {
   display: none;
 }
+/* The live status is in the top bar of every staff page (2026-12-02). */
+.lv-admin-top-live .lv-top-live-short {
+  display: none;
+}
 .lv-admin-overview-shell .lv-staff-command-trigger {
   max-width: 590px;
 }
@@ -950,8 +954,11 @@
   .lv-admin-kpis {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .lv-admin-top-live {
+  .lv-admin-top-live .lv-top-live-full {
     display: none;
+  }
+  .lv-admin-top-live .lv-top-live-short {
+    display: inline;
   }
   .lv-admin-kpi-value {
     font-size: 28px;
@@ -1033,7 +1040,9 @@
 }
 
 .lv-admin-nav-planned {
+  flex: none;
   font-size: 10px;
+  white-space: nowrap;
   color: var(--color-chart-previous);
 }
 .lv-admin-overview-shell .lv-staff-sidebar button:disabled {
@@ -1193,4 +1202,10 @@
 }
 .lv-admin-nav-count b.is-danger {
   background: var(--color-outbid-600);
+}
+
+@media (max-width: 899px) {
+  .lv-admin-top-live {
+    display: none;
+  }
 }

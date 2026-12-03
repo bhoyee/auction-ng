@@ -9,6 +9,8 @@ vi.mock('../apps/api/src/email/mail-delivery', async (original) => ({
 }));
 vi.mock('../apps/api/src/security/pii', () => ({
   decryptPii: (value: Buffer) => value.toString(),
+  encryptPii: (value: string) => Buffer.from(value),
+  hashPii: (value: string) => 'hash:' + value,
 }));
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -53,6 +55,18 @@ function fixture(email: string) {
       }),
     },
     lotSettlement: { findFirst: vi.fn().mockResolvedValue(null) },
+    // First name and item photo for the email (2026-11-27).
+    user: {
+      findUnique: vi.fn().mockResolvedValue({
+        name: 'Tunde Bakare',
+        emailStatus: 'ok',
+        marketingOptIn: false,
+        status: 'active',
+      }),
+    },
+    // Email history log (2026-12-01).
+    email: { upsert: vi.fn().mockResolvedValue({}) },
+    lot: { findUnique: vi.fn().mockResolvedValue({ images: [] }) },
     notification: {
       findUniqueOrThrow: vi.fn().mockResolvedValue({
         id: 'receipt-1',
@@ -103,6 +117,7 @@ it('marks an accepted real receipt sent using a stable idempotency key', async (
       ),
     }),
     'auction-ng/notification/receipt-1',
+    expect.objectContaining({ tag: expect.stringMatching(/^gd-/) }),
   );
   expect(update).toHaveBeenCalledWith({
     where: { id: 'receipt-1' },

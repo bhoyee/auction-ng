@@ -8,7 +8,7 @@ import {
 import { ProductRail } from '@auction-ng/ui/web/product-rail';
 import { EmptyState } from '@auction-ng/ui/web/empty-state';
 import { BuyerLink } from '@auction-ng/ui/web/buyer';
-import { HomeUpcoming } from './home-upcoming';
+import { LazyHomeUpcoming } from './lazy-home-upcoming';
 import { apiUrl, useBuyer } from '../lib/session';
 import { useServerClock } from '../lib/server-clock';
 import { buyerHomeCollections, homeCollections } from '../lib/home-collections';
@@ -168,7 +168,7 @@ export function HomeAuctions({
           <AuctionBrowseAction />
         </section>
       )}
-      {signedIn && <HomeUpcoming />}
+      <LazyHomeUpcoming />
       {!closing.length && !deals.length && !ending.length && (
         <section className="agn-container agn-section">
           <EmptyState

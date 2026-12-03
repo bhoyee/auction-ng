@@ -2,9 +2,10 @@
 import {
   Activity,
   Archive,
+  Layers,
   BarChart3,
+  Building2,
   ClipboardList,
-  Gavel,
   Headphones,
   LayoutDashboard,
   Package,
@@ -12,10 +13,12 @@ import {
   Settings,
   SlidersHorizontal,
   ShieldCheck,
+  ShieldAlert,
   ScrollText,
   Truck,
   Users,
   Wallet,
+  Mail,
 } from 'lucide-react';
 import type { StaffSection } from '../web/staff-dashboard-view';
 
@@ -64,22 +67,10 @@ const groups: { label: string; items: Entry[] }[] = [
         icon: Package,
       },
       {
-        label: 'Intake',
-        section: 'inventory',
-        permission: 'inventory.write',
-        action: 'intake',
-        icon: ScanLine,
-      },
-      {
         label: 'Inventory batches',
-        permission: 'inventory.write',
-        icon: Archive,
-      },
-      {
-        label: 'Bid review',
-        section: 'bid-review',
-        permission: 'bids.read',
-        icon: Gavel,
+        section: 'batches',
+        permission: 'batches.read',
+        icon: Layers,
       },
     ],
   },
@@ -88,9 +79,8 @@ const groups: { label: string; items: Entry[] }[] = [
     items: [
       {
         label: 'Invoices',
-        section: 'finance',
-        tab: 'invoices',
-        permission: 'finance.read',
+        section: 'invoices',
+        permission: 'invoices.read',
         icon: ClipboardList,
       },
       {
@@ -112,9 +102,10 @@ const groups: { label: string; items: Entry[] }[] = [
         icon: Users,
       },
       {
-        label: 'Strikes and fraud',
-        permission: 'buyers.manage',
-        icon: ShieldCheck,
+        label: 'Fraud and risk',
+        section: 'fraud',
+        permission: 'risk.read',
+        icon: ShieldAlert,
       },
     ],
   },
@@ -127,7 +118,13 @@ const groups: { label: string; items: Entry[] }[] = [
         permission: 'finance.read',
         icon: BarChart3,
       },
-      { label: 'Wallets and ledger', permission: 'finance.read', icon: Wallet },
+      {
+        label: 'Wallets and ledger',
+        section: 'finance',
+        tab: 'ledger',
+        permission: 'finance.read',
+        icon: Wallet,
+      },
       {
         label: 'Refunds and payouts',
         section: 'finance',
@@ -135,9 +132,17 @@ const groups: { label: string; items: Entry[] }[] = [
         permission: 'finance.read',
         icon: Wallet,
       },
-      { label: 'Expenses', permission: 'finance.read', icon: ClipboardList },
+      {
+        label: 'Expenses',
+        section: 'finance',
+        tab: 'expenses',
+        permission: 'expenses.read',
+        icon: ClipboardList,
+      },
       {
         label: 'Reconciliation',
+        section: 'finance',
+        tab: 'reconciliation',
         permission: 'finance.read',
         icon: ShieldCheck,
       },
@@ -186,7 +191,22 @@ const groups: { label: string; items: Entry[] }[] = [
         section: 'finance',
         tab: 'settings',
         permission: 'fees.manage',
+        alsoPermission: 'wallet.manage',
         icon: Settings,
+      },
+      {
+        label: 'Company details',
+        section: 'finance',
+        tab: 'company',
+        permission: 'company.manage',
+        icon: Building2,
+      },
+      {
+        label: 'Email templates',
+        section: 'finance',
+        tab: 'email-templates',
+        permission: 'email.templates',
+        icon: Mail,
       },
       {
         label: 'Archived records',
@@ -244,7 +264,11 @@ export function StaffNavigation({
                           (candidate) =>
                             candidate.section === 'finance' &&
                             candidate.tab === currentTab &&
-                            permissions.includes(candidate.permission),
+                            (permissions.includes(candidate.permission) ||
+                              (!!candidate.alsoPermission &&
+                                permissions.includes(
+                                  candidate.alsoPermission,
+                                ))),
                         ),
                       ))
                     ? 'page'

@@ -67,6 +67,9 @@ env.SUPPORT_EMAIL ||= 'hello@giddydeal.ng';
 env.CONTACT_INBOX_EMAIL ||= env.SUPPORT_EMAIL;
 env.STAFF_WEB_ORIGINS ||= 'http://localhost:3301';
 env.PAYMENT_RETURN_ORIGIN ||= 'http://localhost:3300';
+// Paystack test mode resolves only 3 real bank accounts a day; offer its
+// test bank (001) locally so bank checks keep working (2026-12-03).
+env.PAYSTACK_TEST_BANK ||= 'true';
 // Without R2 settings, lot photos are kept on this computer (development
 // only; the API refuses this in production).
 if (!env.R2_ACCOUNT_ID)
@@ -153,16 +156,21 @@ for (const name of order) {
   });
   const tag = `\x1b[${colours[name]}m[${name}]\x1b[0m `;
   // Node's watch mode waits for a file change after a crash, which left the
-  // API down until someone edited a file. Touch the entry file to restart it,
-  // at most once every 15 seconds so a broken build doesn't spin.
+  // API down until someone edited a file. Touch the entry file to restart it:
+  // after 3 seconds, or a minute when it keeps crashing so a broken build
+  // doesn't spin. A crash is never ignored.
   let lastRevive = 0;
+  let pending = false;
   const revive = () => {
-    if (!app.node || Date.now() - lastRevive < 15000) return;
-    lastRevive = Date.now();
+    if (!app.node || pending) return;
+    pending = true;
+    const wait = Date.now() - lastRevive < 60_000 ? 60_000 : 3000;
     console.log(
-      `${tag}crashed at ${new Date().toLocaleTimeString('en-GB')}; restarting in 3 s`,
+      `${tag}crashed at ${new Date().toLocaleTimeString('en-GB')}; restarting in ${wait / 1000} s`,
     );
     setTimeout(() => {
+      pending = false;
+      lastRevive = Date.now();
       const entry = fileURLToPath(new URL(app.node.at(-1), cwd));
       const now = new Date();
       try {
@@ -170,7 +178,7 @@ for (const name of order) {
       } catch {
         console.log(`${tag}couldn't restart; save any file in ${app.dir}`);
       }
-    }, 3000);
+    }, wait);
   };
   for (const stream of [child.stdout, child.stderr])
     stream.on('data', (chunk) => {

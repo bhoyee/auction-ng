@@ -454,7 +454,7 @@ function fake() {
       });
     return json({ items: [], nextCursor: null, canManage: true });
   }
-  return { handle, printed };
+  return { handle, printed, categories };
 }
 
 async function open(page: Page) {
@@ -501,8 +501,25 @@ test('creates a category with fields, a location with five bins, prints labels a
   await expect(
     page.getByRole('cell', { name: 'Wattage', exact: true }),
   ).toBeVisible();
+  // The icon bank (2026-11-29): choose one by clicking it.
+  const bank = page.getByRole('radiogroup', { name: 'Category icon' });
+  await expect(bank.getByRole('radio')).toHaveCount(49);
+  await bank.getByRole('radio', { name: 'Small appliances' }).click();
+  await expect(
+    bank.getByRole('radio', { name: 'Small appliances' }),
+  ).toHaveAttribute('aria-checked', 'true');
+  for (const width of [360, 768, 1440]) {
+    await page.setViewportSize({ width, height: 1100 });
+    await page
+      .locator('.lv-setup-icon-bank')
+      .screenshot({ path: testInfo.outputPath(`icon-bank-${width}.png`) });
+  }
+  await page.setViewportSize({ width: 1440, height: 1100 });
   await page.getByRole('button', { name: 'Create category' }).click();
   await expect(page.getByText('Small appliances saved.')).toBeVisible();
+  expect(api.categories.find((c) => c.name === 'Small appliances')?.icon).toBe(
+    'microwave',
+  );
 
   // 2. Location
   await page

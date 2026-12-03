@@ -612,3 +612,41 @@
     }
   }
 }
+
+/* Product information cards on the item page (2026-11-28). */
+@layer marketplace {
+  .agn-lot-info-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin: 0;
+  }
+  .agn-lot-info-grid > div {
+    display: grid;
+    align-content: start;
+    gap: 6px;
+    min-width: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-control);
+    background: var(--color-canvas);
+  }
+  .agn-lot-info-grid dt {
+    color: var(--color-slate-600);
+    font-size: 14px;
+  }
+  .agn-lot-info-grid dd {
+    margin: 0;
+    color: var(--color-ink);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .agn-lot-info-grid dd[data-tabular] {
+    font-variant-numeric: tabular-nums;
+  }
+  @media (min-width: 1024px) {
+    .agn-lot-info-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+}

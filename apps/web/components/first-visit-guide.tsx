@@ -1,5 +1,6 @@
 'use client';
 import { FirstVisitGuide as Guide } from '@auction-ng/ui/web/first-visit-guide';
+import { DeferredPicture } from '@auction-ng/ui/web/deferred-image';
 import images from '../lib/guide-images.generated.json';
 import { useBuyer } from '../lib/session';
 
@@ -19,20 +20,20 @@ export function FirstVisitGuide() {
   return !session.tokens ? (
     <Guide
       images={images.map((image, index) => (
-        <picture key={image.src}>
-          <source type="image/avif" srcSet={image.avifSrcSet} sizes={sizes} />
-          <img
-            src={image.src}
-            srcSet={image.webpSrcSet}
-            sizes={sizes}
-            width={image.width}
-            height={image.height}
-            alt={descriptions[index]}
-            loading="lazy"
-            fetchPriority="low"
-            decoding="async"
-          />
-        </picture>
+        // Fetched once the page has loaded, after the hero (2026-11-29).
+        <DeferredPicture
+          key={image.src}
+          src={image.src}
+          srcSet={image.webpSrcSet}
+          avifSrcSet={image.avifSrcSet}
+          sizes={sizes}
+          width={image.width}
+          height={image.height}
+          alt={descriptions[index] ?? ''}
+          loading="lazy"
+          fetchPriority="low"
+          decoding="async"
+        />
       ))}
     />
   ) : null;

@@ -10,6 +10,7 @@ import {
 } from '../../packages/shared/src/admin-overview-schemas';
 const url = process.env.STAFF_BROWSER_URL ?? 'http://localhost:3301';
 const permissions = [
+  'batches.costs',
   'dashboard.view',
   'inventory.read',
   'inventory.write',
@@ -586,13 +587,12 @@ test('global search checks permitted record types and opens the matching finance
       'staff',
       'roles',
       'audit',
-      'invoices',
       'withdrawals',
     ]),
   );
   await expect(
-    page.getByRole('tab', { name: 'Withdrawals', exact: true }),
-  ).toHaveAttribute('aria-selected', 'true');
+    page.getByRole('button', { name: 'Refunds and payouts', exact: true }),
+  ).toHaveAttribute('aria-current', 'page');
 });
 
 test('global search excludes forbidden record requests and starts without menu results', async ({

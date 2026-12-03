@@ -404,7 +404,10 @@ it('recovers a committed individual pause, extends/resumes once and cancels with
   });
   await ledger.db.authSession.update({
     where: { id: buyer.sessionId },
-    data: { buyerMfa: true },
+    data: {
+      buyerMfa: true,
+      purchaseUnlockedUntil: new Date(Date.now() + 3_600_000),
+    },
   });
   const wallet = await ledger.openWallet(buyer.user.id);
   await ledger.topup({
@@ -600,7 +603,10 @@ it('durably pauses and restores clocks once after a crash between Redis and SQL,
     const buyer = await identity('buyer');
     await ledger.db.authSession.update({
       where: { id: buyer.sessionId },
-      data: { buyerMfa: true },
+      data: {
+        buyerMfa: true,
+        purchaseUnlockedUntil: new Date(Date.now() + 3_600_000),
+      },
     });
     const wallet = await ledger.openWallet(buyer.user.id);
     await ledger.topup({
@@ -952,3 +958,335 @@ it('rejects non-admin global controls and buyers attempting to message bidders b
     cutoff.mockRestore();
   }
 });
+
+// Deleting a live lot with no bids (owner decision 2026-11-28): the fenced
+// cancel control stops bidding and Buy Now, then checks for bids, so a bid
+// can never be accepted on a lot that is being deleted.
+async function liveDeleteSetup() {
+  const bids = new BidService(ledger, {
+      enabled: true,
+      prefix: 'test:live-delete:' + randomUUID() + ':',
+      redisUrl: process.env.REDIS_URL ?? 'redis://localhost:6379',
+    }),
+    staff = new StaffAdminService(ledger, auth, {
+      fenceEligibility: async () => {},
+    }),
+    controls = new LotControlService(staff, bids);
+  const base = await create('open', 24),
+    now = Date.now();
+  const lot = await ledger.db.lot.update({
+    where: { id: base.id },
+    data: { startAt: new Date(now - 60000), endAt: new Date(now + 600000) },
+  });
+  await bids.start();
+  return { bids, controls, lot };
+}
+async function fundedBuyer() {
+  const buyer = await identity('buyer');
+  await ledger.db.authSession.update({
+    where: { id: buyer.sessionId },
+    data: {
+      buyerMfa: true,
+      purchaseUnlockedUntil: new Date(Date.now() + 3_600_000),
+    },
+  });
+  const wallet = await ledger.openWallet(buyer.user.id);
+  await ledger.topup({
+    walletId: wallet.id,
+    amountKobo: 10000000n,
+    idempotencyKey: randomUUID(),
+    reference: randomUUID(),
+  });
+  return { buyer, wallet };
+}
+async function prepareBid(
+  bids: BidService,
+  lotId: string,
+  buyer: AuthIdentity,
+  maxKobo = 100000,
+) {
+  const token = randomUUID(),
+    device = randomUUID(),
+    idempotencyKey = randomUUID();
+  const prepared = await bids.prepare(
+    { userId: buyer.user.id, sessionId: buyer.sessionId },
+    lotId,
+    {
+      maxKobo,
+      mode: 'direct',
+      idempotencyKey,
+      feeVersion: (await bids.fees.active()).version,
+    },
+    token,
+    device,
+  );
+  return () =>
+    bids.accept(
+      lotId,
+      { preparationId: prepared.preparationId, idempotencyKey },
+      token,
+      device,
+    );
+}
+async function fenceExists(prefix: string, lotId: string) {
+  const redis = createClient({
+    url: process.env.REDIS_URL ?? 'redis://localhost:6379',
+  });
+  redis.on('error', () => {});
+  await redis.connect();
+  try {
+    return (await redis.exists(prefix + 'lot-control:' + lotId)) === 1;
+  } finally {
+    await redis.quit();
+  }
+}
+const deleteInput = (lot: { updatedAt: Date }) => ({
+  reason: 'Entered by mistake',
+  freeBin: false,
+  expectedUpdatedAt: lot.updatedAt.toISOString(),
+});
+
+it('deletes a live lot without bids once, hides it from buyers and refuses later bids', async () => {
+  const { bids, controls, lot } = await liveDeleteSetup();
+  const admin = await identity('admin');
+  const { buyer, wallet } = await fundedBuyer();
+  try {
+    const first = await controls.deleteLive(admin, lot.id, deleteInput(lot));
+    expect(first.status).toBe('completed');
+    // Retrying the same click never repeats the work.
+    await controls.deleteLive(admin, lot.id, deleteInput(lot));
+    const after = await ledger.db.lot.findUniqueOrThrow({
+      where: { id: lot.id },
+    });
+    expect(after.status).toBe('cancelled');
+    expect(after.deletedAt).not.toBeNull();
+    expect(after.deletedById).toBe(admin.user.id);
+    expect(after.deleteReason).toBe('Entered by mistake');
+    expect(after.autoRelistEnabled).toBe(false);
+    expect((await bids.monitorBooks([lot.id])).states[0]?.open).toBe(false);
+    expect(await fenceExists(bids.prefix, lot.id)).toBe(false);
+    for (const action of ['lots.deleted', 'lot.cancel'])
+      expect(
+        await ledger.db.auditLog.count({
+          where: { entityId: lot.id, action },
+        }),
+      ).toBe(1);
+    const notice = await ledger.db.lotBidderMessage.findMany({
+      where: { lotId: lot.id },
+    });
+    expect(notice).toHaveLength(1);
+    expect(
+      decryptPii(
+        Buffer.from(notice[0]?.messageCiphertext ?? []),
+        'lot-message',
+      ),
+    ).toContain('no longer available');
+    const catalogue = new CatalogueService(
+      process.env.LIVE_MONITOR_TEST_DATABASE_URL,
+    );
+    try {
+      await expect(catalogue.detail(lot.id)).rejects.toThrow('not available');
+      await expect(catalogue.result(lot.id)).rejects.toThrow('not available');
+    } finally {
+      await catalogue.onModuleDestroy();
+    }
+    await expect(prepareBid(bids, lot.id, buyer)).rejects.toThrow();
+    expect((await ledger.balances(wallet.id)).availableKobo).toBe(10000000n);
+    // A lot deleted while live never comes back as a draft.
+    const { LotsAdminService } = await import('../src/lots/lots-admin-service');
+    await expect(
+      new LotsAdminService(ledger).restore(admin.user.id, lot.id, {
+        expectedUpdatedAt: after.updatedAt.toISOString(),
+      }),
+    ).rejects.toThrow('deleted while live');
+  } finally {
+    await bids.close();
+  }
+}, 60000);
+
+it('refuses to delete a live lot with a bid and leaves bidding open', async () => {
+  const { bids, controls, lot } = await liveDeleteSetup();
+  const admin = await identity('admin');
+  const first = await fundedBuyer(),
+    second = await fundedBuyer();
+  try {
+    await (
+      await prepareBid(bids, lot.id, first.buyer)
+    )();
+    await expect(
+      controls.deleteLive(admin, lot.id, deleteInput(lot)),
+    ).rejects.toThrow('has bids');
+    expect(await fenceExists(bids.prefix, lot.id)).toBe(false);
+    const after = await ledger.db.lot.findUniqueOrThrow({
+      where: { id: lot.id },
+    });
+    expect(after.deletedAt).toBeNull();
+    expect(after.status).toBe('open');
+    expect(
+      await ledger.db.walletHold.count({
+        where: { walletId: first.wallet.id, status: 'active' },
+      }),
+    ).toBe(1);
+    // Bidding carries on normally.
+    await (
+      await prepareBid(bids, lot.id, second.buyer, 200000)
+    )();
+    expect(
+      (await bids.snapshot(null, lot.id)).currentPriceKobo,
+    ).toBeGreaterThanOrEqual(200000);
+  } finally {
+    await bids.close();
+  }
+}, 60000);
+
+it('refuses through the database check when bid history has no current leader', async () => {
+  const { bids, controls, lot } = await liveDeleteSetup();
+  const admin = await identity('admin');
+  const { buyer } = await fundedBuyer();
+  const redis = createClient({
+    url: process.env.REDIS_URL ?? 'redis://localhost:6379',
+  });
+  redis.on('error', () => {});
+  await redis.connect();
+  try {
+    await (
+      await prepareBid(bids, lot.id, buyer)
+    )();
+    // As after a staff-approved cancellation of the leader: history stays,
+    // the book has no leader.
+    const key = bids.prefix + 'lot:' + lot.id;
+    const book = JSON.parse(String(await redis.get(key))) as Record<
+      string,
+      unknown
+    >;
+    await redis.set(key, JSON.stringify({ ...book, leader: null }));
+    await expect(
+      controls.deleteLive(admin, lot.id, deleteInput(lot)),
+    ).rejects.toThrow('has bids');
+    expect(await fenceExists(bids.prefix, lot.id)).toBe(false);
+    expect(
+      (await ledger.db.lot.findUniqueOrThrow({ where: { id: lot.id } }))
+        .deletedAt,
+    ).toBeNull();
+    // Nothing is left to resume later.
+    await controls.advance();
+    expect(await fenceExists(bids.prefix, lot.id)).toBe(false);
+    expect(
+      await ledger.db.lotControlCommand.count({
+        where: { lotId: lot.id, status: { in: ['pending', 'committed'] } },
+      }),
+    ).toBe(0);
+  } finally {
+    await redis.quit();
+    await bids.close();
+  }
+}, 60000);
+
+it('lets exactly one of a racing delete and bid win, with no money held on a deleted lot', async () => {
+  for (let round = 0; round < 3; round++) {
+    const { bids, controls, lot } = await liveDeleteSetup();
+    const admin = await identity('admin');
+    const { buyer, wallet } = await fundedBuyer();
+    try {
+      const accept = await prepareBid(bids, lot.id, buyer);
+      const [deleted, bid] = await Promise.allSettled([
+        controls.deleteLive(admin, lot.id, deleteInput(lot)),
+        accept(),
+      ]);
+      const after = await ledger.db.lot.findUniqueOrThrow({
+        where: { id: lot.id },
+      });
+      const bidCount = await ledger.db.bid.count({ where: { lotId: lot.id } });
+      if (deleted.status === 'fulfilled') {
+        expect(bid.status).toBe('rejected');
+        expect(after.deletedAt).not.toBeNull();
+        expect(bidCount).toBe(0);
+        expect(
+          await ledger.db.walletHold.count({
+            where: { walletId: wallet.id, status: 'active' },
+          }),
+        ).toBe(0);
+        expect((await ledger.balances(wallet.id)).availableKobo).toBe(
+          10000000n,
+        );
+      } else {
+        expect(bid.status).toBe('fulfilled');
+        expect(after.deletedAt).toBeNull();
+        expect(after.status).toBe('open');
+      }
+      expect(await fenceExists(bids.prefix, lot.id)).toBe(false);
+    } finally {
+      await bids.close();
+    }
+  }
+}, 120000);
+
+it('lets only staff who may delete lots delete a live lot, never through the monitor endpoint', async () => {
+  const { bids, controls, lot } = await liveDeleteSetup();
+  try {
+    await expect(
+      controls.deleteLive(await identity('intake'), lot.id, deleteInput(lot)),
+    ).rejects.toThrow();
+    const admin = await identity('admin');
+    const quote = await controls.quote(admin, lot.id);
+    await expect(
+      controls.request(admin, {
+        lotId: lot.id,
+        idempotencyKey: randomUUID(),
+        operation: 'cancel',
+        expectedRevision: quote.revision,
+        category: 'other',
+        reason: 'Trying to sneak a delete',
+        deleteLot: { freeBin: false },
+      }),
+    ).rejects.toThrow();
+    expect(
+      (await ledger.db.lot.findUniqueOrThrow({ where: { id: lot.id } }))
+        .deletedAt,
+    ).toBeNull();
+    expect(await fenceExists(bids.prefix, lot.id)).toBe(false);
+  } finally {
+    await bids.close();
+  }
+}, 60000);
+
+it('refuses during a Buy now checkout, then deletes on a retry, and a double click succeeds once', async () => {
+  const { bids, controls, lot } = await liveDeleteSetup();
+  const admin = await identity('admin');
+  const redis = createClient({
+    url: process.env.REDIS_URL ?? 'redis://localhost:6379',
+  });
+  redis.on('error', () => {});
+  await redis.connect();
+  try {
+    // A buyer is mid-checkout (the purchase reservation key exists).
+    const reservation = bids.prefix + 'purchase:' + lot.id;
+    await redis.set(reservation, JSON.stringify({ status: 'reserved' }));
+    await expect(
+      controls.deleteLive(admin, lot.id, deleteInput(lot)),
+    ).rejects.toThrow('Buy now');
+    expect(await fenceExists(bids.prefix, lot.id)).toBe(false);
+    await redis.del(reservation);
+    // The same dialog (same lot version) can try again, twice at once.
+    const results = await Promise.all([
+      controls.deleteLive(admin, lot.id, deleteInput(lot)),
+      controls.deleteLive(admin, lot.id, deleteInput(lot)),
+    ]);
+    // One finishes it; the other reports completed or "still deleting"
+    // (it found the work in progress), never a failure.
+    expect(results.some((r) => r.status === 'completed')).toBe(true);
+    expect(new Set(results.map((r) => r.id)).size).toBe(1);
+    expect(
+      (await ledger.db.lot.findUniqueOrThrow({ where: { id: lot.id } }))
+        .deletedAt,
+    ).not.toBeNull();
+    expect(
+      await ledger.db.auditLog.count({
+        where: { entityId: lot.id, action: 'lots.deleted' },
+      }),
+    ).toBe(1);
+  } finally {
+    await redis.quit();
+    await bids.close();
+  }
+}, 60000);

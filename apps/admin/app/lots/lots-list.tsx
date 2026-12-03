@@ -1,4 +1,6 @@
 'use client';
+import { SupplierLabelTag } from '@auction-ng/ui/web/supplier-label';
+import type { BatchesClient } from '@auction-ng/api-client/batches';
 import {
   useCallback,
   useEffect,
@@ -83,6 +85,7 @@ const sortLabel = {
 } as const;
 const COLUMNS = [
   ['location', 'Location'],
+  ['batch', 'Batch'],
   ['status', 'Status'],
   ['time', 'Time'],
   ['price', 'Price'],
@@ -104,6 +107,7 @@ const FILTER_KEYS = [
   'priceMinKobo',
   'priceMaxKobo',
   'supplierIds',
+  'batchIds',
   'binId',
   'sort',
 ] as const;
@@ -128,6 +132,7 @@ const csvList = (v?: string) => (v ? v.split(',').filter(Boolean) : []);
 
 export function LotsList({
   client,
+  batches,
   options,
   staff,
   permissions,
@@ -135,6 +140,7 @@ export function LotsList({
   go,
 }: {
   client: LotsClient;
+  batches?: BatchesClient;
   options: LotSetupOptions | undefined;
   staff: { id: string; name: string }[];
   permissions: readonly string[];
@@ -177,11 +183,12 @@ export function LotsList({
     history.replaceState(null, '', '/lots' + (query ? '?' + query : ''));
   }, [filters]);
   useEffect(() => {
-    const t = setTimeout(
-      () =>
-        setFilters((f) => ({ ...f, search: searchText.trim() || undefined })),
-      300,
-    );
+    // Keep the same filters object when the search is unchanged: a new one
+    // reloads the list and clears ticked rows.
+    const t = setTimeout(() => {
+      const search = searchText.trim() || undefined;
+      setFilters((f) => (f.search === search ? f : { ...f, search }));
+    }, 300);
     return () => clearTimeout(t);
   }, [searchText]);
   useEffect(() => {
@@ -197,6 +204,7 @@ export function LotsList({
   }, [client]);
 
   // Load the page; background refreshes keep the current rows on screen.
+  const loaded = useRef(false);
   useEffect(() => {
     let active = true;
     const read = () => {
@@ -206,12 +214,17 @@ export function LotsList({
         .then((page) => {
           if (!active) return;
           setData(page);
+          loaded.current = true;
           setError('');
         })
         .catch((failure: unknown) => {
           if (!active) return;
           if (failure instanceof ApiError && failure.status === 401)
             window.dispatchEvent(new Event('giddydeal:staff-unauthorized'));
+          // A dropped connection or server restart during a background
+          // refresh keeps the rows on screen without a red message.
+          const blip = !(failure instanceof ApiError) || failure.status >= 500;
+          if (blip && loaded.current) return;
           setError(
             failure instanceof ApiError && failure.status === 403
               ? 'Your role can’t see this list.'
@@ -345,6 +358,12 @@ export function LotsList({
         label: `Start ${filters.priceMinKobo ? formatNaira(Number(filters.priceMinKobo)) : '₦0'} – ${filters.priceMaxKobo ? formatNaira(Number(filters.priceMaxKobo)) : 'any'}`,
         clear: () => set({ priceMinKobo: undefined, priceMaxKobo: undefined }),
       });
+    if (filters.batchIds)
+      out.push({
+        key: 'batch',
+        label: 'Selected batch',
+        clear: () => set({ batchIds: undefined }),
+      });
     if (filters.supplierIds)
       out.push({
         key: 'sup',
@@ -364,6 +383,7 @@ export function LotsList({
     else if (action === 'edit') go(`/lots/${row.id}/edit`);
     else if (action === 'print-label') void labels.print([row.id]);
     else if (action === 'move') setBulk({ action: 'move', ids: [row.id] });
+    else if (action === 'purge') setBulk({ action: 'purge', ids: [row.id] });
     else if (action === 'relist')
       openStaffSection('auctions', '/?section=auctions');
     else if (action === 'live-monitor') openLiveMonitor(row.id);
@@ -373,6 +393,7 @@ export function LotsList({
         lotNumber: row.lotNumber,
         title: row.title,
         stageLabel: stageLabel[row.stage],
+        live: row.stage === 'live',
         bids: row.bids,
         binCode: row.binCode,
         updatedAt: row.updatedAt,
@@ -428,6 +449,8 @@ export function LotsList({
   // How many selected lots each bulk action would skip, and why.
   const skips = (action: BulkAction | 'publish' | 'labels') => {
     if (action === 'labels') return 0;
+    if (action === 'restore' || action === 'purge')
+      return selectedRows.filter((r) => !r.actions.includes(action)).length;
     return selectedRows.filter((r) =>
       action === 'publish'
         ? r.stage !== 'draft'
@@ -450,7 +473,9 @@ export function LotsList({
         className="lv-lots-bulkbtn"
         {...extra}
         title={
-          skip ? `${skip} of ${selectedRows.length} will be skipped` : undefined
+          skip
+            ? `${skip} of ${selectedRows.length} can’t be changed this way; you’ll see which and why`
+            : undefined
         }
         onClick={() =>
           action === 'labels'
@@ -459,7 +484,7 @@ export function LotsList({
         }
       >
         {label}
-        {skip ? ` (${skip} skipped)` : ''}
+        {skip ? ` (${skip} won’t change)` : ''}
       </button>
     );
   };
@@ -635,7 +660,7 @@ export function LotsList({
             <span className="sr-only">Search lots</span>
             <input
               type="search"
-              placeholder="Lot ID, title, bin or supplier"
+              placeholder="Lot ID, title, bin, batch or supplier"
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
             />
@@ -867,26 +892,40 @@ export function LotsList({
               </button>
             )}
             <span className="lv-lots-spacer" />
-            <button
-              type="button"
-              className="lv-lots-bulkbtn"
-              data-publish
-              title="Publishing comes in the next step: schedule or publish now from here."
-              onClick={() =>
-                setToast({
-                  text: 'Publishing many lots at once comes next. For now, schedule each lot from its page.',
-                })
-              }
-            >
-              Publish…
-              {skips('publish') ? ` (${skips('publish')} not drafts)` : ''}
-            </button>
-            {can('inventory.write') && bulkButton('Edit fields', 'edit')}
-            {can('inventory.write') && bulkButton('Move location', 'move')}
-            {bulkButton('Print labels', 'labels')}
-            {can('records.archive') && bulkButton('Archive', 'archive')}
-            {(can('lots.delete') || can('inventory.write')) &&
-              bulkButton('Delete', 'delete', { 'data-danger': '' })}
+            {tab === 'deleted' ? (
+              // Deleted lots: only what applies to them (2026-11-29).
+              can('records.purge') && (
+                <>
+                  {bulkButton('Restore', 'restore')}
+                  {bulkButton('Delete permanently', 'purge', {
+                    'data-danger': '',
+                  })}
+                </>
+              )
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="lv-lots-bulkbtn"
+                  data-publish
+                  title="Publishing comes in the next step: schedule or publish now from here."
+                  onClick={() =>
+                    setToast({
+                      text: 'Publishing many lots at once comes next. For now, schedule each lot from its page.',
+                    })
+                  }
+                >
+                  Publish…
+                  {skips('publish') ? ` (${skips('publish')} not drafts)` : ''}
+                </button>
+                {can('inventory.write') && bulkButton('Edit fields', 'edit')}
+                {can('inventory.write') && bulkButton('Move location', 'move')}
+                {bulkButton('Print labels', 'labels')}
+                {can('records.archive') && bulkButton('Archive', 'archive')}
+                {(can('lots.delete') || can('inventory.write')) &&
+                  bulkButton('Delete', 'delete', { 'data-danger': '' })}
+              </>
+            )}
           </div>
         )}
 
@@ -960,7 +999,9 @@ export function LotsList({
                   {row.title}
                 </button>
                 <span className="lv-lots-sub">
-                  <b>{row.lotNumber}</b> · {row.categoryName}
+                  <b>{row.lotNumber}</b>{' '}
+                  <SupplierLabelTag label={row.supplierLabel} compact /> ·{' '}
+                  {row.categoryName}
                 </span>
                 <StatusBadge row={row} />
                 <TimeCell row={row} now={now} />
@@ -991,6 +1032,7 @@ export function LotsList({
                   </th>
                   <th scope="col">Lot</th>
                   {show('location') && <th scope="col">Location</th>}
+                  {show('batch') && <th scope="col">Batch</th>}
                   {show('status') && <th scope="col">Status</th>}
                   {show('time') && <th scope="col">Time</th>}
                   {show('price') && (
@@ -1039,7 +1081,12 @@ export function LotsList({
                             {row.title}
                           </button>
                           <span className="lv-lots-sub">
-                            <b>{row.lotNumber}</b> · {row.categoryName} ·{' '}
+                            <b>{row.lotNumber}</b>{' '}
+                            <SupplierLabelTag
+                              label={row.supplierLabel}
+                              compact
+                            />{' '}
+                            · {row.categoryName} ·{' '}
                             <ConditionBadge condition={row.condition} />
                           </span>
                         </div>
@@ -1052,6 +1099,9 @@ export function LotsList({
                           <span className="lv-lots-nobin">no bin</span>
                         )}
                       </td>
+                    )}
+                    {show('batch') && (
+                      <td className="lv-lots-nowrap">{row.batchCode ?? '—'}</td>
                     )}
                     {show('status') && (
                       <td>
@@ -1205,6 +1255,7 @@ export function LotsList({
           action={bulk.action}
           ids={bulk.ids}
           options={options}
+          batches={batches}
           client={client}
           onClose={() => setBulk(undefined)}
           onDone={() => {
@@ -1229,6 +1280,7 @@ export function LotsList({
         <MoreFiltersDialog
           values={filters as MoreFilterValues}
           options={options}
+          batches={batches}
           staff={staff}
           onClose={() => setMoreOpen(false)}
           onApply={(v) => {
@@ -1241,6 +1293,7 @@ export function LotsList({
               priceMinKobo: v.priceMinKobo,
               priceMaxKobo: v.priceMaxKobo,
               supplierIds: v.supplierIds,
+              batchIds: v.batchIds,
             });
           }}
         />
@@ -1283,6 +1336,7 @@ const actionLabel: Partial<Record<LotAction, [string, string?]>> = {
   unarchive: ['Take out of archive'],
   restore: ['Restore'],
   delete: ['Delete'],
+  purge: ['Delete permanently'],
 };
 
 /** The ⋯ menu lists only what this person can do to this lot. */
@@ -1333,10 +1387,10 @@ function RowMenu({
     };
   }, [onClose]);
   const first = row.actions.filter(
-    (a) => !['archive', 'unarchive', 'delete', 'restore'].includes(a),
+    (a) => !['archive', 'unarchive', 'delete', 'restore', 'purge'].includes(a),
   );
   const last = row.actions.filter((a) =>
-    ['archive', 'unarchive', 'delete', 'restore'].includes(a),
+    ['archive', 'unarchive', 'delete', 'restore', 'purge'].includes(a),
   );
   return createPortal(
     <div
@@ -1375,7 +1429,7 @@ function RowMenu({
           key={a}
           type="button"
           role="menuitem"
-          data-danger={a === 'delete' || undefined}
+          data-danger={a === 'delete' || a === 'purge' || undefined}
           onClick={() => onAction(a)}
         >
           {actionLabel[a]?.[0]}

@@ -164,10 +164,9 @@ for (const width of [360, 768, 1280]) {
       fullPage: true,
     });
 
-    await page.getByLabel('Scan or type item ID').fill('lv8q0002');
-    await page.getByLabel('Scan or type item ID').press('Enter');
-    await expect(page.getByText('Added LV8Q0002 · HP 15 laptop')).toBeVisible();
-    await expect(page.getByLabel('Scan or type item ID')).toBeFocused();
+    // Item scanning is hidden for now (2026-12-01); staff tick the rows.
+    await expect(page.getByLabel('Scan or type item ID')).toHaveCount(0);
+    await page.getByLabel('Select LV8Q0002').check();
     await page.getByLabel('Select LV8Q0001').check();
     await expect(page.getByText('2 selected')).toBeVisible();
     await page.screenshot({
@@ -228,7 +227,7 @@ test('single row action keeps the existing selection', async ({ page }) => {
   await expect(page.getByText('2 selected')).toBeVisible();
 });
 
-test('scan reports unknown items and disabled centre policy clearly', async ({
+test('explains a disabled centre policy, with item scanning hidden', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 1000 });
@@ -238,18 +237,7 @@ test('scan reports unknown items and disabled centre policy clearly', async ({
     page.getByText(/Lekki collection centre: storage policy is off/),
   ).toBeVisible();
   await expect(page.getByLabel('Select LV8Q0005')).toBeDisabled();
-  await page.getByLabel('Scan or type item ID').fill('LV9ZZZZZ');
-  await page.getByLabel('Scan or type item ID').press('Enter');
-  await expect(
-    page.getByText(/LV9ZZZZZ is not waiting for preparation/),
-  ).toBeVisible();
-  await page
-    .getByLabel('Scan or type item ID')
-    .fill('https://giddydeal.example/lots/LV8Q0005');
-  await page.getByLabel('Scan or type item ID').press('Enter');
-  await expect(
-    page.getByText(/LV8Q0005 is at Lekki collection centre/),
-  ).toBeVisible();
+  await expect(page.getByLabel('Scan or type item ID')).toHaveCount(0);
   await page.screenshot({
     path: 'docs/design/pickup-prepare/policy-off-1280.png',
     fullPage: true,

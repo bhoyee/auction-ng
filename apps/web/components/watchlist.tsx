@@ -33,6 +33,7 @@ import { useBuyerRealtime } from '../lib/buyer-realtime';
 import { useOnline } from '../lib/network';
 import { LaunchCountdown } from '@auction-ng/ui/web/upcoming';
 import { useServerClock } from '../lib/server-clock';
+import { WatchlistReminders } from './watchlist-reminders';
 
 const useLiveLot = createUseLiveLot({ useEffect, useSyncExternalStore });
 type View = 'watching' | 'won' | 'lost';
@@ -425,6 +426,7 @@ export function Watchlist() {
       title="Watchlist"
       description="Follow your saved items, from bidding to the final result."
     >
+      <WatchlistReminders />
       <WatchlistLayout>
         <Tabs
           label="Watchlist status"

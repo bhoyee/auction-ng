@@ -211,12 +211,14 @@ export function createStaffAdminClient(
     },
     saveRole: (v: s.StaffRoleSave) => post('roles', s.staffRoleSaveSchema, v),
     invite: (v: s.StaffInvite) => post('invite', s.staffInviteSchema, v),
+    rename: (v: s.StaffRename) => post('rename', s.staffRenameSchema, v),
+    reinvite: (v: s.StaffReinvite) =>
+      post('reinvite', s.staffReinviteSchema, v),
     assign: (v: s.StaffAssignment) =>
       post('assignment', s.staffAssignmentSchema, v),
     archive: (v: s.StaffArchive) => post('archive', s.staffArchiveSchema, v),
     buyerAction: (v: s.StaffBuyerAction) =>
       post('buyer-action', s.staffBuyerActionSchema, v),
-    refund: (v: s.StaffRefund) => post('refund', s.staffRefundSchema, v),
     importDrafts: (v: s.StaffCsv) => post('import', s.staffCsvSchema, v),
   };
 }

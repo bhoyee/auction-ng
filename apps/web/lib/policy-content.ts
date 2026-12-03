@@ -50,11 +50,19 @@ export const policyContent = {
       },
       {
         title: 'Information we handle',
-        text: 'The application handles account and contact details, email verification and session records, device identifiers, bidding activity, watchlists, wallet and payment references, invoices and pickup records. Information supplied for payment verification or support is handled for that purpose. Technical connection and security records may also be processed.',
+        text: 'The application handles account and contact details, email verification and session records, device identifiers, bidding activity, watchlists, recent and saved searches, wallet and payment references, invoices and pickup records. Information supplied for payment verification or support is handled for that purpose. Technical connection and security records may also be processed.',
       },
       {
         title: 'Why information is used',
         text: 'Information supports account access, fraud prevention, live deal updates, wallet accounting, payment reconciliation, invoices, collection and support. The production policy must map each purpose to its appropriate lawful basis and identify any additional processing before it begins.',
+      },
+      {
+        title: 'Saved searches',
+        text: 'When you save a search, we keep its words and filters (up to 20) and the new deals that matched it. We tell you about a match in your notifications, and by email in one daily summary at 8:00 am WAT, or straight away for searches where you choose it (up to 3 such emails a day). Turn emails off or remove a search on the Saved searches page at any time.',
+      },
+      {
+        title: 'Ending-soon reminders',
+        text: 'About an hour before an item on your watchlist ends, if you haven’t bid on it, we remind you in your notifications, with a phone notification if you use the app, and in one email listing the items. Turn reminders off on your Watchlist page at any time.',
       },
       {
         title: 'Support conversations',
@@ -98,6 +106,10 @@ export const policyContent = {
       {
         title: 'Device and payment storage',
         text: 'auction-ng-device is a local-storage device identifier used for account session security. It remains until removed or replaced. auction-ng-pending-payment is session storage used to recover a funding flow; the application clears it after completion, and the browser normally clears session storage when its tab session ends.',
+      },
+      {
+        title: 'Recent searches',
+        text: 'giddydeal-recent-searches keeps your last 8 searches in local storage when you are not signed in, so the search box can offer them again. When you sign in, they move to your account (which keeps your last 20) and are removed from the browser. Remove one search or clear them all from the search box at any time.',
       },
       {
         title: 'Staff sign-in storage',

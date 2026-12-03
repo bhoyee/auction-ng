@@ -20,7 +20,7 @@ export function ScheduleControl({
   deviceId: string;
   disabled: boolean;
   onSaved: (value: {
-    status: 'scheduled' | 'cancelled';
+    status: 'scheduled' | 'cancelled' | 'draft';
     startsAt: string;
     endsAt: string;
     updatedAt: string;
@@ -33,7 +33,7 @@ export function ScheduleControl({
     [error, setError] = useState('');
   const pending = useRef<PreBidSchedule | undefined>(undefined);
   if (!['draft', 'scheduled'].includes(lot.status)) return null;
-  const save = async (action: 'schedule' | 'cancel') => {
+  const save = async (action: PreBidSchedule['action']) => {
     if (busy || disabled) return;
     pending.current ??= {
       action,

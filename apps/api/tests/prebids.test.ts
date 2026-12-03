@@ -1,6 +1,7 @@
 import { createClient } from 'redis';
 import { CLOSE_LUA } from '../src/closing/close-lua';
-import { encryptPii, hashPii } from '../src/security/pii';
+import { decryptPii, encryptPii, hashPii } from '../src/security/pii';
+import { preBidScheduleResultSchema } from '@auction-ng/shared';
 import { beforeAll, afterAll, expect, it } from 'vitest';
 import { PreBidService } from '../src/prebids/prebid-service';
 import { randomUUID, randomBytes } from 'node:crypto';
@@ -131,6 +132,8 @@ async function buyer() {
     data: {
       userId: user.id,
       buyerMfa: true,
+      // Confirmed it's the owner (password, email code) for bidding.
+      purchaseUnlockedUntil: new Date(Date.now() + 3_600_000),
       familyId: randomUUID(),
       deviceHash: '0'.repeat(64),
       client: 'web',
@@ -323,6 +326,113 @@ it('serializes simultaneous reservations against one available wallet balance', 
   expect(balance.availableKobo).toBeGreaterThanOrEqual(0);
   expect(balance.totalKobo).toBe(10000000);
   expect(balance.heldKobo).toBe(6999750);
+});
+it('moves a scheduled deal back to Coming soon, releasing every pre-bid once and telling each buyer', async () => {
+  const service = new PreBidService(ledger, bids),
+    item = await scheduled();
+  const one = await buyer(),
+    two = await buyer();
+  await service.change(one, item.id, input());
+  await service.change(two, item.id, input());
+  const current = await ledger.db.lot.findUniqueOrThrow({
+    where: { id: item.id },
+  });
+  const command = {
+    action: 'unschedule' as const,
+    expectedUpdatedAt: current.updatedAt.toISOString(),
+    idempotencyKey: randomUUID(),
+    reason: 'Supplier delivery date not confirmed yet',
+  };
+  const first = await service.schedule(admin, item.id, command);
+  // The admin app reads this reply with the shared schema.
+  expect(preBidScheduleResultSchema.parse(first).status).toBe('draft');
+  // The same request again changes nothing.
+  expect(await service.schedule(admin, item.id, command)).toEqual(first);
+  await service.maintain();
+  const after = await ledger.db.lot.findUniqueOrThrow({
+    where: { id: item.id },
+  });
+  expect(after.status).toBe('draft');
+  expect(after.comingSoonAt).not.toBeNull();
+  expect(after.scheduleVersion).toBe(current.scheduleVersion + 1);
+  expect(
+    await ledger.db.preBid.count({
+      where: { lotId: item.id, status: 'cancelled' },
+    }),
+  ).toBe(2);
+  for (const who of [one, two]) {
+    const wallet = await ledger.getWallet(who.userId);
+    expect(wallet.heldKobo).toBe(0);
+    expect(wallet.availableKobo).toBe(10000000);
+    const notices = await ledger.db.notification.findMany({
+      where: { userId: who.userId, template: 'prebid-v1' },
+    });
+    expect(notices).toHaveLength(1);
+    expect(
+      decryptPii(
+        Buffer.from(notices[0]?.payloadCiphertext ?? []),
+        'notification',
+      ),
+    ).toContain('coming soon');
+  }
+  expect(
+    await ledger.db.auditLog.count({
+      where: { entityId: item.id, action: 'lots.unscheduled' },
+    }),
+  ).toBe(1);
+  // A Coming soon draft takes no pre-bids.
+  await expect(service.change(one, item.id, input())).rejects.toThrow();
+  // Only a scheduled deal can move back.
+  await expect(
+    service.schedule(admin, item.id, {
+      ...command,
+      idempotencyKey: randomUUID(),
+      expectedUpdatedAt: after.updatedAt.toISOString(),
+    }),
+  ).rejects.toThrow();
+  // It can be scheduled again from Coming soon.
+  const again = await service.schedule(admin, item.id, {
+    action: 'schedule',
+    startsAt: new Date(Date.now() + 7200000).toISOString(),
+    endsAt: new Date(Date.now() + 10800000).toISOString(),
+    expectedUpdatedAt: after.updatedAt.toISOString(),
+    idempotencyKey: randomUUID(),
+    reason: 'Delivery confirmed for tomorrow',
+  });
+  expect(preBidScheduleResultSchema.parse(again).status).toBe('scheduled');
+  expect(
+    (await ledger.db.lot.findUniqueOrThrow({ where: { id: item.id } }))
+      .comingSoonAt,
+  ).toBeNull();
+});
+it('moving back to Coming soon racing launch ends in exactly one outcome with no stray holds', async () => {
+  const service = new PreBidService(ledger, bids),
+    item = await scheduled(),
+    who = await buyer();
+  await service.change(who, item.id, input());
+  const row = await ledger.db.lot.update({
+    where: { id: item.id },
+    data: { startAt: new Date(Date.now() - 1000) },
+  });
+  await Promise.allSettled([
+    service.maintain(),
+    service.schedule(admin, item.id, {
+      action: 'unschedule',
+      expectedUpdatedAt: row.updatedAt.toISOString(),
+      idempotencyKey: randomUUID(),
+      reason: 'Back to coming soon at the launch boundary',
+    }),
+  ]);
+  await service.maintain();
+  const lot = await ledger.db.lot.findUniqueOrThrow({ where: { id: item.id } }),
+    wallet = await ledger.getWallet(who.userId);
+  if (lot.status === 'draft') {
+    expect(wallet.heldKobo).toBe(0);
+    expect(await ledger.db.bid.count({ where: { lotId: item.id } })).toBe(0);
+  } else {
+    expect(lot.status).toBe('open');
+    expect(wallet.heldKobo).toBe(1193500);
+  }
 });
 it('admin cancellation racing an edit releases the final reservation exactly once', async () => {
   const service = new PreBidService(ledger, bids),

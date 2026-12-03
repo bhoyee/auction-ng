@@ -36,6 +36,7 @@ import {
   categoryPageSchema,
   locationPageSchema,
   pageQuerySchema,
+  categoryQuerySchema,
   createLotInputSchema,
   editLotInputSchema,
   draftLotSchema,
@@ -92,7 +93,7 @@ export class CatalogueController {
   @ApiOkResponse({ schema: schema(cataloguePageSchema) })
   @ApiOperation({
     summary:
-      'Read lots announced as "Coming soon, date to be announced": view and watch only, no pre-bids. Oldest announcement first.',
+      'Read lots announced as "Coming soon, date to be announced": view and watch only, no pre-bids. Announced in the last 2 days first (newest first), then a shuffle that changes daily at midnight Lagos time and is the same for everyone that day.',
   })
   async comingSoon(
     @Query() query: unknown,
@@ -291,9 +292,15 @@ export class CatalogueController {
   @Public()
   @ApiQuery({ name: 'limit', required: false, type: Number, maximum: 50 })
   @ApiQuery({ name: 'cursor', required: false, type: String })
+  @ApiQuery({
+    name: 'icons',
+    required: false,
+    enum: ['1'],
+    description: 'Include each category icon (buyer website).',
+  })
   @ApiOkResponse({ schema: schema(categoryPageSchema) })
   categories(@Query() query: unknown) {
-    return this.catalogue.categories(parse(pageQuerySchema, query));
+    return this.catalogue.categories(parse(categoryQuerySchema, query));
   }
   @Get('locations')
   @Public()

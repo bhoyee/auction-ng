@@ -207,8 +207,6 @@ Each module lists: purpose · list view · detail view · key actions · analyti
 
 ### 5.2 Lots list (Auctions › Lots) — publishing lives here
 
-> **Built 2026-11-13 (T15e) with owner changes:** no review step yet (no Waiting review/Ready statuses, "Drafts to finish" card), random `LOT-` IDs, supplier instead of batch until Inventory batches, labels and exports without new libraries, and run time locks from scheduling. See `docs/decisions.md` (2026-11-13, Lots inventory).
-
 There is **no separate publish page and no auction events**. Each lot runs on its own countdown: `startAt = publishedAt`, `endAt = startAt + runTime`. Everything (create, review, publish, schedule, bulk publish) happens from Lots. Mockup: `docs/design/admin-lots.png`.
 
 - **Header:** title, total, buttons "Import CSV" and "Create lot".
@@ -224,7 +222,7 @@ There is **no separate publish page and no auction events**. Each lot runs on it
 - **Delete rules** (mockup `admin-lot-actions.png`), always a soft delete with a reason, restorable by an admin for 30 days: Draft / Waiting review / Ready → delete · Scheduled → delete (scheduled publish cancelled) · Live without bids → cancel first · Live with bids → never, cancel only (holds refunded) · Sold or unsold → archive only. Admin and ops manager delete; intake only their own drafts. The ⋯ menu hides actions the user can't take.
 - **Duplicate** copies all fields except photos, bin and history into a new draft. **Archive** hides ended lots from lists but keeps them searchable and in reports.
 - **Bulk publish panel** (right drawer, 520 px; mockup `admin-lot-publish.png`): selected lots as chips · run time for all (presets) or "Use each lot's suggestion" · start Now / Schedule · "Spread starts over N hours" · end range preview in WAT · mini chart of endings per hour for the next 72 h (live lots vs this batch) with the busiest hour marked · quiet-hours (1am–6am) warning with a one-click fix · buyer notification toggles with audience counts · list of lots that will be skipped (e.g. fewer than 3 photos) · footer "Publish N lots now" / "Schedule N lots". Warnings never block.
-- **Staff notifications (bell in the top bar, on every admin page):** unread count; panel with filter chips All / Lots / Money / Buyers; "Mark all read"; each item has an icon, one-line message, time, action link and unread dot. Lot events: lots submitted for review, lot sent back to you, scheduled publish went live, lots could not be published (with reason), lots ending in 1 h with no bids, lot ended unsold, unpaid invoice after 24 h. Users choose in Notification settings which events also go to email/SMS. Notifications respect permissions (intake staff only see their own lots).
+- **Staff notifications (bell in the top bar, on every admin page):** unread count; panel with filter chips All / Lots / Money / Buyers; "Mark all read"; each item has an icon, one-line message, time, action link and unread dot. Lot events: lots submitted for review, lot sent back to you, scheduled publish went live, lots could not be published (with reason), lots ending in 1 h with no bids, lot ended unsold, unpaid invoice after 24 h. Users choose in Notification settings which events also go to email. Notifications respect permissions (intake staff only see their own lots).
 
 ### 5.3 Create or review a lot (Auctions › Lots › New / L-xxxxx)
 
@@ -248,19 +246,34 @@ One form is used for create, edit and review. Mockup: `docs/design/admin-lot-cre
 - Desktop view: bulk CSV import with column mapping, validation report and row-level errors.
 - **Analytics:** lots per staff per hour, average intake time, rejected/returned lots.
 
-### 5.5 Inventory batches (Auctions › Inventory)
+### 5.5 Inventory batches (Auctions › Inventory batches)
 
-- **Purpose:** track the stock you buy, so margins are real.
-- A **batch** = a purchase from a supplier (supplier, date, cost, number of items, category mix, invoice upload). Lots link to their batch.
-- **List columns:** batch, supplier, received, cost, items, intaken %, sold %, revenue so far, margin so far, age.
-- **Detail:** recovery chart (cumulative revenue vs cost over days since receipt — the day it crosses cost is break-even), lots table, unsold aging.
-- **Inventory health widget:** units and cost value by age band (0–7, 8–30, 31–60, 60+ days), and sell-through by category. Items unsold after 2 relists flagged for bundle/pallet or write-off.
+- **Purpose:** track the stock you buy, so you know which purchases and which suppliers make money. Mockups: `admin-batches.png` (list + detail), `admin-batch-new.png` (add batch), `admin-suppliers.png`.
+- **Words:** a **supplier** is who you buy from (Konga returns, a UK pallet seller, walk-in sellers). A **batch** is one purchase from one supplier: one price, many items. Every lot made from that purchase is linked to the batch. Order: supplier → batch → lots.
+- **Statuses:** Arriving → Received → Selling (first lot published) → Closed (every item sold, written off or returned). Closed can be reopened by an admin.
+- **List:** cards (unsold stock at cost, open batches, average recovery, oldest unsold lot) · table: batch, supplier, received, cost, items, intaken %, sold %, money back so far, margin so far, status · filters supplier, status, location, date.
+- **Add / edit batch** (one page, sticky summary on the right): supplier (with "add a new supplier" inline), batch name, supplier invoice/waybill no., bought on · pickup location, status, expected date, items (about), mostly (categories) · costs: paid to supplier, transport, customs/clearing, other → total batch cost · how cost is shared across lots: by retail value (default) or equally · payment: paid so far, balance due date, paid from · attachments (invoice, item list) · notes. Summary: total cost, items, cost per item, owed to supplier, break-even amount. Buttons: Save batch, Save and start intake, Cancel.
+- **Detail:** recovery chart (money back vs cost by day since received; the crossing day is break-even), lots in the batch, what's left unsold by category, payments to supplier, attachments, activity. Items unsold after 2 relists flagged with "Make a pallet lot", "Return to supplier" or "Write off".
+- **Cost per lot:** each lot's unit cost = its share of the batch cost (by retail estimate or equal). Recalculated when lots are added or removed until the batch is Closed. Unit cost is visible to finance and admin only.
+- **Money back** = hammer + buyer's premium from paid invoices of the batch's lots, minus refunds. **Margin** = money back − batch cost. **Recovery** = money back ÷ batch cost.
+- **Supplier payments:** recorded against the batch (amount, date, account, reference). Unpaid balances show in Finance as "Owed to suppliers". Stock purchases are not expenses; they live here.
+- **Suppliers** (Lot setup › Suppliers; mockups `admin-suppliers.png`, `admin-supplier-view.png`, `admin-supplier-new.png`):
+  - List: cards (active, spent this year, got back, owed) · tabs All / Active / Paused / Owed money · table: supplier (initials, name, SUP-code), type, contact, batches, spent, got back (bar + %), owed, last batch, status, edit, ⋯.
+  - View: header with Record payment / Edit / Add batch · cards (batches, spent, money back, got back, owed) · tabs Batches, Payments, Lots, Files, Activity · latest payments · "How their stock sells" · right column: contact, buying terms (bank for finance/admin only), notes, activity.
+  - Add / edit: only name and type required · who they are (name, registered name, type cards, usually sells) · contact · buying and payment (terms, delivery, TIN, bank + account checked with Paystack) · notes and files · preview, similar-name warning, Save / Save and add batch.
+  - Pause instead of delete once a supplier has batches; delete (soft) only when it has none.
+- **Permissions:** admin and ops manager create and edit batches and suppliers; finance records payments and sees costs; intake and warehouse can see batch name and items (no costs) and pick a batch at intake.
 
 ### 5.6 Invoices (Orders › Invoices)
 
-- List: invoice no., buyer, lots count, hammer, premium, fees, VAT, total, status, paid at, pickup status.
-- Detail: line items with fee breakdown, payment record (ledger entries), pickup/delivery, refund history, PDF download.
-- Actions: request refund (full/partial, per line), mark dispute, resend invoice.
+Mockups: `admin-invoices.png` (list + drawer), `admin-invoice-view.png` (full page), `invoice-pdf.png` (A4 PDF).
+
+- **How invoices form:** each won lot is paid from the wallet hold when it ends and added to the buyer's open invoice for that pickup location and day (Lagos time); the invoice is final at midnight and sent with the PDF. Fees per lot: 15% premium, ₦300 lot fee, 7.5% VAT on premium + fee; invoice totals = sum of lines.
+- **List:** tabs All / Unpaid / Overdue / Paid not collected / Refunded / Disputed · search invoice no., buyer, phone · filters status, location, amount · columns invoice, buyer (masked phone), lots, hammer, fees + VAT, total, payment, pickup, issued. Row click opens a 520 px drawer (URL `?invoice=`), arrow keys move between invoices.
+- **Drawer:** open full page, download PDF, lines, totals, payment (ledger ref), pickup, buttons Request refund / Open dispute / Resend.
+- **Full page:** header actions (Download PDF, Print, Resend, Request refund, ⋯ Open dispute, Add note, Cancel invoice) · cards total, paid, refunded, collect by · lots table with per-line ⋯ (refund this lot) and footer totals · tabs Payments (ledger lines), Refunds, Messages, Notes, Activity · right column buyer, summary with balance, pickup (QR + code), timeline.
+- **PDF:** company block from Settings, status stamp, billed to, dates, collect from, lines (hammer, premium, lot fee, VAT, total), totals with payments and refunds as negative lines, balance due, pickup pass with QR, terms footer, page numbers. Same file for admin, email and the buyer's account; signed expiring links.
+- **Rules:** refunds go to the wallet through the refund workflow (requester can't approve); cancel only unpaid invoices (admin); every action audited; warehouse sees no money.
 
 ### 5.7 Pickup desk (Orders › Pickup) — tablet/phone first
 
@@ -275,11 +288,18 @@ One form is used for create, edit and review. Mockup: `docs/design/admin-lot-cre
 
 ### 5.9 Buyers (Buyers)
 
-- **List:** name, phone (masked unless permission), joined, verified, wallet balance, lots won, total spent, last active, strikes, status.
-- **Detail (360° view):** profile and KYC status (BVN masked) → wallet (balance, held, ledger) → bids and wins → invoices → pickups → tickets → strikes and flags → notes → Activity.
-- **Actions:** add strike / remove strike (reason), suspend/reactivate, reset bidding limit, send message. All audited.
+Mockups: `admin-buyers.png` (list), `admin-buyer.png` (360° detail), `admin-buyer-email.png` (email one buyer), `admin-email-group.png` (email a group).
+
+- **List:** cards (registered, active bidders 30 days, resellers, repeat buyers, suspended) · tabs All / Active 30 days / Resellers / New this month / Not verified / Flagged / Suspended · search name, phone, email, buyer ID · filters city, total spent, strikes · columns buyer (initials, name, ID, masked phone, city), segment, verified, wallet, lots won, total spent, strikes (3 dots), last active, joined, status · header buttons Export, Email a group.
+- **Detail (360° view):** header (name, ID, status, segment, verified badges, masked phone with logged Reveal) and actions Send email, Add note, Add strike, Suspend · five cards (wallet with held amount, lots won of lots bid on, total spent, average win, collected within 5 days; no "paid on time", because winners' money is held when they bid) · each tab has its own address (/buyers/:id/invoices …) · tabs Overview, Bids and wins, Invoices, Wallet, Pickups, Tickets, Strikes, Emails, Notes, Activity · Overview: spend per month chart, recent invoices, wallet movements; right column profile and identity, notes, support, strikes.
+- **Segments:** Reseller (10+ wins in the last 30 days, setting), New (joined in the last 30 days), Regular (everyone else). Worked out nightly.
+- **Messaging = email only (for now).** Every buyer has a verified email. Two ways for staff to email:
+  - _Send email_ (one buyer): template or own text, optional link to an invoice/lot (adds a button), test to self, copy saved under the buyer's Emails tab. Always a service email.
+  - _Email a group_: filters (segment, city, usual hub, categories bid on, last active, total spent, has items to collect, joined, strikes) or a saved group → live count with who's excluded → type (Service update = everyone; News and offers = only buyers who opted in, with unsubscribe link) → subject + message (first name, lots, button) → send now or schedule (Lagos time) → test send → approval by an admin when the group is over 500 → history with sent, delivered, opened, clicked.
+  - From GiddyDeal through Brevo (Mailpit locally), replies to hello@giddydeal.ng. Bounces and spam complaints mark the email address as bad and are shown on the buyer's page. No SMS, push, WhatsApp or in-app inbox for staff messages yet.
+- **Actions:** add / remove strike (reason: Abusive to staff, Fraud suspicion or Other, plus a note), suspend (reason, optional end date; the buyer gets a service email) / reactivate (reason), reveal phone (logged), add note (@mention staff), send email. All audited.
 - **Fraud flags view:** accounts sharing device/BVN/bank, rapid top-up-and-withdraw, shill-bid patterns (staff/supplier links), with "Dismiss" or "Suspend" and a required note.
-- **Analytics:** new vs returning bidders, cohort retention (monthly), top buyers, reseller segment (≥ N wins/month), non-payment rate by cohort.
+- **Analytics:** new vs returning bidders, cohort retention (monthly), top buyers, reseller segment, non-payment rate by cohort.
 
 ### 5.10 Finance (Finance)
 

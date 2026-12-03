@@ -684,3 +684,29 @@ it('centre pickup refresh events commit once per transaction and disappear on ro
     }),
   ).toBe(before + 1);
 });
+
+it('reads and saves general preferences without failing on, or wiping, other screens’ settings', async () => {
+  const m = await actor('admin');
+  // The Lots list keeps its columns in the same record.
+  await ledger.db.user.update({
+    where: { id: m.who.user.id },
+    data: { staffPreferences: { lots: { hidden: ['bin'] } } },
+  });
+  expect(await setup.preferences(m.who)).toEqual({
+    compactTables: false,
+    reduceMotion: false,
+  });
+  await setup.savePreferences(m.who, {
+    ...command(),
+    preferences: { compactTables: true, reduceMotion: false },
+  });
+  expect(await setup.preferences(m.who)).toEqual({
+    compactTables: true,
+    reduceMotion: false,
+  });
+  const stored = await ledger.db.user.findUniqueOrThrow({
+    where: { id: m.who.user.id },
+    select: { staffPreferences: true },
+  });
+  expect(stored.staffPreferences).toMatchObject({ lots: { hidden: ['bin'] } });
+});

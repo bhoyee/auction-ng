@@ -4,6 +4,7 @@ import { useBuyerActivity } from '../lib/buyer-activity';
 import { PrivateQr } from '../components/ui/private-qr';
 import { AccountSummary } from '../components/ui/account-summary';
 import { NativePreferences } from '../components/ui/preferences';
+import { NewsEmailSwitch } from './records';
 import { useState } from 'react';
 import { View, Pressable, Share } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -18,6 +19,7 @@ import {
   Truck,
   ChevronRight,
   Bell,
+  BellRing,
 } from 'lucide-react-native';
 import { createTwoFactorClient } from '@auction-ng/api-client/two-factor';
 import type {
@@ -33,11 +35,20 @@ import { useSession } from '../lib/session';
 import { useLiveRead } from '../lib/live-read';
 import { apiUrl } from '../lib/config';
 import { Password, CodeInput } from './auth';
+import { createSavedSearchClient } from '@auction-ng/api-client/saved-searches';
 export function AccountScreen() {
   const { counts } = useBuyerActivity();
   const { manager, session } = useSession();
   const router = useRouter();
   const [error, setError] = useState('');
+  const savedSummary = useLiveRead(
+    () =>
+      session
+        ? manager.run((c) => createSavedSearchClient(apiUrl, c).summary())
+        : Promise.resolve({ newMatches: 0 }),
+    [session?.user.id],
+    60000,
+  );
   if (!session)
     return (
       <Page title="More" back={false}>
@@ -52,6 +63,7 @@ export function AccountScreen() {
         { label: 'Awaiting pickup', path: '/orders', icon: PackageCheck },
         { label: 'Shipments', path: '/shipments', icon: Truck },
         { label: 'Watchlist', path: '/watchlist', icon: Heart },
+        { label: 'Saved searches', path: '/saved-searches', icon: BellRing },
         { label: 'Notifications', path: '/notifications', icon: Bell },
         { label: 'Purchase history', path: '/purchases', icon: ReceiptText },
         { label: 'Bid history', path: '/bids', icon: Gavel },
@@ -80,7 +92,9 @@ export function AccountScreen() {
                     ? counts?.unread
                     : item.path === '/orders'
                       ? counts?.awaitingPickup
-                      : undefined
+                      : item.path === '/saved-searches'
+                        ? savedSummary.data?.newMatches || undefined
+                        : undefined
               }
             />
           </View>
@@ -91,6 +105,8 @@ export function AccountScreen() {
         </Pressable>
       ))}
       <NativePreferences />
+      {/* Also in App settings; buyers look for it here too (2026-12-02). */}
+      <NewsEmailSwitch />
       <Notice message={error} />
       {session ? (
         <Button

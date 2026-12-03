@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Patch,
   Get,
   HttpCode,
   Inject,
@@ -37,6 +38,8 @@ import {
   pageQuerySchema,
   watchInputSchema,
   watchCountSchema,
+  buyerRemindersSchema,
+  buyerEmailPreferencesSchema,
   watchPageSchema,
   watchStatusInputSchema,
   watchStatusSchema,
@@ -265,6 +268,73 @@ export class BuyerController {
     return this.buyers.bidStatus(
       userId,
       parse(bidStatusInputSchema, body).lotIds,
+    );
+  }
+  @Get('reminders')
+  @ApiOperation({
+    summary:
+      'Your reminder settings: ending-soon reminders for watched items you have not bid on.',
+  })
+  @ApiOkResponse({ schema: schema(buyerRemindersSchema) })
+  reminders(
+    @Query() query: unknown,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    const userId = owner(request, response);
+    parse(z.object({}).strict(), query);
+    return this.buyers.reminders(userId);
+  }
+  @Patch('reminders')
+  @ApiOperation({
+    summary:
+      'Turn ending-soon reminders (about an hour before a watched item ends) on or off.',
+  })
+  @ApiBody({ schema: schema(buyerRemindersSchema) })
+  @ApiOkResponse({ schema: schema(buyerRemindersSchema) })
+  setReminders(
+    @Body() body: unknown,
+    @Query() query: unknown,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    const userId = owner(request, response);
+    parse(z.object({}).strict(), query);
+    return this.buyers.setReminders(
+      userId,
+      parse(buyerRemindersSchema, body).endingSoon,
+    );
+  }
+  @Get('email-preferences')
+  @ApiOperation({
+    summary:
+      'Your email choices: whether you get news and offers. Emails about your own orders always go.',
+  })
+  @ApiOkResponse({ schema: schema(buyerEmailPreferencesSchema) })
+  emailPreferences(
+    @Query() query: unknown,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    const userId = owner(request, response);
+    parse(z.object({}).strict(), query);
+    return this.buyers.emailPreferences(userId);
+  }
+  @Patch('email-preferences')
+  @ApiOperation({ summary: 'Turn news and offers emails on or off.' })
+  @ApiBody({ schema: schema(buyerEmailPreferencesSchema) })
+  @ApiOkResponse({ schema: schema(buyerEmailPreferencesSchema) })
+  setEmailPreferences(
+    @Body() body: unknown,
+    @Query() query: unknown,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    const userId = owner(request, response);
+    parse(z.object({}).strict(), query);
+    return this.buyers.setEmailPreferences(
+      userId,
+      parse(buyerEmailPreferencesSchema, body).newsAndOffers,
     );
   }
   @Get('watchlist/count')

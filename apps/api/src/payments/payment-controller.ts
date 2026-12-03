@@ -19,13 +19,11 @@ import {
   ApiHeader,
   ApiOkResponse,
   ApiTags,
-  ApiExcludeEndpoint,
   ApiOperation,
   ApiQuery,
 } from '@nestjs/swagger';
 import type { SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec.interface';
 import type { ServerResponse } from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import {
   quoteBankTransfer,
@@ -354,21 +352,5 @@ export class PaymentController {
       throw new UnauthorizedException();
     await this.payments.webhook(request.rawBody, signature);
     return { received: true };
-  }
-  @Post('reconcile')
-  @Public()
-  @HttpCode(200)
-  @ApiExcludeEndpoint()
-  async reconcile(@Headers('authorization') authorization: unknown) {
-    const secret = process.env.RECONCILIATION_TOKEN;
-    if (!secret || secret.length < 32 || typeof authorization !== 'string')
-      throw new UnauthorizedException();
-    const actual = Buffer.from(authorization);
-    const expected = Buffer.from(`Bearer ${secret}`);
-    if (actual.length !== expected.length || !timingSafeEqual(actual, expected))
-      throw new UnauthorizedException();
-    const to = new Date();
-    to.setUTCHours(0, 0, 0, 0);
-    return this.payments.reconcile(new Date(to.getTime() - 86400000), to);
   }
 }

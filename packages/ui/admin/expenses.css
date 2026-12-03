@@ -1,0 +1,283 @@
+/* Finance › Expenses (Finance part 2, 2026-12-02). */
+.lv-exp {
+  display: grid;
+  gap: 16px;
+}
+.lv-exp-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+.lv-exp-head h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+}
+.lv-exp-head p {
+  margin: 4px 0 0;
+}
+.lv-exp-head .lv-setup-head-actions {
+  align-items: center;
+}
+.lv-exp-head .lv-setup-head-actions select {
+  width: auto;
+  min-width: 190px;
+}
+.lv-exp-kpis {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.lv-exp-table td small,
+.lv-exp-budget-table td small {
+  display: block;
+  max-width: 320px;
+  overflow: hidden;
+  color: var(--color-slate-600);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lv-exp-table tbody tr {
+  cursor: pointer;
+}
+.lv-exp-table td,
+.lv-exp-budget-table td {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Record expense */
+.lv-exp-dialog {
+  width: min(560px, calc(100vw - 32px));
+}
+.lv-exp-form {
+  display: grid;
+  gap: 16px;
+}
+.lv-exp-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.lv-exp-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.lv-exp-drop {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 14px 16px;
+  border: 1px dashed var(--color-slate-600);
+  border-radius: var(--radius-control);
+  color: var(--color-ink);
+  cursor: pointer;
+}
+.lv-exp-drop:hover,
+.lv-exp-drop[data-over] {
+  border-color: var(--color-indigo-900);
+  background: var(--color-indigo-50);
+}
+.lv-exp-drop[data-invalid] {
+  border-color: var(--color-outbid-600);
+}
+.lv-exp-drop:focus-within {
+  outline: 2px solid var(--color-indigo-700);
+  outline-offset: 2px;
+}
+.lv-exp-drop u {
+  color: var(--color-indigo-900);
+  font-weight: 600;
+}
+.lv-exp-drop small,
+.lv-exp-file small {
+  display: block;
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
+.lv-exp-file {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 8px 8px 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  word-break: break-all;
+}
+.lv-exp-icon-button {
+  display: inline-grid;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-slate-600);
+  cursor: pointer;
+}
+.lv-exp-icon-button:hover {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+.lv-exp-note {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-control);
+  background: var(--color-indigo-50);
+  color: var(--color-indigo-900);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.lv-exp-note svg {
+  flex: none;
+  margin-top: 1px;
+}
+.lv-exp-note[data-tone='amber'] {
+  background: color-mix(
+    in srgb,
+    var(--color-chart-amber) 12%,
+    var(--color-surface)
+  );
+  color: var(--color-ink);
+}
+
+/* Expense sheet */
+.lv-exp-sheet {
+  display: grid;
+  gap: 16px;
+}
+.lv-exp-sheet > p {
+  margin: 0;
+}
+.lv-exp-facts {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+.lv-exp-facts > div {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: 12px;
+}
+.lv-exp-facts dt {
+  color: var(--color-slate-600);
+  font-size: 14px;
+}
+.lv-exp-facts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.lv-exp-facts dd small {
+  display: block;
+  margin-top: 4px;
+  color: var(--color-slate-600);
+}
+
+/* Budgets */
+.lv-exp-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--color-line);
+}
+.lv-exp-card-head h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.lv-exp-card-head p {
+  margin: 4px 0 0;
+}
+.lv-exp-card-foot {
+  display: grid;
+  gap: 8px;
+  padding: 16px 20px;
+  border-top: 1px solid var(--color-line);
+}
+.lv-exp-card-foot p {
+  margin: 0;
+}
+.lv-exp-budget-input {
+  width: 140px;
+  text-align: right;
+}
+.lv-exp-bar {
+  display: grid;
+  gap: 4px;
+  min-width: 160px;
+}
+.lv-exp-bar-track {
+  display: block;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-line);
+}
+.lv-exp-bar-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-indigo-900);
+}
+.lv-exp-bar small {
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
+.lv-exp-bar[data-over] .lv-exp-bar-track span {
+  background: var(--color-outbid-600);
+}
+.lv-exp-bar[data-over] small {
+  color: var(--color-outbid-600);
+  font-weight: 600;
+}
+.lv-exp-categories {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lv-exp-categories li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+}
+.lv-exp-category-new {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+.lv-exp-rules {
+  max-width: 480px;
+}
+
+@media (max-width: 760px) {
+  .lv-exp-kpis {
+    grid-template-columns: 1fr;
+  }
+  .lv-exp-grid {
+    grid-template-columns: 1fr;
+  }
+  .lv-exp-facts > div {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  .lv-exp-categories li {
+    grid-template-columns: 1fr 1fr;
+  }
+  .lv-exp-categories li input {
+    grid-column: 1 / -1;
+  }
+}

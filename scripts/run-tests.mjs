@@ -30,7 +30,21 @@ const feesDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const prebidDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const cancellationDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const withdrawalsDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
+const riskDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
+// A Buy Now fixture needs a bid-engine runtime, which turns on bid fences
+// for the whole database, so it gets its own.
+const riskBuyNowDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
+// Buyers list counts every buyer, so it has a database of its own.
+// Reconciliation checks whole Lagos days, so other tests' payments stay out.
+const reconciliationDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
+const buyersAdminDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
+const buyerDetailDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
+const emailGroupsDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
+const expensesDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
+const financeOverviewDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const staffAdminDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
+const staffIdleDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
+const buyerIdleDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const staffOptionalMfaDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const staffActivityDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const watchLaunchDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
@@ -39,9 +53,14 @@ const overviewDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`
 const storageDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const liveMonitorDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const watchResultsDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
+const savedSearchDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
+const watchEndingDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const lotSetupDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const unsoldRelistDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const lotsAdminDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
+const batchesDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
+const invoicesDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
+const unlockDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 if (!/^auction_ng_test_[a-f0-9]{16}$/.test(databaseName))
   throw new Error('Invalid test database name.');
 const pool = new pg.Pool({
@@ -62,7 +81,17 @@ try {
   await pool.query(`CREATE DATABASE "${prebidDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${cancellationDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${withdrawalsDatabaseName}"`);
+  await pool.query(`CREATE DATABASE "${riskDatabaseName}"`);
+  await pool.query(`CREATE DATABASE "${riskBuyNowDatabaseName}"`);
+  await pool.query(`CREATE DATABASE "${reconciliationDatabaseName}"`);
+  await pool.query(`CREATE DATABASE "${buyersAdminDatabaseName}"`);
+  await pool.query(`CREATE DATABASE "${buyerDetailDatabaseName}"`);
+  await pool.query(`CREATE DATABASE "${emailGroupsDatabaseName}"`);
+  await pool.query(`CREATE DATABASE "${expensesDatabaseName}"`);
+  await pool.query(`CREATE DATABASE "${financeOverviewDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${staffAdminDatabaseName}"`);
+  await pool.query(`CREATE DATABASE "${staffIdleDatabaseName}"`);
+  await pool.query(`CREATE DATABASE "${buyerIdleDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${staffOptionalMfaDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${staffActivityDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${watchLaunchDatabaseName}"`);
@@ -71,9 +100,14 @@ try {
   await pool.query(`CREATE DATABASE "${storageDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${liveMonitorDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${watchResultsDatabaseName}"`);
+  await pool.query(`CREATE DATABASE "${savedSearchDatabaseName}"`);
+  await pool.query(`CREATE DATABASE "${watchEndingDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${lotSetupDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${unsoldRelistDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${lotsAdminDatabaseName}"`);
+  await pool.query(`CREATE DATABASE "${batchesDatabaseName}"`);
+  await pool.query(`CREATE DATABASE "${invoicesDatabaseName}"`);
+  await pool.query(`CREATE DATABASE "${unlockDatabaseName}"`);
 } finally {
   await pool.end();
 }
@@ -99,7 +133,17 @@ prebidUrl.pathname = `/${prebidDatabaseName}`;
 feesUrl.pathname = `/${feesDatabaseName}`;
 controlsUrl.pathname = `/${controlsDatabaseName}`;
 const withdrawalsUrl = new URL(adminUrl);
+const riskUrl = new URL(adminUrl);
+const riskBuyNowUrl = new URL(adminUrl);
+const reconciliationUrl = new URL(adminUrl);
+const buyersAdminUrl = new URL(adminUrl);
+const buyerDetailUrl = new URL(adminUrl);
+const emailGroupsUrl = new URL(adminUrl);
+const expensesUrl = new URL(adminUrl);
+const financeOverviewUrl = new URL(adminUrl);
 const staffAdminUrl = new URL(adminUrl);
+const staffIdleUrl = new URL(adminUrl);
+const buyerIdleUrl = new URL(adminUrl);
 const staffOptionalMfaUrl = new URL(adminUrl);
 const staffActivityUrl = new URL(adminUrl);
 const watchLaunchUrl = new URL(adminUrl);
@@ -108,24 +152,45 @@ const overviewUrl = new URL(adminUrl);
 overviewUrl.pathname = `/${overviewDatabaseName}`;
 // Files that run in parallel each get their own database so their fixtures
 // cannot collide (counts, fee policies, notification batches).
+// cannot collide (counts, fee policies, notification invoices).
 const storageUrl = new URL(adminUrl);
 storageUrl.pathname = `/${storageDatabaseName}`;
 const liveMonitorUrl = new URL(adminUrl);
 liveMonitorUrl.pathname = `/${liveMonitorDatabaseName}`;
 const watchResultsUrl = new URL(adminUrl);
 watchResultsUrl.pathname = `/${watchResultsDatabaseName}`;
+const savedSearchUrl = new URL(adminUrl);
+savedSearchUrl.pathname = `/${savedSearchDatabaseName}`;
+const watchEndingUrl = new URL(adminUrl);
+watchEndingUrl.pathname = `/${watchEndingDatabaseName}`;
 const lotSetupUrl = new URL(adminUrl);
 lotSetupUrl.pathname = `/${lotSetupDatabaseName}`;
 const unsoldRelistUrl = new URL(adminUrl);
 unsoldRelistUrl.pathname = `/${unsoldRelistDatabaseName}`;
 const lotsAdminUrl = new URL(adminUrl);
+const batchesUrl = new URL(adminUrl);
+const invoicesUrl = new URL(adminUrl);
+const unlockUrl = new URL(adminUrl);
 lotsAdminUrl.pathname = `/${lotsAdminDatabaseName}`;
+batchesUrl.pathname = `/${batchesDatabaseName}`;
+invoicesUrl.pathname = `/${invoicesDatabaseName}`;
+unlockUrl.pathname = `/${unlockDatabaseName}`;
 staffSetupUrl.pathname = `/${staffSetupDatabaseName}`;
 watchLaunchUrl.pathname = `/${watchLaunchDatabaseName}`;
 staffActivityUrl.pathname = `/${staffActivityDatabaseName}`;
 staffOptionalMfaUrl.pathname = `/${staffOptionalMfaDatabaseName}`;
 staffAdminUrl.pathname = `/${staffAdminDatabaseName}`;
+staffIdleUrl.pathname = `/${staffIdleDatabaseName}`;
+buyerIdleUrl.pathname = `/${buyerIdleDatabaseName}`;
 withdrawalsUrl.pathname = `/${withdrawalsDatabaseName}`;
+riskUrl.pathname = `/${riskDatabaseName}`;
+riskBuyNowUrl.pathname = `/${riskBuyNowDatabaseName}`;
+reconciliationUrl.pathname = `/${reconciliationDatabaseName}`;
+buyersAdminUrl.pathname = `/${buyersAdminDatabaseName}`;
+buyerDetailUrl.pathname = `/${buyerDetailDatabaseName}`;
+emailGroupsUrl.pathname = `/${emailGroupsDatabaseName}`;
+expensesUrl.pathname = `/${expensesDatabaseName}`;
+financeOverviewUrl.pathname = `/${financeOverviewDatabaseName}`;
 purchaseUrl.pathname = `/${purchaseDatabaseName}`;
 topDealsUrl.pathname = `/${topDealsDatabaseName}`;
 const env = {
@@ -144,7 +209,17 @@ const env = {
   PREBID_TEST_DATABASE_URL: prebidUrl.href,
   CANCELLATION_TEST_DATABASE_URL: cancellationUrl.href,
   WITHDRAWALS_TEST_DATABASE_URL: withdrawalsUrl.href,
+  RISK_TEST_DATABASE_URL: riskUrl.href,
+  RISK_BUY_NOW_TEST_DATABASE_URL: riskBuyNowUrl.href,
+  RECONCILIATION_TEST_DATABASE_URL: reconciliationUrl.href,
+  BUYERS_ADMIN_TEST_DATABASE_URL: buyersAdminUrl.href,
+  BUYER_DETAIL_TEST_DATABASE_URL: buyerDetailUrl.href,
+  EMAIL_GROUPS_TEST_DATABASE_URL: emailGroupsUrl.href,
+  EXPENSES_TEST_DATABASE_URL: expensesUrl.href,
+  FINANCE_OVERVIEW_TEST_DATABASE_URL: financeOverviewUrl.href,
   STAFF_ADMIN_TEST_DATABASE_URL: staffAdminUrl.href,
+  STAFF_IDLE_TEST_DATABASE_URL: staffIdleUrl.href,
+  BUYER_IDLE_TEST_DATABASE_URL: buyerIdleUrl.href,
   STAFF_OPTIONAL_MFA_TEST_DATABASE_URL: staffOptionalMfaUrl.href,
   STAFF_ACTIVITY_TEST_DATABASE_URL: staffActivityUrl.href,
   WATCH_LAUNCH_TEST_DATABASE_URL: watchLaunchUrl.href,
@@ -153,9 +228,14 @@ const env = {
   STORAGE_TEST_DATABASE_URL: storageUrl.href,
   LIVE_MONITOR_TEST_DATABASE_URL: liveMonitorUrl.href,
   WATCH_RESULTS_TEST_DATABASE_URL: watchResultsUrl.href,
+  SAVED_SEARCH_TEST_DATABASE_URL: savedSearchUrl.href,
+  WATCH_ENDING_TEST_DATABASE_URL: watchEndingUrl.href,
   LOT_SETUP_TEST_DATABASE_URL: lotSetupUrl.href,
   UNSOLD_RELIST_TEST_DATABASE_URL: unsoldRelistUrl.href,
   LOTS_ADMIN_TEST_DATABASE_URL: lotsAdminUrl.href,
+  BATCHES_TEST_DATABASE_URL: batchesUrl.href,
+  INVOICES_TEST_DATABASE_URL: invoicesUrl.href,
+  UNLOCK_TEST_DATABASE_URL: unlockUrl.href,
   SEARCH_SYNC_TOKEN: randomBytes(32).toString('hex'),
   NODE_ENV: 'test',
   AUTH_MODE: 'local',
@@ -235,14 +315,29 @@ for (const url of [
   storageUrl,
   liveMonitorUrl,
   watchResultsUrl,
+  savedSearchUrl,
+  watchEndingUrl,
   lotSetupUrl,
   unsoldRelistUrl,
   lotsAdminUrl,
+  batchesUrl,
+  invoicesUrl,
+  unlockUrl,
   staffAdminUrl,
+  staffIdleUrl,
+  buyerIdleUrl,
   staffOptionalMfaUrl,
   staffActivityUrl,
   controlsUrl,
   withdrawalsUrl,
+  riskUrl,
+  riskBuyNowUrl,
+  reconciliationUrl,
+  buyersAdminUrl,
+  buyerDetailUrl,
+  emailGroupsUrl,
+  expensesUrl,
+  financeOverviewUrl,
   feesUrl,
   prebidUrl,
   cancellationUrl,

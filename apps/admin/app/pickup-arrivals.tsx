@@ -1,6 +1,8 @@
 'use client';
+import { SupplierLabelTag } from '@auction-ng/ui/web/supplier-label';
 import { useEffect, useRef, useState } from 'react';
 import { createPickupVisitClient } from '@auction-ng/api-client/pickup-visits';
+import type { PickupDeskCounts } from '@auction-ng/shared/pickup-visit-schemas';
 import { ApiError } from '@auction-ng/api-client/auth';
 import type {
   PickupVisit,
@@ -12,9 +14,11 @@ import { Button } from '@auction-ng/ui/web/button';
 import { Input } from '@auction-ng/ui/web/input';
 import { Toast } from '@auction-ng/ui/web/toast';
 import { Dialog } from '@auction-ng/ui/web/dialog';
+import { MoreHorizontal } from '@auction-ng/ui/web/icons';
 import { CollectionHistory } from './collection-history';
 import { StaffPickupStorage } from './pickup-storage';
 import { PickupPrepare } from './pickup-prepare';
+import { PickupAppLink } from '@auction-ng/ui/admin/pickup-app-link';
 import {
   WalletNotice,
   WalletPagination,
@@ -33,9 +37,49 @@ export function PickupArrivals(props: {
     props.arrival ? 'desk' : 'prepare',
   );
   const [waiting, setWaiting] = useState<number>();
+  // Counts beside every tab, so staff see the figures at a glance
+  // (2026-12-01). Refreshed every 30 seconds and on staff updates.
+  const [counts, setCounts] = useState<PickupDeskCounts>();
+  useEffect(() => {
+    let active = true;
+    const read = () => {
+      if (document.hidden || !navigator.onLine) return;
+      createPickupVisitClient(apiUrl, {
+        accessToken: props.accessToken,
+        deviceId: props.deviceId,
+      })
+        .deskCounts()
+        .then((value) => active && setCounts(value))
+        .catch(() => {
+          // Keep the last counts; the lists show their own errors.
+        });
+    };
+    read();
+    const timer = setInterval(read, 30_000);
+    for (const e of ['giddydeal:staff-refresh', 'focus', 'online'])
+      window.addEventListener(e, read);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      for (const e of ['giddydeal:staff-refresh', 'focus', 'online'])
+        window.removeEventListener(e, read);
+    };
+  }, [props.accessToken, props.deviceId]);
   useEffect(() => {
     if (props.arrival) setTab('desk');
   }, [props.arrival]);
+  const tabCount = {
+    prepare: waiting,
+    desk: counts?.queue,
+    storage: counts?.awaitingCollection,
+    collected: counts?.collectedToday,
+  } as const;
+  const countLabel = {
+    prepare: 'waiting',
+    desk: 'buyers waiting',
+    storage: 'awaiting collection',
+    collected: 'collected today',
+  } as const;
   const tabs = [
     ['prepare', 'Prepare items'],
     ['desk', 'Pickup queue'],
@@ -44,7 +88,12 @@ export function PickupArrivals(props: {
   ] as const;
   return (
     <>
-      <div className="lv-staff-tabs" aria-label="Pickup desk views">
+      <PickupAppLink />
+      <div
+        className="lv-staff-tabs lv-pickup-tabs"
+        role="group"
+        aria-label="Pickup desk views"
+      >
         {tabs.map(([id, label]) => (
           <button
             key={id}
@@ -53,11 +102,14 @@ export function PickupArrivals(props: {
             onClick={() => setTab(id)}
           >
             {label}
-            {id === 'prepare' && !!waiting && (
-              <span className="lv-pickup-tab-count">
+            {tabCount[id] !== undefined && (
+              <span
+                className="lv-pickup-tab-count"
+                title={`${tabCount[id]} ${countLabel[id]}`}
+              >
                 <span className="sr-only">, </span>
-                {waiting}
-                <span className="sr-only"> waiting</span>
+                {tabCount[id]}
+                <span className="sr-only"> {countLabel[id]}</span>
               </span>
             )}
           </button>
@@ -91,16 +143,19 @@ export function PickupArrivals(props: {
     </>
   );
 }
-function ActivePickupDesk({
+export function ActivePickupDesk({
   accessToken,
   deviceId,
   online,
   arrival,
+  onQueueCount,
 }: {
   accessToken: string;
   deviceId: string;
   online: boolean;
   arrival?: PickupVisit;
+  /** Buyers waiting on the first queue page (the header summary). */
+  onQueueCount?: (count: number, more: boolean) => void;
 }) {
   const client = () =>
     createPickupVisitClient(apiUrl, { accessToken, deviceId });
@@ -119,12 +174,12 @@ function ActivePickupDesk({
     [details, setDetails] = useState<PickupVisitItems>(),
     [itemsError, setItemsError] = useState(''),
     [selected, setSelected] = useState<Record<string, Item>>({}),
-    [itemNumber, setItemNumber] = useState(''),
     [keepOpen, setKeepOpen] = useState(false),
     [confirmation, setConfirmation] = useState<CollectionInput>(),
     [confirmOpen, setConfirmOpen] = useState(false),
     [attempted, setAttempted] = useState(false),
     [cancelOpen, setCancelOpen] = useState(false),
+    [moreOpen, setMoreOpen] = useState(false),
     [reason, setReason] = useState('');
   const cursor = pages.at(-1),
     itemCursor = itemPages.at(-1),
@@ -149,6 +204,7 @@ function ActivePickupDesk({
         if (alive) {
           setQueue(value);
           setQueueError('');
+          if (!cursor) onQueueCount?.(value.items.length, !!value.nextCursor);
         }
       } catch {
         if (alive)
@@ -251,33 +307,6 @@ function ActivePickupDesk({
       return next;
     });
   };
-  const findItem = async () => {
-    if (!visitId || busy || confirmation) return;
-    setBusy(true);
-    setError('');
-    try {
-      const value = await client().items(visitId, {
-        limit: 1,
-        itemNumber: itemNumber.trim().toUpperCase(),
-      });
-      if (active.current !== visitId) return;
-      const item = value.items[0];
-      if (!item) {
-        setError(
-          'Item not found among this buyer’s eligible pickup items. Check the item ID.',
-        );
-        return;
-      }
-      select(item, true);
-      setItemNumber('');
-    } catch {
-      setError(
-        'The item could not be checked. Check your connection and item ID, then retry.',
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
   const collect = async () => {
     if (!visitId || !confirmation || busy || !online) return;
     setBusy(true);
@@ -289,8 +318,9 @@ function ActivePickupDesk({
       setConfirmation(undefined);
       setAttempted(false);
       setSelected({});
+      const buyer = details?.visit.buyerName;
       setMessage(
-        `${receipt.lineIds.length} item${receipt.lineIds.length === 1 ? '' : 's'} confirmed collected.${receipt.finishVisit ? ' Visit completed. Remaining items stay awaiting pickup.' : ' Continue with the remaining items.'}`,
+        `${receipt.lineIds.length} item${receipt.lineIds.length === 1 ? '' : 's'} handed to ${buyer ?? 'the buyer'}.${receipt.finishVisit ? ' Visit completed; any remaining items stay awaiting pickup.' : ' Continue with the remaining items.'}`,
       );
       if (receipt.finishVisit) setVisitId(undefined);
       setVersion((v) => v + 1);
@@ -335,12 +365,12 @@ function ActivePickupDesk({
   const count = Object.keys(selected).length;
   return (
     <div>
-      {message && (
+      {message && !visitId && (
         <Toast tone="success" emphasis onClose={() => setMessage('')}>
           {message}
         </Toast>
       )}
-      {error && !confirmOpen && !cancelOpen && (
+      {error && !visitId && !confirmOpen && !cancelOpen && (
         <Toast tone="error" emphasis onClose={() => setError('')}>
           {error}
         </Toast>
@@ -354,30 +384,42 @@ function ActivePickupDesk({
         {!queue ? (
           !queueError && <p role="status">Loading queue…</p>
         ) : queue.items.length ? (
-          queue.items.map((visit) => (
-            <div key={visit.id} className="agn-visit-queue-row">
-              <div>
-                <strong>{visit.buyerName}</strong>
-                <small>{visit.location}</small>
-                <small>
-                  Arrived{' '}
-                  {new Date(visit.createdAt).toLocaleTimeString('en-NG', {
-                    timeZone: 'Africa/Lagos',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })}{' '}
-                  WAT
-                </small>
-              </div>
-              <Button
-                variant="secondary"
+          queue.items.map((visit) => {
+            const minutes = Math.max(
+              0,
+              Math.floor((Date.now() - Date.parse(visit.createdAt)) / 60_000),
+            );
+            return (
+              // The whole card opens the visit (2026-11-29).
+              <button
+                key={visit.id}
+                type="button"
+                className="agn-visit-queue-card"
+                data-long-wait={minutes >= 15 || undefined}
+                data-open={visit.id === visitId || undefined}
                 disabled={busy || !!confirmation || !online}
                 onClick={() => open(visit.id)}
               >
-                Open visit
-              </Button>
-            </div>
-          ))
+                <span className="agn-visit-queue-copy">
+                  <strong>{visit.buyerName}</strong>
+                  <small>
+                    {visit.location} · arrived{' '}
+                    {new Date(visit.createdAt).toLocaleTimeString('en-NG', {
+                      timeZone: 'Africa/Lagos',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </small>
+                  <small className="agn-visit-queue-wait">
+                    {minutes < 1
+                      ? 'Just arrived'
+                      : `Waiting ${minutes} min${minutes === 1 ? '' : 's'}`}
+                  </small>
+                </span>
+                <span className="agn-visit-queue-open">Open</span>
+              </button>
+            );
+          })
         ) : (
           <p>No buyers are waiting on this page.</p>
         )}
@@ -394,8 +436,39 @@ function ActivePickupDesk({
           }}
         />
       </PickupDeskPanel>
-      {visitId && (
-        <PickupDeskPanel title="Collection checklist">
+      {/* The checklist opens as a full-screen sheet on phones (2026-11-29):
+          it used to appear below the queue, out of sight. */}
+      <Dialog
+        open={!!visitId}
+        title={details?.visit.buyerName ?? 'Collection checklist'}
+        presentation="sheet"
+        className="lv-visit-sheet"
+        onClose={() => {
+          if (!busy && !confirmation) setVisitId(undefined);
+        }}
+      >
+        <div className="agn-visit-sheet-body">
+          {message && (
+            <Toast tone="success" emphasis onClose={() => setMessage('')}>
+              {message}
+            </Toast>
+          )}
+          {error && !confirmOpen && !cancelOpen && (
+            <Toast tone="error" emphasis onClose={() => setError('')}>
+              {error}
+            </Toast>
+          )}
+          {details && (
+            <p className="agn-visit-sheet-meta">
+              {details.visit.location} ·{' '}
+              {details.visit.status === 'waiting'
+                ? 'Checked in'
+                : details.visit.status === 'completed'
+                  ? 'Visit completed'
+                  : 'Visit cancelled'}
+              {count > 0 && ` · ${count} selected`}
+            </p>
+          )}
           {itemsError && (
             <WalletNotice onRetry={() => setVersion((v) => v + 1)}>
               {itemsError}
@@ -405,45 +478,14 @@ function ActivePickupDesk({
             !itemsError && <p role="status">Loading paid pickup items…</p>
           ) : (
             <>
-              <h3>{details.visit.buyerName}</h3>
-              <p>
-                {details.visit.location} ·{' '}
-                {details.visit.status === 'waiting'
-                  ? 'Checked in'
-                  : details.visit.status === 'completed'
-                    ? 'Visit completed'
-                    : 'Visit cancelled'}
-              </p>
               {details.visit.status === 'waiting' ? (
                 <>
-                  <p>
-                    Verify the buyer and tick or scan only the items being
-                    handed over. Unselected items remain awaiting pickup.
+                  {/* Typing item IDs on a phone was slower than ticking; label
+                      scanning returns with GiddyDeal labels (2026-11-30). */}
+                  <p className="agn-visit-sheet-hint">
+                    Tick only the items you hand over. Anything not ticked stays
+                    awaiting pickup.
                   </p>
-                  <form
-                    className="agn-visit-scan-form"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void findItem();
-                    }}
-                  >
-                    <Input
-                      label="Scan or enter item ID"
-                      value={itemNumber}
-                      onChange={(e) => setItemNumber(e.target.value)}
-                      disabled={busy || !!confirmation || !online}
-                      autoComplete="off"
-                    />
-                    <Button
-                      type="submit"
-                      variant="secondary"
-                      disabled={
-                        !itemNumber.trim() || busy || !!confirmation || !online
-                      }
-                    >
-                      Add item to collection
-                    </Button>
-                  </form>
                   <ul className="agn-visit-items">
                     {details.items.map((item) => (
                       <li key={item.id}>
@@ -460,8 +502,9 @@ function ActivePickupDesk({
                           <span>
                             <strong>{item.title}</strong>
                             <small>
-                              Item {item.itemNumber} · Order{' '}
-                              {item.invoiceNumber}
+                              Item {item.itemNumber}{' '}
+                              <SupplierLabelTag label={item.supplierLabel} /> ·
+                              Order {item.invoiceNumber}
                             </small>
                           </span>
                         </label>
@@ -474,24 +517,26 @@ function ActivePickupDesk({
                       or cancel an abandoned visit.
                     </p>
                   )}
-                  <WalletPagination
-                    page={itemPages.length}
-                    size={10}
-                    hasNext={!!details.nextCursor}
-                    onPrevious={() => {
-                      if (!confirmation)
-                        setItemPages((p) =>
-                          p.length > 1 ? p.slice(0, -1) : p,
-                        );
-                    }}
-                    onNext={() => {
-                      if (!confirmation && details.nextCursor)
-                        setItemPages((p) => [
-                          ...p,
-                          details.nextCursor ?? undefined,
-                        ]);
-                    }}
-                  />
+                  {(itemPages.length > 1 || !!details.nextCursor) && (
+                    <WalletPagination
+                      page={itemPages.length}
+                      size={10}
+                      hasNext={!!details.nextCursor}
+                      onPrevious={() => {
+                        if (!confirmation)
+                          setItemPages((p) =>
+                            p.length > 1 ? p.slice(0, -1) : p,
+                          );
+                      }}
+                      onNext={() => {
+                        if (!confirmation && details.nextCursor)
+                          setItemPages((p) => [
+                            ...p,
+                            details.nextCursor ?? undefined,
+                          ]);
+                      }}
+                    />
+                  )}
                   <label className="agn-consent">
                     <input
                       type="checkbox"
@@ -510,52 +555,70 @@ function ActivePickupDesk({
               )}
             </>
           )}
-          <div className="agn-visit-actions">
-            <Button
-              disabled={
-                busy ||
-                !online ||
-                (!confirmation &&
-                  (!count ||
-                    !!itemsError ||
-                    details?.visit.status !== 'waiting'))
+        </div>
+        <div className="agn-visit-sheet-footer">
+          <Button
+            size="large"
+            disabled={
+              busy ||
+              !online ||
+              (!confirmation &&
+                (!count || !!itemsError || details?.visit.status !== 'waiting'))
+            }
+            onClick={() => {
+              if (!confirmation) {
+                setConfirmation({
+                  idempotencyKey: crypto.randomUUID(),
+                  lineIds: Object.keys(selected).sort(),
+                  finishVisit: !keepOpen,
+                });
+                setAttempted(false);
               }
-              onClick={() => {
-                if (!confirmation) {
-                  setConfirmation({
-                    idempotencyKey: crypto.randomUUID(),
-                    lineIds: Object.keys(selected).sort(),
-                    finishVisit: !keepOpen,
-                  });
-                  setAttempted(false);
-                }
-                setError('');
-                setConfirmOpen(true);
-              }}
-            >
-              {confirmation
-                ? 'Retry collection confirmation'
-                : `Confirm collection (${count})`}
-            </Button>
-            <Button
-              variant="danger"
+              setError('');
+              setConfirmOpen(true);
+            }}
+          >
+            {confirmation
+              ? 'Retry collection confirmation'
+              : count
+                ? `Confirm collection (${count})`
+                : 'Tick the items to hand over'}
+          </Button>
+          <div className="agn-visit-sheet-more">
+            <button
+              type="button"
+              aria-label="More visit actions"
+              aria-expanded={moreOpen}
               disabled={
                 busy ||
                 !online ||
                 !!confirmation ||
                 details?.visit.status !== 'waiting'
               }
-              onClick={() => {
-                setReason('');
-                setError('');
-                setCancelOpen(true);
-              }}
+              onClick={() => setMoreOpen((value) => !value)}
             >
-              Cancel abandoned visit
-            </Button>
+              <MoreHorizontal size={20} aria-hidden="true" />
+            </button>
+            {moreOpen && (
+              <div role="menu" className="agn-visit-sheet-menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-danger
+                  onClick={() => {
+                    setMoreOpen(false);
+                    setReason('');
+                    setError('');
+                    setCancelOpen(true);
+                  }}
+                >
+                  Cancel abandoned visit
+                </button>
+              </div>
+            )}
           </div>
-        </PickupDeskPanel>
-      )}
+        </div>
+      </Dialog>
       <Dialog
         open={confirmOpen}
         title="Confirm item handover"
@@ -581,7 +644,9 @@ function ActivePickupDesk({
         <ul>
           {confirmation?.lineIds.map((id) => (
             <li key={id}>
-              {selected[id]?.itemNumber} — {selected[id]?.title}
+              {selected[id]?.itemNumber}{' '}
+              <SupplierLabelTag label={selected[id]?.supplierLabel} compact /> —{' '}
+              {selected[id]?.title}
             </li>
           ))}
         </ul>

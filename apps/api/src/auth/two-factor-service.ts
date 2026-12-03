@@ -103,7 +103,10 @@ export class TwoFactorService {
       const user = await this.lock(tx, identity);
       if (passwordHash(user) !== encoded) throw new UnauthorizedException();
       const enabled = user.authenticatorEnabled;
-      if ((value.purpose === 'enable') === enabled)
+      if (
+        value.purpose !== 'change-password' &&
+        (value.purpose === 'enable') === enabled
+      )
         throw new ConflictException(
           'Refresh your security settings and try again.',
         );
@@ -145,6 +148,7 @@ export class TwoFactorService {
     });
     if (
       !row ||
+      row.purpose === 'purchase-unlock' ||
       row.consumedAt ||
       row.expiresAt.getTime() <= this.auth.time() ||
       row.attempts >= 5

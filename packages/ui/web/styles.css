@@ -655,6 +655,36 @@
     border-radius: var(--radius-control);
     color: var(--color-slate-600);
   }
+  /* Suspended buyers sign in view-only (2026-11-30). */
+  .agn-account-review {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin: 12px 16px;
+    padding: 14px 16px;
+    border: 1px solid var(--color-danfo-400);
+    background: color-mix(
+      in srgb,
+      var(--color-danfo-400) 18%,
+      var(--color-surface)
+    );
+    border-radius: var(--radius-control);
+    color: var(--color-ink);
+  }
+  .agn-account-review > svg {
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+  .agn-account-review p {
+    margin: 0;
+    font-size: var(--text-secondary);
+    line-height: 20px;
+  }
+  .agn-account-review a {
+    color: var(--color-indigo-900);
+    font-weight: 600;
+    text-decoration: underline;
+  }
   .agn-offline > svg,
   .agn-toast > svg {
     flex-shrink: 0;
@@ -1189,5 +1219,37 @@
   .agn-market-header .agn-brand-logo,
   .agn-auth-header .agn-brand-logo {
     width: clamp(148px, 44vw, 180px);
+  }
+}
+@import './purchase-unlock.css';
+/* Condition guide on the item page (2026-12-01). */
+.agn-condition-own {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-canvas);
+}
+.agn-condition-guide {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+.agn-condition-guide li {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  align-items: baseline;
+  gap: 10px;
+}
+@media (max-width: 420px) {
+  .agn-condition-guide li {
+    grid-template-columns: 1fr;
+    gap: 4px;
   }
 }

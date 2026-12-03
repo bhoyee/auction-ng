@@ -52,7 +52,10 @@ describe('lotDeleteRule', () => {
     ['scheduled', false, 'intake', true, 'permission'],
     // Cancelled lots (e.g. from the Live monitor) may hold bid history.
     ['cancelled', false, 'manager', false, 'archive-only'],
-    ['live', false, 'admin', false, 'cancel-first'],
+    // A live lot with no bids is deleted through the fenced live control.
+    ['live', false, 'admin', false, 'allowed'],
+    ['live', false, 'manager', false, 'allowed'],
+    ['live', false, 'intake', true, 'permission'],
     ['live', true, 'admin', false, 'never'],
     ['live', true, 'intake', true, 'never'],
     ['sold', true, 'admin', false, 'archive-only'],
@@ -82,6 +85,28 @@ describe('lotDeleteRule', () => {
         canDeleteOwnDrafts: true,
       }),
     ).toEqual({ allowed: true, cancelsSchedule: true });
+  });
+  it('deletes a live lot without bids only through the live control', () => {
+    expect(
+      lotDeleteRule({
+        stage: 'live',
+        hasBids: false,
+        deleted: false,
+        isCreator: false,
+        canDeleteAny: true,
+        canDeleteOwnDrafts: true,
+      }),
+    ).toEqual({ allowed: true, cancelsSchedule: false, viaLiveControl: true });
+    const withBids = lotDeleteRule({
+      stage: 'live',
+      hasBids: true,
+      deleted: false,
+      isCreator: false,
+      canDeleteAny: true,
+      canDeleteOwnDrafts: true,
+    });
+    expect(withBids).toMatchObject({ allowed: false, block: 'never' });
+    expect(withBids.allowed ? '' : withBids.reason).toContain('Cancel');
   });
   it('never deletes twice', () => {
     expect(
@@ -143,6 +168,7 @@ describe('duplicateLotFields', () => {
       locationId: 'l',
       brandId: 'b',
       supplierId: 's',
+      batchId: 'ba',
       binId: 'bin',
       details: { colour: 'White' },
       included: ['Bowl'],
@@ -197,6 +223,12 @@ describe('allowedLotActions', () => {
       'edit-price',
     );
   });
+  it('offers delete on a live lot without bids only to people who may delete', () => {
+    expect(actions('live', admin)).toContain('delete');
+    expect(
+      actions('live', ['inventory.write', 'auctions.manage']),
+    ).not.toContain('delete');
+  });
   it('archives ended lots but never deletes them', () => {
     expect(actions('sold', admin)).toContain('archive');
     expect(actions('sold', admin)).not.toContain('delete');
@@ -208,20 +240,20 @@ describe('allowedLotActions', () => {
     ).toContain('delete');
     expect(actions('draft', ['inventory.write'])).not.toContain('delete');
   });
-  it('restores deleted lots for admins within 30 days only', () => {
+  it('restores deleted lots for admins within 30 days only; admins can always delete them permanently', () => {
     const deleted = { deleted: true };
     expect(
       actions('draft', admin, {
         ...deleted,
         deletedAt: new Date('2026-11-01T10:00:00Z'),
       }),
-    ).toEqual(['view', 'restore']);
+    ).toEqual(['view', 'restore', 'purge']);
     expect(
       actions('draft', admin, {
         ...deleted,
         deletedAt: new Date('2026-10-01T10:00:00Z'),
       }),
-    ).toEqual(['view']);
+    ).toEqual(['view', 'purge']);
     expect(
       actions('draft', ['inventory.write'], {
         ...deleted,
@@ -261,14 +293,21 @@ describe('lots CSV', () => {
         '2b6b6f2e-6a0e-4b2a-9b7a-1b2c3d4e5f60',
       ],
     ]),
-    suppliers: new Map([
-      ['konga returns', '3b6b6f2e-6a0e-4b2a-9b7a-1b2c3d4e5f60'],
+    batches: new Map([
+      [
+        'B-0012',
+        {
+          id: '3b6b6f2e-6a0e-4b2a-9b7a-1b2c3d4e5f60',
+          locationId: '1b6b6f2e-6a0e-4b2a-9b7a-1b2c3d4e5f60',
+          supplierId: '5b6b6f2e-6a0e-4b2a-9b7a-1b2c3d4e5f60',
+        },
+      ],
     ]),
     brands: new Map([['tecno', '4b6b6f2e-6a0e-4b2a-9b7a-1b2c3d4e5f60']]),
   };
   const header = lotCsvHeaders(fields).join(',');
   const good =
-    'Tecno Camon 30,Returned unused,Open box,"₦5,000",215000,24,IKJ,S-01,Konga returns,Tecno,Phone|Charger,Box dented,256GB,yes';
+    'Tecno Camon 30,Returned unused,Open box,"₦5,000",215000,24,IKJ,S-01,b-0012,Tecno,Phone|Charger,Box dented,256GB,yes';
 
   it('reads Naira prices as kobo', () => {
     expect(nairaToKobo('₦5,000')).toBe(500_000);
@@ -287,6 +326,8 @@ describe('lots CSV', () => {
       retailPriceKobo: 21_500_000,
       runTimeMinutes: 1440,
       binId: '2b6b6f2e-6a0e-4b2a-9b7a-1b2c3d4e5f60',
+      batchId: '3b6b6f2e-6a0e-4b2a-9b7a-1b2c3d4e5f60',
+      supplierId: '5b6b6f2e-6a0e-4b2a-9b7a-1b2c3d4e5f60',
       included: ['Phone', 'Charger'],
       defects: ['Box dented'],
       details: { storage: '256GB', imei_checked: true },
@@ -304,7 +345,7 @@ describe('lots CSV', () => {
       'start_price',
       'run_time_hours',
       'pickup_location_code',
-      'supplier',
+      'batch',
       'detail:storage',
       'detail:imei_checked',
     ]);

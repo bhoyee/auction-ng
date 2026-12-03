@@ -8,10 +8,12 @@ import {
   type MarketplaceCategory,
 } from '@auction-ng/ui/web/marketplace';
 import { OfflineBanner } from '@auction-ng/ui/web/offline-banner';
+import { ACCOUNT_REVIEW_MESSAGE } from '@auction-ng/shared/withdrawal-review';
 import { Toast } from '@auction-ng/ui/web/toast';
 import { apiUrl, useBuyer } from '../lib/session';
 import { usePathname, useRouter } from 'next/navigation';
 import {
+  BellRing,
   Heart,
   UserRound,
   ChevronDown,
@@ -22,17 +24,25 @@ import {
   ReceiptText,
   QrCode,
   Settings,
+  ShieldAlert,
 } from '@auction-ng/ui/web/icons';
 import { MarketplaceSearch } from './marketplace-search';
+import { AppDownloadBar } from '@auction-ng/ui/web/app-download-bar';
+import { dismissAppBar } from '../lib/app-bar';
 import { StickyMarketplaceHeader } from '@auction-ng/ui/web/sticky-marketplace-header';
 import { BuyerPortal } from '@auction-ng/ui/web/buyer-portal';
 import { WatchlistCount } from '@auction-ng/ui/web/watchlist-count';
 import { useWatchlistCount } from '../lib/watchlist-count';
+import { useSavedSearchCount } from '../lib/saved-search-count';
 import { SupportChat } from './support-chat';
 
 // Rendered only for signed-in buyers, so guests never download it.
 const BuyerNotifications = dynamic(
   () => import('./signed-in-extras').then((m) => m.BuyerNotifications),
+  { ssr: false },
+);
+const PurchaseUnlockHost = dynamic(
+  () => import('./signed-in-extras').then((m) => m.PurchaseUnlockHost),
   { ssr: false },
 );
 
@@ -47,7 +57,7 @@ export function BuyerShell({
   whatsappHref?: string;
   footer: ReactNode;
 }) {
-  const { tokens, ready, deviceId, auth } = useBuyer();
+  const { tokens, ready, deviceId, auth, logout: endSession } = useBuyer();
   const [balance, setBalance] = useState<{
     userId: string;
     availableKobo: number;
@@ -57,6 +67,8 @@ export function BuyerShell({
       ? balance.availableKobo
       : undefined;
   const watchlistCount = useWatchlistCount();
+  const savedSearchCount = useSavedSearchCount();
+  const [awaitingPickup, setAwaitingPickup] = useState<number>();
   const watchlistLabel =
     watchlistCount === undefined
       ? 'Watchlist'
@@ -70,6 +82,7 @@ export function BuyerShell({
     '/check-in',
     '/shipments',
     '/watchlist',
+    '/saved-searches',
     '/purchase-history',
     '/my-bids',
     '/invoices',
@@ -185,13 +198,7 @@ export function BuyerShell({
   const logout = () => {
     if (!auth || signingOut) return;
     setSigningOut(true);
-    void auth
-      .logout()
-      .then(() => {
-        // A fresh document clears private state and avoids the account gate
-        // racing the sign-out redirect back to the public marketplace.
-        window.location.replace('/');
-      })
+    void endSession()
       .catch(() =>
         setAccountError(
           'Sign out could not be completed. Check your connection and try again.',
@@ -232,94 +239,125 @@ export function BuyerShell({
           </div>
         </header>
       ) : (
-        <StickyMarketplaceHeader>
-          <MarketplaceHeader
-            signedIn={Boolean(tokens)}
-            whatsappHref={whatsappHref}
-            search={<MarketplaceSearch categories={categories} />}
-            actions={
-              tokens ? (
-                <>
-                  <a
-                    className="agn-icon-link agn-watch-link"
-                    href="/watchlist"
-                    aria-label={watchlistLabel}
-                  >
-                    <Heart size={20} />
-                    <WatchlistCount count={watchlistCount} />
-                  </a>
-                  <BuyerNotifications />
-                  <details className="agn-menu">
-                    <summary aria-label="Account menu">
-                      <UserRound size={20} />
-                      <ChevronDown size={15} />
-                    </summary>
-                    <div className="agn-account-menu">
-                      <a href="/watchlist" aria-label={watchlistLabel}>
-                        <Heart size={18} aria-hidden="true" />
-                        Watchlist <WatchlistCount count={watchlistCount} />
-                      </a>
-                      <a href="/wallet">
-                        <Wallet size={18} aria-hidden="true" />
-                        Wallet
-                      </a>
-                      <a href="/my-bids">
-                        <Gavel size={18} aria-hidden="true" />
-                        My bids
-                      </a>
-                      <a href="/invoices">
-                        <ReceiptText size={18} aria-hidden="true" />
-                        Invoices
-                      </a>
-                      <a href="/pickup-passes">
-                        <QrCode size={18} aria-hidden="true" />
-                        Pickup passes
-                      </a>
-                      <a href="/account">
-                        <Settings size={18} aria-hidden="true" />
-                        Account settings
-                      </a>
-                      <button
-                        type="button"
-                        disabled={signingOut}
-                        onClick={logout}
-                      >
-                        <LogOut size={18} aria-hidden="true" />
-                        Sign out
-                      </button>
-                    </div>
-                  </details>
-                </>
-              ) : ready ? (
-                <>
-                  <a
-                    href="/sign-in"
-                    className="agn-button agn-button--secondary agn-header-signin"
-                    aria-label="Sign in"
-                  >
-                    <UserRound size={18} aria-hidden="true" />
-                    <span className="agn-header-signin-label">Sign in</span>
-                  </a>
-                  <a
-                    href="/sign-up"
-                    className="agn-button agn-button--primary agn-header-signup"
-                  >
-                    Create account
-                    <ArrowUpRight size={18} aria-hidden="true" />
-                  </a>
-                </>
-              ) : (
-                <span role="status">Loading account…</span>
-              )
-            }
-          />
-          <CategoryStrip categories={categories} currentPath={pathname} />
-        </StickyMarketplaceHeader>
+        <>
+          <AppDownloadBar onDismiss={dismissAppBar} />
+          <StickyMarketplaceHeader>
+            <MarketplaceHeader
+              signedIn={Boolean(tokens)}
+              whatsappHref={whatsappHref}
+              search={<MarketplaceSearch categories={categories} />}
+              actions={
+                tokens ? (
+                  <>
+                    <a
+                      className="agn-icon-link agn-watch-link"
+                      href="/watchlist"
+                      aria-label={watchlistLabel}
+                    >
+                      <Heart size={20} />
+                      <WatchlistCount count={watchlistCount} />
+                    </a>
+                    <BuyerNotifications onAwaitingPickup={setAwaitingPickup} />
+                    <details className="agn-menu">
+                      <summary aria-label="Account menu">
+                        <UserRound size={20} />
+                        <ChevronDown size={15} />
+                      </summary>
+                      <div className="agn-account-menu">
+                        <a href="/watchlist" aria-label={watchlistLabel}>
+                          <Heart size={18} aria-hidden="true" />
+                          Watchlist <WatchlistCount count={watchlistCount} />
+                        </a>
+                        <a
+                          href="/saved-searches"
+                          aria-label={
+                            savedSearchCount
+                              ? `Saved searches, ${savedSearchCount} new deals`
+                              : undefined
+                          }
+                        >
+                          <BellRing size={18} aria-hidden="true" />
+                          Saved searches{' '}
+                          {!!savedSearchCount && (
+                            <span
+                              className="agn-watch-count"
+                              aria-hidden="true"
+                            >
+                              {savedSearchCount > 99 ? '99+' : savedSearchCount}
+                            </span>
+                          )}
+                        </a>
+                        <a href="/wallet">
+                          <Wallet size={18} aria-hidden="true" />
+                          Wallet
+                        </a>
+                        <a href="/my-bids">
+                          <Gavel size={18} aria-hidden="true" />
+                          My bids
+                        </a>
+                        <a href="/invoices">
+                          <ReceiptText size={18} aria-hidden="true" />
+                          Invoices
+                        </a>
+                        <a href="/pickup-passes">
+                          <QrCode size={18} aria-hidden="true" />
+                          Pickup passes
+                        </a>
+                        <a href="/account">
+                          <Settings size={18} aria-hidden="true" />
+                          Account settings
+                        </a>
+                        <button
+                          type="button"
+                          disabled={signingOut}
+                          onClick={logout}
+                        >
+                          <LogOut size={18} aria-hidden="true" />
+                          Sign out
+                        </button>
+                      </div>
+                    </details>
+                  </>
+                ) : ready ? (
+                  <>
+                    <a
+                      href="/sign-in"
+                      className="agn-button agn-button--secondary agn-header-signin"
+                      aria-label="Sign in"
+                    >
+                      <UserRound size={18} aria-hidden="true" />
+                      <span className="agn-header-signin-label">Sign in</span>
+                    </a>
+                    <a
+                      href="/sign-up"
+                      className="agn-button agn-button--primary agn-header-signup"
+                    >
+                      Create account
+                      <ArrowUpRight size={18} aria-hidden="true" />
+                    </a>
+                  </>
+                ) : (
+                  <span role="status">Loading account…</span>
+                )
+              }
+            />
+            <CategoryStrip categories={categories} currentPath={pathname} />
+          </StickyMarketplaceHeader>
+        </>
       )}
       {offline && (
         <OfflineBanner>
           You’re offline. Reconnect to see prices and place a bid.
         </OfflineBanner>
+      )}
+      {tokens?.user.status === 'suspended' && (
+        <div className="agn-account-review" role="status">
+          <ShieldAlert size={20} strokeWidth={1.75} aria-hidden="true" />
+          <p>
+            {ACCOUNT_REVIEW_MESSAGE}{' '}
+            <a href="/customer-service">Contact customer service</a>
+          </p>
+        </div>
       )}
       {portalPage && tokens ? (
         <BuyerPortal
@@ -328,6 +366,8 @@ export function BuyerShell({
           name={tokens.user.name}
           available={displayedBalance}
           watchlistCount={watchlistCount}
+          awaitingPickupCount={awaitingPickup}
+          savedSearchCount={savedSearchCount}
           onLogout={logout}
           loggingOut={signingOut}
         >
@@ -336,6 +376,8 @@ export function BuyerShell({
       ) : (
         children
       )}
+      {/* Outside the header so it keeps the page's own form styles. */}
+      {tokens && <PurchaseUnlockHost />}
       {!authenticationPage && footer}
       {!authenticationPage && <SupportChat />}
       {buyerNotice && (
