@@ -12,6 +12,7 @@
 @import '@auction-ng/ui/admin/batches.css';
 @import '@auction-ng/ui/admin/invoices.css';
 @import '@auction-ng/ui/admin/expenses.css';
+@import '@auction-ng/ui/admin/finance.css';
 @import '@auction-ng/ui/admin/buyers.css';
 @source '../../../packages/ui/web';
 

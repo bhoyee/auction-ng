@@ -126,7 +126,13 @@ const groups: { label: string; items: Entry[] }[] = [
         permission: 'finance.read',
         icon: Wallet,
       },
-      { label: 'Expenses', permission: 'finance.read', icon: ClipboardList },
+      {
+        label: 'Expenses',
+        section: 'finance',
+        tab: 'expenses',
+        permission: 'expenses.read',
+        icon: ClipboardList,
+      },
       {
         label: 'Reconciliation',
         permission: 'finance.read',

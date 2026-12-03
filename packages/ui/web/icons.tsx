@@ -18,6 +18,8 @@ export {
   ZoomIn,
   SlidersHorizontal,
   ArrowUpRight,
+  ArrowUp,
+  ArrowDown,
   UserPlus,
   ReceiptText,
   QrCode,

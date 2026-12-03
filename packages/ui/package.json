@@ -15,6 +15,7 @@
     "./admin/fraud-risk.css": "./admin/fraud-risk.css",
     "./admin/invoices.css": "./admin/invoices.css",
     "./admin/expenses.css": "./admin/expenses.css",
+    "./admin/finance.css": "./admin/finance.css",
     "./admin/batches.css": "./admin/batches.css",
     "./admin/lots.css": "./admin/lots.css",
     "./admin/buyers.css": "./admin/buyers.css",
