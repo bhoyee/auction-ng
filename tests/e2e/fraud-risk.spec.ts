@@ -189,7 +189,11 @@ async function open(page: Page) {
     else if (path.startsWith('/admin/risk/accounts/'))
       body = {
         buyer,
-        watchedAt: null,
+        watchedAt: state.actions.some(
+          (a) => (a as { operation: string }).operation === 'watch',
+        )
+          ? now
+          : null,
         watchedBy: null,
         watchNote: null,
         withdrawalsHeldAt: now,
@@ -198,8 +202,25 @@ async function open(page: Page) {
         activeStrikes: 0,
         openFlags: 1,
         lastFlagAt: now,
-        linked: [],
-        flags: [flag],
+        linked: [
+          {
+            id: randomUUID(),
+            name: 'Tunde Bakare',
+            email: 'tu***@example.test',
+            status: 'active',
+          },
+          {
+            id: randomUUID(),
+            name: 'Ngozi Obi',
+            email: 'ng***@example.test',
+            status: 'suspended',
+          },
+        ],
+        flags: Array.from({ length: 8 }, (_, i) => ({
+          ...flag,
+          id: randomUUID(),
+          severity: i % 3 === 0 ? 'high' : i % 3 === 1 ? 'medium' : 'low',
+        })),
         strikes: [],
       };
     else if (path === '/admin/risk/strikes/revoke') {
@@ -279,7 +300,24 @@ test('reviews a held withdrawal flag: evidence, watch and dismiss, with screensh
   });
   await expect(sheet.getByText('This withdrawal')).toBeVisible();
   await expect(sheet.getByText('₦100,000').first()).toBeVisible();
+  // The account is already held: offer release, never a second hold.
+  await expect(
+    sheet.getByRole('button', { name: 'Release withdrawal hold' }),
+  ).toBeVisible();
+  await expect(
+    sheet.getByRole('button', { name: 'Hold withdrawals' }),
+  ).toHaveCount(0);
+  await expect(sheet.getByText('On hold', { exact: true })).toBeVisible();
+  // No white buttons in the pop-up (owner, 2026-12-03).
+  await expect(sheet.locator('.agn-button--secondary')).toHaveCount(0);
   await page.screenshot({ path: 'docs/design/fraud-risk/flag-sheet-360.png' });
+  for (const width of [768, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.screenshot({
+      path: `docs/design/fraud-risk/flag-sheet-${width}.png`,
+    });
+  }
+  await page.setViewportSize({ width: 360, height: 800 });
 
   await sheet.getByRole('button', { name: 'Watch account' }).click();
   const confirm = sheet.getByRole('button', { name: 'Watch account' });
@@ -293,6 +331,13 @@ test('reviews a held withdrawal flag: evidence, watch and dismiss, with screensh
     .getByRole('button', { name: /Money in and out/ })
     .first()
     .click();
+  // Now watched: the pop-up offers to stop, not to watch again.
+  await expect(
+    sheet.getByRole('button', { name: 'Stop watching' }),
+  ).toBeVisible();
+  await expect(
+    sheet.getByRole('button', { name: 'Watch account' }),
+  ).toHaveCount(0);
   await sheet.getByRole('button', { name: 'Dismiss as false alarm' }).click();
   await sheet.getByLabel(/Why\?/).fill('Buyer changed their mind');
   await sheet.getByRole('button', { name: 'Dismiss flag' }).click();
@@ -313,6 +358,19 @@ test('lists held accounts and saves a rule change with a reason', async ({
   await expect(
     account.getByRole('button', { name: 'Release withdrawal hold' }),
   ).toBeVisible();
+  await expect(account.locator('.agn-button--secondary')).toHaveCount(0);
+  // Long lists scroll inside the pop-up instead of stretching it.
+  const flagsList = account.getByRole('list', { name: 'Flags' });
+  await expect(flagsList.getByRole('listitem')).toHaveCount(8);
+  expect(await flagsList.evaluate((el) => getComputedStyle(el).overflowY)).toBe(
+    'auto',
+  );
+  for (const width of [360, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.screenshot({
+      path: `docs/design/fraud-risk/buyer-risk-${width}.png`,
+    });
+  }
   await account.getByRole('button', { name: 'Close dialog' }).click();
 
   await page.getByRole('button', { name: 'Rules', exact: true }).click();
