@@ -131,7 +131,13 @@ export const staffNavigation: {
     id: 'finance',
     label: 'Finance',
     permission: 'finance.read',
-    alsoPermission: ['company.manage', 'email.templates', 'expenses.read'],
+    // wallets.read opens one buyer's wallet page (support, ops managers).
+    alsoPermission: [
+      'company.manage',
+      'email.templates',
+      'expenses.read',
+      'wallets.read',
+    ],
   },
   { id: 'staff', label: 'Staff & roles', permission: 'staff.manage' },
   { id: 'audit', label: 'Audit log', permission: 'audit.read' },

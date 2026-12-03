@@ -320,7 +320,7 @@ export function BuyerPage({
         </div>
       </header>
 
-      <Cards b={b} />
+      <Cards b={b} canOpenWallet={permissions.includes('wallets.read')} />
 
       <nav className="lv-setup-tabs lv-buyer-tabs" aria-label="Buyer page">
         {buyerDetailTabs
@@ -425,7 +425,13 @@ function Crumbs({ go, name }: { go: (path: string) => void; name?: string }) {
   );
 }
 
-function Cards({ b }: { b: BuyerDetail }) {
+function Cards({
+  b,
+  canOpenWallet,
+}: {
+  b: BuyerDetail;
+  canOpenWallet: boolean;
+}) {
   const c = b.cards;
   const percent = (part: number, whole: number) =>
     whole ? `${Math.round((part * 1000) / whole) / 10}%` : '–';
@@ -441,6 +447,19 @@ function Cards({ b }: { b: BuyerDetail }) {
               ? `${formatNaira(c.walletHeldKobo)} held for bids`
               : 'nothing held'}
         </small>
+        {canOpenWallet && (
+          <a
+            className="lv-buyer-wallet-link"
+            href={`/finance/wallets/${b.id}`}
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+              e.preventDefault();
+              openStaffPage('finance', `/finance/wallets/${b.id}`);
+            }}
+          >
+            Open wallet
+          </a>
+        )}
       </div>
       <div className="lv-batch-kpi">
         <span>Lots won</span>

@@ -327,7 +327,6 @@ export class WalletLedgerService extends LotSetupBase {
     input: { cursor?: string; dir: 'older' | 'newer' },
     period: string,
     matched: string | null,
-    viewer: { buyers: boolean },
   ): Promise<LedgerPage> {
     const at = input.cursor ? cursor.read(input.cursor) : null;
     const where = [...filters];
@@ -361,7 +360,7 @@ export class WalletLedgerService extends LotSetupBase {
     const newerExists =
       at === null ? false : input.dir === 'newer' ? more : true;
     return ledgerPageSchema.parse({
-      items: await this.rows(tx, list, viewer),
+      items: await this.rows(tx, list),
       newerCursor: newerExists && first ? cursor.write(first.seq) : null,
       olderCursor: olderExists && last ? cursor.write(last.seq) : null,
       total: {
@@ -377,7 +376,7 @@ export class WalletLedgerService extends LotSetupBase {
     const v = parseInput(ledgerQuerySchema, input);
     return this.db.$transaction(
       async (tx) => {
-        const me = await this.access(tx, who, 'finance');
+        await this.access(tx, who, 'finance');
         const span = window(v.period, v.from, v.to);
         const filters: Prisma.Sql[] = [];
         if (span.from) filters.push(sql`j.created_at >= ${span.from}`);
@@ -394,7 +393,7 @@ export class WalletLedgerService extends LotSetupBase {
           filters.push(s.where);
           matched = s.matched;
         }
-        return this.page(tx, filters, v, span.label, matched, me);
+        return this.page(tx, filters, v, span.label, matched);
       },
       { isolationLevel: 'RepeatableRead' },
     );
@@ -405,11 +404,7 @@ export class WalletLedgerService extends LotSetupBase {
    * the page size: buyers, bid holds and their lots, invoices, withdrawals,
    * refunds, purchases, top-up references and staff names.
    */
-  private async rows(
-    tx: Tx,
-    list: Journal[],
-    viewer: { buyers: boolean },
-  ): Promise<LedgerRow[]> {
+  private async rows(tx: Tx, list: Journal[]): Promise<LedgerRow[]> {
     if (!list.length) return [];
     const wallets = list.flatMap((r) => (r.wallet_id ? [r.wallet_id] : []));
     const holds = list.flatMap((r) => (r.hold_id ? [r.hold_id] : []));
@@ -630,7 +625,7 @@ export class WalletLedgerService extends LotSetupBase {
           throw new ForbiddenException(
             'Your account does not have permission to view this entry.',
           );
-        const [row] = await this.rows(tx, [r], me);
+        const [row] = await this.rows(tx, [r]);
         if (!row) throw new NotFoundException('This entry doesn’t exist.');
         const lines = await tx.$queryRaw<
           { side: string; amount_kobo: bigint; kind: string; code: string }[]
@@ -732,12 +727,13 @@ export class WalletLedgerService extends LotSetupBase {
           FROM wallets w JOIN users u ON u.id = w.user_id
           LEFT JOIN buyer_stats s ON s.user_id = u.id
           LEFT JOIN wallet_balances b ON b.wallet_id = w.id
-          WHERE w.id = ${walletId}::uuid`;
+          WHERE w.id = ${walletId}::uuid OR w.user_id = ${walletId}::uuid
+          LIMIT 1`;
         if (!w) throw new NotFoundException('This wallet doesn’t exist.');
         const since = new Date(Date.now() - 30 * 86_400_000);
         const [topped] = await tx.$queryRaw<{ kobo: bigint; count: bigint }[]>`
           SELECT coalesce(sum(amount_kobo), 0)::bigint AS kobo, count(*)::bigint AS count
-          FROM ledger_journals WHERE wallet_id = ${walletId}::uuid AND kind = 'topup' AND created_at >= ${since}`;
+          FROM ledger_journals WHERE wallet_id = ${w.id}::uuid AND kind = 'topup' AND created_at >= ${since}`;
         const account = await tx.virtualAccount.findFirst({
           where: { userId: w.user_id },
           orderBy: { createdAt: 'desc' },
@@ -778,7 +774,7 @@ export class WalletLedgerService extends LotSetupBase {
           FROM wallet_holds h
           LEFT JOIN bid_funding_intents i ON i.hold_id = h.id
           LEFT JOIN lots l ON l.id = i.lot_id
-          WHERE h.wallet_id = ${walletId}::uuid AND h.status = 'active'
+          WHERE h.wallet_id = ${w.id}::uuid AND h.status = 'active'
           ORDER BY l.end_at NULLS LAST, h.created_at LIMIT 100`;
         const holdsHeld = holdRows.reduce((a, h) => a + h.amount_kobo, 0n);
         const integrity = await this.latestRun(tx);
@@ -849,7 +845,7 @@ export class WalletLedgerService extends LotSetupBase {
     const v = parseInput(walletEntriesQuerySchema, input);
     return this.db.$transaction(
       async (tx) => {
-        const me = await this.access(tx, who, 'wallet');
+        await this.access(tx, who, 'wallet');
         const exists = await tx.wallet.findUnique({
           where: { id: walletId },
           select: { id: true },
@@ -860,7 +856,7 @@ export class WalletLedgerService extends LotSetupBase {
         if (span.from) filters.push(sql`j.created_at >= ${span.from}`);
         if (span.to) filters.push(sql`j.created_at < ${span.to}`);
         if (v.types?.length) filters.push(sql`j.kind IN (${join(v.types)})`);
-        return this.page(tx, filters, v, span.label, null, me);
+        return this.page(tx, filters, v, span.label, null);
       },
       { isolationLevel: 'RepeatableRead' },
     );
