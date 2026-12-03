@@ -42,3 +42,5 @@ systemctl restart systemd-journald
 # Images are built by GitHub Actions; this server only pulls them. Nothing
 # is built here any more, so drop the old build cache (2026-11-27).
 docker builder prune -af >/dev/null 2>&1 || true
+# Web ports accept Cloudflare only; every public hostname must be proxied.
+systemctl enable --now lotvanta-cloudflare-firewall.service >/dev/null
