@@ -118,7 +118,13 @@ const groups: { label: string; items: Entry[] }[] = [
         permission: 'finance.read',
         icon: BarChart3,
       },
-      { label: 'Wallets and ledger', permission: 'finance.read', icon: Wallet },
+      {
+        label: 'Wallets and ledger',
+        section: 'finance',
+        tab: 'ledger',
+        permission: 'finance.read',
+        icon: Wallet,
+      },
       {
         label: 'Refunds and payouts',
         section: 'finance',

@@ -232,6 +232,13 @@
   display: grid;
   gap: 16px;
 }
+.lv-fin-pnl > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
 .lv-fin-card header h3 {
   margin: 0;
   font-size: 18px;
@@ -708,5 +715,131 @@
   }
   .lv-rec-check .agn-field {
     flex: 1;
+  }
+}
+/* Wallets and ledger (Finance part 4b, 2026-12-03). Read-only. */
+.lv-led-kpis {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.lv-led-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.lv-led-filters .agn-field {
+  margin: 0;
+}
+.lv-led-filter-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.lv-led-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lv-led-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px 16px;
+  align-items: center;
+  padding: 14px 16px;
+  border-top: 1px solid var(--color-line);
+}
+.lv-led-item:first-child {
+  border-top: 0;
+}
+.lv-led-main {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.lv-led-main b {
+  font-weight: 700;
+}
+.lv-led-main small {
+  color: var(--color-slate-600);
+}
+.lv-led-main a {
+  color: inherit;
+  text-decoration: underline;
+}
+.lv-led-main code {
+  overflow: hidden;
+  color: var(--color-slate-600);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lv-led-amounts {
+  display: flex;
+  gap: 16px;
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.lv-led-amounts dt {
+  color: var(--color-slate-600);
+  font-size: 12px;
+}
+.lv-led-amounts dd {
+  margin: 0;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.lv-led-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--color-indigo-700);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.lv-led-toggle svg[data-open] {
+  transform: rotate(180deg);
+}
+.lv-led-lines {
+  grid-column: 1 / -1;
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.lv-led-lines th,
+.lv-led-lines td {
+  padding: 8px;
+  border-top: 1px solid var(--color-line);
+  text-align: left;
+  font-weight: 400;
+}
+.lv-led-lines thead th {
+  color: var(--color-slate-600);
+  font-size: 12px;
+}
+.lv-led-lines .lv-setup-right {
+  text-align: right;
+}
+@media (max-width: 760px) {
+  .lv-led-kpis,
+  .lv-led-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lv-led-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lv-led-amounts {
+    justify-content: start;
+    text-align: left;
+  }
+  .lv-led-toggle {
+    justify-self: start;
+    padding: 0;
   }
 }

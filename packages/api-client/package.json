@@ -57,7 +57,8 @@
     "./email-groups": "./src/email-groups.ts",
     "./expenses": "./src/expenses.ts",
     "./finance": "./src/finance.ts",
-    "./reconciliation": "./src/reconciliation.ts"
+    "./reconciliation": "./src/reconciliation.ts",
+    "./ledger-explorer": "./src/ledger-explorer.ts"
   },
   "typesVersions": {
     "*": {

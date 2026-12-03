@@ -3,7 +3,9 @@ import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import {
   financeApprovalsSchema,
   financeOverviewSchema,
+  financePnlExportSchema,
   financeRange,
+  ledgerPageSchema,
   lagosMonth,
   previousFinanceRange,
   shiftMonth,
@@ -11,6 +13,7 @@ import {
 import { createApi } from '../src/app';
 import { LedgerService } from '../src/ledger/ledger-service';
 import { OverviewMaintenance } from '../src/staff-admin/overview-maintenance';
+import { topupKey } from '../src/reconciliation/collect';
 import { encryptPii, hashPii } from '../src/security/pii';
 import { seedFinanceFixtures } from './finance-fixtures';
 
@@ -126,12 +129,55 @@ const read = async (who: Who, from?: string, to?: string) => {
   return financeOverviewSchema.parse(r.json);
 };
 
+async function get(who: Who, path: string) {
+  const response = await fetch(`${base}/admin/finance/${path}`, {
+    headers: {
+      Authorization: `Bearer ${who.token}`,
+      'X-Device-Id': who.device,
+    },
+  });
+  return { status: response.status, json: (await response.json()) as unknown };
+}
+/** A small CSV reader for the export: quoted cells, no line breaks inside. */
+function parseCsv(text: string) {
+  return text
+    .replace(/^\uFEFF/, '')
+    .trimEnd()
+    .split('\n')
+    .map((line) => {
+      const cells: string[] = [];
+      let cell = '';
+      let quoted = false;
+      for (let i = 0; i < line.length; i++) {
+        const c = line[i];
+        if (quoted) {
+          if (c === '"' && line[i + 1] === '"') {
+            cell += '"';
+            i++;
+          } else if (c === '"') quoted = false;
+          else cell += c;
+        } else if (c === '"') quoted = true;
+        else if (c === ',') {
+          cells.push(cell);
+          cell = '';
+        } else cell += c;
+      }
+      cells.push(cell);
+      return cells;
+    });
+}
+
 describe('finance overview', () => {
   it('says it is preparing before the first refresh, without figures', async () => {
     const r = await read(finance);
     expect(r.status).toBe('preparing');
     expect(r.updatedAt).toBeNull();
     expect(r.current.netSales).toBe(0);
+    // No export until the figures exist.
+    expect(
+      (await get(finance, `overview/pnl-export?from=${month}&to=${month}`))
+        .status,
+    ).toBe(409);
   });
 
   it('ties every P&L line to invoices, refunds, costs and expenses', async () => {
@@ -339,5 +385,257 @@ describe('waiting for approval', () => {
       'payout',
       'expense',
     ]);
+  });
+});
+
+describe('P&L export', () => {
+  async function exportCsv(who: Who, from: string, to: string) {
+    const r = await get(who, `overview/pnl-export?from=${from}&to=${to}`);
+    expect(r.status).toBe(200);
+    const file = financePnlExportSchema.parse(r.json);
+    const rows = parseCsv(file.csv);
+    const head = rows.findIndex((row) => row[0] === 'Line');
+    const line = (label: string) => rows.find((row) => row[0] === label) ?? [];
+    return { file, rows, header: rows[head] ?? [], line };
+  }
+
+  it('has the same lines as the overview card, a column per month and the period before', async () => {
+    const card = await read(finance, previous, month);
+    const { file, header, line } = await exportCsv(finance, previous, month);
+    expect(file.filename).toBe(`pnl-${previous}-to-${month}.csv`);
+    expect(file.csv.charCodeAt(0)).toBe(0xfeff);
+    expect(header).toEqual([
+      'Line',
+      previous,
+      month,
+      `Total ${previous} to ${month} (NGN)`,
+      `Previous ${shiftMonth(month, -3)} to ${shiftMonth(month, -2)} (NGN)`,
+      'Change',
+      '% of net sales',
+    ]);
+    const naira = (kobo: number) => (kobo / 100).toFixed(2);
+    // Every total equals the overview card's figure for the same range.
+    for (const [label, key] of [
+      ['Net sales', 'netSales'],
+      ['Refunds', 'refunds'],
+      ['Cost of stock sold', 'stockCost'],
+      ['Gross profit', 'grossProfit'],
+      ['Operating expenses', 'expenses'],
+      ['Operating profit', 'operatingProfit'],
+    ] as const)
+      expect(line(label)[3]).toBe(naira(card.current[key]));
+    expect(line('Net sales').slice(1, 7)).toEqual([
+      '660.00',
+      '1820.00',
+      '2480.00',
+      '0.00',
+      '',
+      '100%',
+    ]);
+    expect(line('Operating profit')[6]).toBe('47.6%');
+    // One month against the month before: the change is filled in.
+    const single = await exportCsv(finance, month, month);
+    expect(single.line('Net sales').slice(1)).toEqual([
+      '1820.00',
+      '1820.00',
+      '660.00',
+      '175.8%',
+      '100%',
+    ]);
+    expect(
+      single.rows.some((row) => row[0]?.includes('no recorded batch cost')),
+    ).toBe(true);
+  });
+
+  it('logs every export, refuses staff without finance access and never runs a formula', async () => {
+    const before = await ledger.db.auditLog.count({
+      where: { action: 'finance.pnl_exported' },
+    });
+    await ledger.db.$executeRaw`
+      INSERT INTO company_details (id, details) VALUES (1, ${JSON.stringify({ name: '=HYPERLINK("x")' })}::jsonb)
+      ON CONFLICT (id) DO UPDATE SET details = EXCLUDED.details`;
+    const { file } = await exportCsv(admin, month, month);
+    expect(file.csv).toContain(`"'=HYPERLINK(""x""): profit and loss"`);
+    expect(
+      await ledger.db.auditLog.count({
+        where: { action: 'finance.pnl_exported', actorId: admin.userId },
+      }),
+    ).toBe(1);
+    expect(
+      await ledger.db.auditLog.count({
+        where: { action: 'finance.pnl_exported' },
+      }),
+    ).toBe(before + 1);
+    expect(
+      (await get(support, `overview/pnl-export?from=${month}&to=${month}`))
+        .status,
+    ).toBe(403);
+    expect(
+      (await get(finance, `overview/pnl-export?from=${month}&to=${previous}`))
+        .status,
+    ).toBe(400);
+  });
+});
+
+describe('ledger explorer', () => {
+  const list = async (who: Who, query = '') => {
+    const r = await get(who, `ledger${query ? '?' + query : ''}`);
+    expect(r.status).toBe(200);
+    return ledgerPageSchema.parse(r.json);
+  };
+  let walletId = '';
+  const paystackRef = 'T' + randomInt(100_000_000, 999_999_999);
+  const withdrawalRef = 'wd_' + randomBytes(16).toString('hex');
+  beforeAll(async () => {
+    const email = `${randomUUID()}@example.test`;
+    const user = await ledger.db.user.create({
+      data: {
+        name: 'Adaeze Okafor',
+        buyerNumber: 987_654,
+        emailHash: hashPii(email, 'email'),
+        emailCiphertext: encryptPii(email, 'email'),
+        emailVerifiedAt: new Date(),
+      },
+    });
+    walletId = (await ledger.openWallet(user.id)).id;
+    await ledger.topup({
+      walletId,
+      amountKobo: 250_000n,
+      idempotencyKey: topupKey(paystackRef),
+      reference: topupKey(paystackRef),
+    });
+    // A withdrawal's hold, found by its Paystack transfer reference. The
+    // withdrawal contract can't change, so this one is its own (cancelled).
+    const w = await ledger.db.withdrawal.findFirstOrThrow();
+    const id = randomUUID();
+    const holdId = randomUUID();
+    await ledger.hold({
+      walletId: w.walletId,
+      holdId,
+      amountKobo: 40_000n,
+      idempotencyKey: `withdraw:hold:${id}`,
+      reference: `withdraw:hold:${id}`,
+    });
+    await ledger.db.withdrawal.create({
+      data: {
+        ...w,
+        id,
+        holdId,
+        requestKey: randomUUID(),
+        reference: withdrawalRef,
+        status: 'cancelled',
+      },
+    });
+  });
+
+  it('lists every transaction newest first with its double-entry lines and the float', async () => {
+    const all = await list(finance);
+    const total = await ledger.db.ledgerTransaction.count();
+    expect(all.items.length).toBe(Math.min(total, 50));
+    const times = all.items.map((i) => i.at);
+    expect([...times].sort().reverse()).toEqual(times);
+    const hold = all.items[0];
+    expect(hold).toMatchObject({
+      label: 'Withdrawal set aside',
+      operation: 'hold',
+      amountKobo: 40_000,
+      availableDeltaKobo: -40_000,
+      heldDeltaKobo: 40_000,
+      buyer: { name: 'Synthetic finance buyer' },
+    });
+    expect(hold?.lines.map((l) => [l.account, l.side, l.amountKobo])).toEqual(
+      expect.arrayContaining([
+        ['Buyer’s available balance', 'debit', 40_000],
+        ['Buyer’s held money', 'credit', 40_000],
+      ]),
+    );
+    // Debits equal credits on every row.
+    for (const row of all.items) {
+      const sum = (side: string) =>
+        row.lines
+          .filter((l) => l.side === side)
+          .reduce((a, l) => a + l.amountKobo, 0);
+      expect(sum('debit')).toBe(sum('credit'));
+    }
+    expect(all.float.updatedAt).not.toBeNull();
+    expect(all.canOpenBuyers).toBe(false);
+    expect((await list(admin)).canOpenBuyers).toBe(true);
+  });
+
+  it('filters by type, buyer, reference and Lagos dates', async () => {
+    const topups = await list(finance, 'operation=topup');
+    expect(topups.items.length).toBeGreaterThan(0);
+    expect(topups.items.every((i) => i.operation === 'topup')).toBe(true);
+    const buyer = await list(finance, 'buyer=b987654');
+    expect(buyer.matched.buyer).toBe('Adaeze Okafor (B-987654)');
+    expect(buyer.items.map((i) => i.label)).toEqual(['Wallet top-up']);
+    expect(buyer.items[0]?.buyer).toEqual({
+      id: expect.any(String),
+      name: 'Adaeze Okafor',
+      number: 'B-987654',
+    });
+    expect((await list(finance, `buyer=${walletId}`)).items).toHaveLength(1);
+    const unknown = await list(finance, 'buyer=B-111111');
+    expect(unknown).toMatchObject({ items: [], matched: { buyer: null } });
+    // The raw Paystack reference finds its hashed ledger key.
+    const paid = await list(finance, `reference=${paystackRef}`);
+    expect(paid.items.map((i) => i.reference)).toEqual([topupKey(paystackRef)]);
+    expect(
+      (await list(finance, `reference=${withdrawalRef}`)).items.map(
+        (i) => i.label,
+      ),
+    ).toEqual(['Withdrawal set aside']);
+    expect(
+      (await list(finance, `reference=${topupKey(paystackRef)}`)).items,
+    ).toHaveLength(1);
+    const today = new Date(Date.now() + 3_600_000).toISOString().slice(0, 10);
+    expect(
+      (await list(finance, `buyer=B-987654&from=${today}&to=${today}`)).items,
+    ).toHaveLength(1);
+    expect(
+      (await list(finance, 'buyer=B-987654&from=2020-01-01&to=2020-01-31'))
+        .items,
+    ).toHaveLength(0);
+  });
+
+  it('pages without gaps or repeats, 50 at most', async () => {
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: Awaited<ReturnType<typeof list>> = await list(
+        finance,
+        `limit=3${cursor ? `&cursor=${cursor}` : ''}`,
+      );
+      expect(page.items.length).toBeLessThanOrEqual(3);
+      seen.push(...page.items.map((i) => i.id));
+      cursor = page.nextCursor;
+    } while (cursor);
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(seen.length).toBe(await ledger.db.ledgerTransaction.count());
+    expect((await get(finance, 'ledger?limit=51')).status).toBe(400);
+  });
+
+  it('refuses bad input and staff without finance access, and has no way to change anything', async () => {
+    expect((await get(finance, 'ledger?colour=red')).status).toBe(400);
+    expect((await get(finance, 'ledger?cursor=nonsense')).status).toBe(400);
+    expect(
+      (await get(finance, 'ledger?from=2026-02-01&to=2026-01-01')).status,
+    ).toBe(400);
+    expect(
+      (await get(finance, 'ledger?from=2024-01-01&to=2026-01-01')).status,
+    ).toBe(400);
+    expect((await get(support, 'ledger')).status).toBe(403);
+    const entries = await ledger.db.ledgerEntry.count();
+    const write = await fetch(`${base}/admin/finance/ledger`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${admin.token}`,
+        'X-Device-Id': admin.device,
+        'Content-Type': 'application/json',
+      },
+      body: '{}',
+    });
+    expect(write.ok).toBe(false);
+    expect(await ledger.db.ledgerEntry.count()).toBe(entries);
   });
 });
