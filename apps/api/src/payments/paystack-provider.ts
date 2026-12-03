@@ -189,6 +189,13 @@ export class PaystackProvider implements PaymentProvider {
         },
       );
       if (allowMissing && response.status === 404) return null;
+      // Paystack answers an unknown payment reference with 400.
+      if (
+        allowMissing &&
+        path.startsWith('/transaction/verify/') &&
+        response.status === 400
+      )
+        return null;
       // Paystack couldn't find the account: the buyer can fix this, so it
       // isn't reported as our failure.
       if (
@@ -364,6 +371,22 @@ export class PaystackProvider implements PaymentProvider {
     };
   }
   async verifyTransfer(reference: string) {
+    return this.transaction(
+      await this.request(
+        `/transaction/verify/${encodeURIComponent(reference)}`,
+      ),
+    );
+  }
+  /** Like verifyTransfer, but null when Paystack has no such payment. */
+  async findTransfer(reference: string) {
+    const raw = await this.request(
+      `/transaction/verify/${encodeURIComponent(reference)}`,
+      undefined,
+      true,
+    );
+    return raw === null ? null : this.transaction(raw);
+  }
+  private transaction(raw: unknown) {
     const value = z
       .object({
         reference: z.string(),
@@ -387,11 +410,7 @@ export class PaystackProvider implements PaymentProvider {
           .nullish(),
         channel: z.string().optional(),
       })
-      .parse(
-        await this.request(
-          `/transaction/verify/${encodeURIComponent(reference)}`,
-        ),
-      );
+      .parse(raw);
     return {
       reference: value.reference,
       amountKobo: value.amount,
@@ -430,13 +449,42 @@ export class PaystackProvider implements PaymentProvider {
           .filter(
             (row) =>
               row.authorization?.channel === 'dedicated_nuban' ||
-              (row.authorization?.channel === 'card' &&
-                row.reference.startsWith('auction-card-')) ||
-              (row.authorization?.channel === 'bank_transfer' &&
-                row.reference.startsWith('auction-transfer-')),
+              // Wallet top-ups by card or transfer checkout, Buy Now
+              // payments and storage fees (2026-12-03: the last two are
+              // reconciled too).
+              (['card', 'bank_transfer'].includes(
+                row.authorization?.channel ?? '',
+              ) &&
+                /^auction-(card|transfer|buy|storage)-/.test(row.reference)),
           )
           .map((row) => row.reference),
       );
+      if (rows.length < 50) return result;
+    }
+    throw new ServiceUnavailableException('Reconciliation page limit reached.');
+  }
+  /** Withdrawal transfers Paystack created in [from, to), any status. */
+  async listPayouts(from: Date, to: Date) {
+    const result: string[] = [];
+    for (let page = 1; page <= 10000; page++) {
+      const query = new URLSearchParams({
+        from: from.toISOString(),
+        to: to.toISOString(),
+        perPage: '50',
+        page: String(page),
+      });
+      const rows = z
+        .array(
+          z.object({
+            reference: z.string().nullish(),
+            domain: z.literal('test'),
+          }),
+        )
+        .max(50)
+        .parse(await this.request(`/transfer?${query}`));
+      for (const row of rows)
+        if (row.reference && /^wd_[a-f0-9]{32}$/.test(row.reference))
+          result.push(row.reference);
       if (rows.length < 50) return result;
     }
     throw new ServiceUnavailableException('Reconciliation page limit reached.');

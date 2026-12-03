@@ -36,6 +36,7 @@ import { BuyersArea } from './buyers/buyers-area';
 import { EmailTemplatesSettings } from './buyers/email-templates';
 import { ExpensesArea } from './expenses/expenses-area';
 import { FinanceOverview } from './finance/finance-overview';
+import { ReconciliationArea } from './finance/reconciliation';
 import { StrikeReasonsSettings } from './buyers/strike-reasons-settings';
 import { CompanySettings } from './invoices/company-details';
 import { BatchesArea } from './batches/batches-area';
@@ -396,6 +397,7 @@ export function AdminDashboard({
       'withdrawals',
       'settings',
       'expenses',
+      'reconciliation',
       'company',
       'email-templates',
     ].includes(chosenTab)
@@ -699,6 +701,7 @@ export function AdminDashboard({
         'withdrawals',
         'settings',
         'expenses',
+        'reconciliation',
         'company',
         'email-templates',
         'roles',
@@ -993,7 +996,11 @@ export function AdminDashboard({
             if (navigation.some((n) => n.id === target)) {
               navigate(target as StaffSection);
               const noticeTab = params.get('tab');
-              if (noticeTab === 'withdrawals' || noticeTab === 'expenses')
+              if (
+                noticeTab === 'withdrawals' ||
+                noticeTab === 'expenses' ||
+                noticeTab === 'reconciliation'
+              )
                 setTab(noticeTab);
               setConversationId(params.get('conversation') ?? '');
               history.replaceState(null, '', href);
@@ -1345,6 +1352,17 @@ export function AdminDashboard({
           online={online}
         />
       )}
+      {section === 'finance' &&
+        tab === 'reconciliation' &&
+        can('finance.read') && (
+          <ReconciliationArea
+            key={owner}
+            apiUrl={apiUrl}
+            accessToken={session.accessToken}
+            deviceId={deviceId}
+            online={online}
+          />
+        )}
       {section === 'finance' && tab === 'expenses' && can('expenses.read') && (
         <ExpensesArea
           key={owner}

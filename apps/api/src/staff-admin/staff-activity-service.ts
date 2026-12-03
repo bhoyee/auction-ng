@@ -257,6 +257,38 @@ export class StaffActivityService {
         },
       };
     }
+    // Paystack reconciliation (2026-12-03): once per day that doesn't match,
+    // with the count as it is when the notice goes out.
+    if (kind === 'reconciliation.exceptions') {
+      const d = await tx.reconciliationDay.findUnique({
+        where: { id },
+        select: {
+          day: true,
+          status: true,
+          openExceptions: true,
+          openKobo: true,
+        },
+      });
+      if (!d || d.status !== 'open' || !d.openExceptions) return;
+      const day = d.day.toISOString().slice(0, 10);
+      return {
+        permission: 'reconciliation.manage',
+        message: {
+          title: 'Paystack payments don’t match',
+          description: (
+            `${d.openExceptions} ${d.openExceptions === 1 ? 'item' : 'items'} (${formatNaira(Number(d.openKobo))}) on ` +
+            new Date(day + 'T12:00:00.000Z').toLocaleDateString('en-NG', {
+              day: 'numeric',
+              month: 'short',
+              year: 'numeric',
+              timeZone: 'Africa/Lagos',
+            }) +
+            ' need checking in Reconciliation.'
+          ).slice(0, 300),
+          href: '/?section=finance&tab=reconciliation&day=' + day,
+        },
+      };
+    }
     // Server disk (2026-12-02): every admin, with the disk as it is now.
     if (kind === 'system.disk')
       return {

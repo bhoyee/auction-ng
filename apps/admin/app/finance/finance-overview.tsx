@@ -7,6 +7,7 @@ import {
   financePeriods,
   financeRange,
   formatMetricMoney,
+  formatNaira,
   lagosMonth,
   metricChange,
   monthsBetween,
@@ -25,7 +26,8 @@ import { openStaffPage } from '../batches/batches-area';
 import { RecordExpenseDialog } from '../expenses/expense-dialogs';
 import { monthLabel } from '../expenses/expense-ui';
 import { FinanceRevenueChart } from '@auction-ng/ui/admin/finance-revenue-chart';
-import { Approvals, Reconciliation } from './finance-approvals';
+import { Approvals } from './finance-approvals';
+import { ReconciliationCard, useUnreconciled } from './reconciliation';
 
 const shortMonth = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'UTC',
@@ -134,6 +136,12 @@ export function FinanceOverview({
           ? 'Choose months up to this one.'
           : '';
   const range = period === 'custom' ? custom : financeRange(period, new Date());
+  const unreconciled = useUnreconciled({ apiUrl, accessToken, deviceId });
+  const openReconciliation = (day?: string) =>
+    openStaffPage(
+      'finance',
+      '/?section=finance&tab=reconciliation' + (day ? '&day=' + day : ''),
+    );
   const load = useBatchLoad<Overview>(
     () =>
       customError && period === 'custom'
@@ -255,6 +263,15 @@ export function FinanceOverview({
           onExpenses={() =>
             openStaffPage('finance', '/?section=finance&tab=expenses')
           }
+          unreconciled={unreconciled.data?.open}
+          reconciliation={
+            <ReconciliationCard
+              apiUrl={apiUrl}
+              accessToken={accessToken}
+              deviceId={deviceId}
+              onOpen={openReconciliation}
+            />
+          }
           approvals={
             <Approvals
               apiUrl={apiUrl}
@@ -290,11 +307,16 @@ function OverviewBody({
   against,
   onExpenses,
   approvals,
+  reconciliation,
+  unreconciled,
 }: {
   d: Overview;
   against: string;
   onExpenses: () => void;
   approvals: React.ReactNode;
+  reconciliation: React.ReactNode;
+  /** Open reconciliation items; undefined while loading. */
+  unreconciled?: { count: number; kobo: number };
 }) {
   const c = d.current;
   const p = d.previous;
@@ -343,10 +365,21 @@ function OverviewBody({
             against={against}
           />
         </Kpi>
-        <div className="lv-batch-kpi lv-fin-kpi" data-muted="">
+        <div
+          className="lv-batch-kpi lv-fin-kpi"
+          data-muted={unreconciled ? undefined : ''}
+        >
           <span>Unreconciled</span>
-          <b>–</b>
-          <small>Paystack matching isn’t set up yet</small>
+          <b>
+            {unreconciled ? unreconciled.count.toLocaleString('en-NG') : '–'}
+          </b>
+          <small>
+            {!unreconciled
+              ? 'Loading'
+              : unreconciled.count
+                ? `${formatNaira(unreconciled.kobo)} in doubt`
+                : 'Every checked day matches Paystack'}
+          </small>
         </div>
       </div>
       {empty && (
@@ -382,7 +415,7 @@ function OverviewBody({
             onAll={onExpenses}
           />
         )}
-        <Reconciliation />
+        {reconciliation}
       </div>
     </>
   );

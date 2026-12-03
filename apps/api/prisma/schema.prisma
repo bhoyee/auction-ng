@@ -2425,3 +2425,56 @@ model ExpenseSettings {
 
   @@map("expense_settings")
 }
+
+// Daily Paystack reconciliation (Finance part 4, 2026-12-03).
+model ReconciliationDay {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  day              DateTime  @unique @db.Date
+  status           String    @default("open") @db.VarChar(8)
+  checkedAt        DateTime? @map("checked_at") @db.Timestamptz(3)
+  paystackInCount  Int       @default(0) @map("paystack_in_count")
+  paystackInKobo   BigInt    @default(0) @map("paystack_in_kobo")
+  oursInKobo       BigInt    @default(0) @map("ours_in_kobo")
+  paystackOutCount Int       @default(0) @map("paystack_out_count")
+  paystackOutKobo  BigInt    @default(0) @map("paystack_out_kobo")
+  oursOutKobo      BigInt    @default(0) @map("ours_out_kobo")
+  openExceptions   Int       @default(0) @map("open_exceptions")
+  openKobo         BigInt    @default(0) @map("open_kobo")
+  closedById       String?   @map("closed_by_id") @db.Uuid
+  closedAt         DateTime? @map("closed_at") @db.Timestamptz(3)
+  closeNote        String?   @map("close_note") @db.VarChar(500)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+  exceptions       ReconciliationException[]
+
+  @@index([status, day], map: "reconciliation_days_status_idx")
+  @@index([closedById], map: "reconciliation_days_closed_by_idx")
+  @@map("reconciliation_days")
+}
+
+model ReconciliationException {
+  id           String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  day          DateTime          @db.Date
+  dayRow       ReconciliationDay @relation(fields: [day], references: [day], onDelete: Restrict, onUpdate: Restrict)
+  reference    String            @db.VarChar(160)
+  direction    String            @db.VarChar(3)
+  source       String            @db.VarChar(12)
+  kind         String            @db.VarChar(20)
+  reason       String            @db.VarChar(300)
+  paystackKobo BigInt?           @map("paystack_kobo")
+  oursKobo     BigInt?           @map("ours_kobo")
+  userId       String?           @map("user_id") @db.Uuid
+  status       String            @default("open") @db.VarChar(10)
+  note         String?           @db.VarChar(500)
+  resolvedById String?           @map("resolved_by_id") @db.Uuid
+  resolvedAt   DateTime?         @map("resolved_at") @db.Timestamptz(3)
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime          @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([day, reference, kind])
+  @@index([day, status, id], map: "reconciliation_exceptions_day_idx")
+  @@index([status, day], map: "reconciliation_exceptions_status_idx")
+  @@index([userId], map: "reconciliation_exceptions_user_idx")
+  @@index([resolvedById], map: "reconciliation_exceptions_resolver_idx")
+  @@map("reconciliation_exceptions")
+}

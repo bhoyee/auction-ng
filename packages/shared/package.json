@@ -69,7 +69,8 @@
     "./buyer-messages": "./src/buyer-messages.ts",
     "./email-groups": "./src/email-groups.ts",
     "./expenses": "./src/expenses.ts",
-    "./finance-overview": "./src/finance-overview.ts"
+    "./finance-overview": "./src/finance-overview.ts",
+    "./reconciliation": "./src/reconciliation.ts"
   },
   "scripts": {
     "build": "tsc --outDir dist",

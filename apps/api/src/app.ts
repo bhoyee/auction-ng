@@ -110,6 +110,11 @@ import { ExpenseController } from './expenses/expense-controller';
 import { ExpenseService } from './expenses/expense-service';
 import { FinanceOverviewController } from './finance/finance-overview-controller';
 import { FinanceOverviewService } from './finance/finance-overview-service';
+import {
+  ReconciliationController,
+  ReconciliationJobController,
+} from './reconciliation/reconciliation-controller';
+import { ReconciliationService } from './reconciliation/reconciliation-service';
 import { DiskCheckService } from './alerts/disk-check';
 import { RiskScanService } from './risk/risk-scan';
 import {
@@ -276,6 +281,8 @@ export async function createApi(
       DiskCheckController,
       ExpenseController,
       FinanceOverviewController,
+      ReconciliationController,
+      ReconciliationJobController,
       LotsAdminController,
       BatchController,
       BatchMaintenanceController,
@@ -343,6 +350,12 @@ export async function createApi(
       {
         provide: FinanceOverviewService,
         useFactory: (s: StaffAdminService) => new FinanceOverviewService(s),
+        inject: [StaffAdminService],
+      },
+      {
+        provide: ReconciliationService,
+        useFactory: (s: StaffAdminService) =>
+          new ReconciliationService(s, payments, provider),
         inject: [StaffAdminService],
       },
       {
