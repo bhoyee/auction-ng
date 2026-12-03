@@ -1,29 +1,68 @@
 import {
+  ledgerEntrySchema,
+  ledgerIntegritySchema,
   ledgerPageSchema,
+  ledgerSummarySchema,
+  walletPageSchema,
   type LedgerQuery,
+  type WalletEntriesQuery,
 } from '@auction-ng/shared/ledger-explorer';
 import { apiErrorFromResponse } from './auth';
 
-// Ledger explorer (Finance part 4b, 2026-12-03). Read-only.
+// Finance › Wallets and ledger and one buyer's wallet (2026-12-03).
 export function createLedgerExplorerClient(
   baseUrl: string,
   credentials: { accessToken: string; deviceId: string },
 ) {
+  const call = async <T>(
+    path: string,
+    schema: { parse(value: unknown): T },
+    query: Record<string, unknown> = {},
+    method: 'GET' | 'POST' = 'GET',
+  ): Promise<T> => {
+    const url = new URL(path, baseUrl);
+    for (const [k, v] of Object.entries(query))
+      if (v !== undefined && v !== '' && !(Array.isArray(v) && !v.length))
+        url.searchParams.set(k, Array.isArray(v) ? v.join(',') : String(v));
+    const response = await fetch(url, {
+      method,
+      headers: {
+        Authorization: `Bearer ${credentials.accessToken}`,
+        'X-Device-Id': credentials.deviceId,
+      },
+      // The integrity checks read the whole ledger; give them time.
+      signal: AbortSignal.timeout(method === 'POST' ? 600_000 : 30_000),
+      cache: 'no-store',
+    });
+    if (!response.ok) throw await apiErrorFromResponse(response);
+    return schema.parse(await response.json());
+  };
   return {
-    list: async (query: LedgerQuery = {}) => {
-      const url = new URL('/admin/finance/ledger', baseUrl);
-      for (const [k, v] of Object.entries(query))
-        if (v !== undefined && v !== '') url.searchParams.set(k, String(v));
-      const response = await fetch(url, {
-        headers: {
-          Authorization: `Bearer ${credentials.accessToken}`,
-          'X-Device-Id': credentials.deviceId,
-        },
-        signal: AbortSignal.timeout(30_000),
-        cache: 'no-store',
-      });
-      if (!response.ok) throw await apiErrorFromResponse(response);
-      return ledgerPageSchema.parse(await response.json());
-    },
+    summary: () => call('/admin/finance/ledger/summary', ledgerSummarySchema),
+    list: (query: LedgerQuery = {}) =>
+      call('/admin/finance/ledger', ledgerPageSchema, query),
+    entry: (id: string) =>
+      call(
+        `/admin/finance/ledger/entries/${encodeURIComponent(id)}`,
+        ledgerEntrySchema,
+      ),
+    runChecks: () =>
+      call(
+        '/admin/finance/ledger/integrity/run',
+        ledgerIntegritySchema,
+        {},
+        'POST',
+      ),
+    wallet: (id: string) =>
+      call(
+        `/admin/finance/wallets/${encodeURIComponent(id)}`,
+        walletPageSchema,
+      ),
+    walletEntries: (id: string, query: WalletEntriesQuery = {}) =>
+      call(
+        `/admin/finance/wallets/${encodeURIComponent(id)}/entries`,
+        ledgerPageSchema,
+        query,
+      ),
   };
 }

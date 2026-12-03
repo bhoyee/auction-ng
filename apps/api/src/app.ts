@@ -110,8 +110,13 @@ import { ExpenseController } from './expenses/expense-controller';
 import { ExpenseService } from './expenses/expense-service';
 import { FinanceOverviewController } from './finance/finance-overview-controller';
 import { FinanceOverviewService } from './finance/finance-overview-service';
-import { LedgerExplorerController } from './finance/ledger-explorer-controller';
-import { LedgerExplorerService } from './finance/ledger-explorer-service';
+import {
+  LedgerMaintenanceController,
+  WalletLedgerController,
+  WalletPageController,
+} from './finance/wallet-ledger-controller';
+import { WalletLedgerService } from './finance/wallet-ledger-service';
+import { LedgerIntegrityService } from './finance/ledger-integrity-service';
 import {
   ReconciliationController,
   ReconciliationJobController,
@@ -283,7 +288,9 @@ export async function createApi(
       DiskCheckController,
       ExpenseController,
       FinanceOverviewController,
-      LedgerExplorerController,
+      WalletLedgerController,
+      WalletPageController,
+      LedgerMaintenanceController,
       ReconciliationController,
       ReconciliationJobController,
       LotsAdminController,
@@ -356,8 +363,13 @@ export async function createApi(
         inject: [StaffAdminService],
       },
       {
-        provide: LedgerExplorerService,
-        useFactory: (s: StaffAdminService) => new LedgerExplorerService(s),
+        provide: WalletLedgerService,
+        useFactory: (s: StaffAdminService) => new WalletLedgerService(s),
+        inject: [StaffAdminService],
+      },
+      {
+        provide: LedgerIntegrityService,
+        useFactory: (s: StaffAdminService) => new LedgerIntegrityService(s),
         inject: [StaffAdminService],
       },
       {
