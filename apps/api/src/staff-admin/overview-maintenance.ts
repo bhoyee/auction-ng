@@ -29,6 +29,8 @@ export class OverviewMaintenance {
             'metrics_daily',
             'analytics_category_daily',
             'analytics_bidder_daily',
+            'finance_monthly',
+            'finance_wallet_float',
           ])
             await tx.$executeRawUnsafe(
               'REFRESH MATERIALIZED VIEW CONCURRENTLY ' + name,

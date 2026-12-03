@@ -79,3 +79,4 @@ export * from './buyer-detail';
 export * from './buyer-messages';
 export * from './email-groups';
 export * from './expenses';
+export * from './finance-overview';

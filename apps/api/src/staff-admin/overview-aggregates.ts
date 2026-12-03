@@ -1,14 +1,21 @@
 import {
+  FINANCE_CHART_MONTHS,
+  financePnl,
   fromLedgerKobo,
   overviewDataSchema,
   overviewResponseSchema,
   recoveryPercent,
   shiftDay,
+  shiftMonth,
   type OverviewData,
   type OverviewQuery,
   type OverviewWidget,
 } from '@auction-ng/shared';
 import { COST_SQL } from '../batches/batch-recalc';
+import {
+  readExpenseMonths,
+  readFinanceMonths,
+} from '../finance/finance-overview-service';
 import type { Prisma } from '../generated/prisma/client';
 import { z } from 'zod';
 const snapshotPayload = z
@@ -189,8 +196,37 @@ export async function readAggregateOverview(
     return unavailable(
       'Analytics are preparing their first snapshot. They will appear automatically.',
     );
-  if (widget === 'monthly-finance')
-    return unavailable('Expense records have not been implemented yet.');
+  // Net revenue from the finance read model, expenses from their own tables.
+  if (widget === 'monthly-finance') {
+    if (!snapshot.metricsAt)
+      return unavailable(
+        'Historical aggregates are preparing. They will appear automatically.',
+      );
+    const to = query.to.slice(0, 7);
+    const from = shiftMonth(to, 1 - FINANCE_CHART_MONTHS);
+    const months = new Map(
+      (await readFinanceMonths(tx, from, to)).map((m) => [m.month, m]),
+    );
+    const spend = await readExpenseMonths(tx, from, to);
+    return overviewResponseSchema.parse({
+      widget,
+      mode: 'aggregate',
+      updatedAt: snapshot.metricsAt.toISOString(),
+      data: {
+        ...empty(),
+        series: Array.from({ length: FINANCE_CHART_MONTHS }, (_, i) => {
+          const month = shiftMonth(from, i);
+          const row = months.get(month);
+          return {
+            day: month,
+            value: row ? number(financePnl(row, 0n).netRevenue) : 0,
+            previous: null,
+            extra: number(spend.get(month) ?? 0n),
+          };
+        }),
+      },
+    });
+  }
   // From inventory batches: kept up to date by the batch recalculation job.
   if (widget === 'stock-age' || widget === 'supplier-recovery') {
     const rows =
