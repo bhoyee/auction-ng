@@ -450,6 +450,60 @@ it('counts a top-up the ledger credited before its payment was marked credited',
   expect((await withdraw(f)).status).toBe('review');
 });
 
+it('two browsers racing to cash out one unspent top-up get one withdrawal, and it waits for review', async () => {
+  const f = await buyer({ topupKobo: 1_000_000n });
+  // A second browser: its own session and device.
+  const other = await ledger.db.authSession.create({
+    data: {
+      userId: f.user.id,
+      buyerMfa: true,
+      familyId: randomUUID(),
+      deviceHash: randomBytes(32).toString('hex'),
+      client: 'web',
+      accessHash: randomBytes(32).toString('hex'),
+      refreshHash: randomBytes(32).toString('hex'),
+      accessExpiresAt: new Date(Date.now() + 900000),
+      expiresAt: new Date(Date.now() + 900000),
+    },
+  });
+  const race = (sessionId: string) =>
+    (async () => {
+      const draft = await service.start(f.user.id, sessionId, {
+        bankId: f.bank.id,
+        amountKobo: 100000,
+        acceptedTotalKobo: service.quote(100000).totalKobo,
+        password: 'Example-password-384!',
+        idempotencyKey: randomUUID(),
+      });
+      const row = await ledger.db.withdrawal.findUniqueOrThrow({
+        where: { id: draft.id },
+      });
+      const code = decryptPii(
+        Buffer.from(row.codeCiphertext),
+        'withdrawal-code',
+      );
+      return service.confirm(f.user.id, sessionId, { id: draft.id, code });
+    })().then(
+      (r) => r.status,
+      () => 'refused',
+    );
+  const results = await Promise.all(
+    [f.session.id, other.id, f.session.id, other.id].map(race),
+  );
+  expect(results.filter((r) => r === 'review')).toHaveLength(1);
+  expect(results.filter((r) => r === 'refused')).toHaveLength(3);
+  expect(
+    await ledger.db.withdrawal.count({
+      where: { userId: f.user.id, status: { not: 'draft' } },
+    }),
+  ).toBe(1);
+  expect(
+    await ledger.db.withdrawal.count({
+      where: { userId: f.user.id, status: { in: ['queued', 'processing'] } },
+    }),
+  ).toBe(0);
+});
+
 it('holds a withdrawal after bidding without winning: bids are not spending', async () => {
   const f = await buyer({ topupKobo: 1_000_000n });
   await bid(f.user.id);
