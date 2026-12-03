@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { ApiError } from '../packages/api-client/src/auth';
 
 vi.stubGlobal('window', { dispatchEvent: () => true });
-const { fieldErrors } = await import('../apps/admin/app/batches/batch-ui');
+const { fieldErrors } = await import('../apps/admin/app/batches/field-errors');
 
 // A definite server answer must never read as a connection problem
 // (owner, 2026-12-03: approving a held withdrawal said "check your connection").
