@@ -67,6 +67,9 @@ env.SUPPORT_EMAIL ||= 'hello@giddydeal.ng';
 env.CONTACT_INBOX_EMAIL ||= env.SUPPORT_EMAIL;
 env.STAFF_WEB_ORIGINS ||= 'http://localhost:3301';
 env.PAYMENT_RETURN_ORIGIN ||= 'http://localhost:3300';
+// Paystack test mode resolves only 3 real bank accounts a day; offer its
+// test bank (001) locally so bank checks keep working (2026-12-03).
+env.PAYSTACK_TEST_BANK ||= 'true';
 // Without R2 settings, lot photos are kept on this computer (development
 // only; the API refuses this in production).
 if (!env.R2_ACCOUNT_ID)

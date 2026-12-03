@@ -153,6 +153,12 @@ export class PaystackProvider implements PaymentProvider {
   constructor(
     private readonly secret: string,
     private readonly fetcher: typeof fetch = fetch,
+    /**
+     * Local development only: offer Paystack's test bank (001), which test
+     * mode resolves without the 3-a-day limit on real banks. Never shown in
+     * production (2026-12-03).
+     */
+    private readonly options: { testBank?: boolean } = {},
   ) {
     if (!/^sk_test_[A-Za-z0-9]+$/.test(secret))
       throw new Error('Only a Paystack test secret key is allowed.');
@@ -183,6 +189,15 @@ export class PaystackProvider implements PaymentProvider {
         },
       );
       if (allowMissing && response.status === 404) return null;
+      // Paystack couldn't find the account: the buyer can fix this, so it
+      // isn't reported as our failure.
+      if (
+        path.startsWith('/bank/resolve?') &&
+        (response.status === 400 || response.status === 422)
+      )
+        throw new BadRequestException(
+          'We couldn’t find that account. Check the bank and the account number.',
+        );
       if (!response.ok) {
         if (path === '/transfer' && response.status === 400) {
           const failure = z
@@ -204,7 +219,11 @@ export class PaystackProvider implements PaymentProvider {
         .parse(await response.json());
       return includeMeta ? parsed : parsed.data;
     } catch (error) {
-      if (error instanceof PayoutSetupError) throw error;
+      if (
+        error instanceof PayoutSetupError ||
+        error instanceof BadRequestException
+      )
+        throw error;
       throw new ServiceUnavailableException(
         'Bank transfer service is unavailable. Try again later.',
       );
@@ -246,10 +265,19 @@ export class PaystackProvider implements PaymentProvider {
         }),
       })
       .parse(await this.request(`/bank?${query}`, undefined, false, true));
+    const testBank =
+      this.options.testBank &&
+      process.env.NODE_ENV !== 'production' &&
+      !page.cursor
+        ? [{ name: 'Paystack test bank (local testing only)', code: '001' }]
+        : [];
     return paymentBankPageSchema.parse({
-      items: raw.data
-        .filter((bank) => bank.active && !bank.is_deleted)
-        .map((bank) => ({ name: bank.name, code: bank.code })),
+      items: [
+        ...testBank,
+        ...raw.data
+          .filter((bank) => bank.active && !bank.is_deleted)
+          .map((bank) => ({ name: bank.name, code: bank.code })),
+      ].slice(0, page.limit),
       nextCursor: raw.meta.next
         ? Buffer.from(raw.meta.next).toString('base64url')
         : null,

@@ -9,6 +9,8 @@ import { ledgerHttpError } from '../ledger/ledger-errors';
 import {
   PURCHASE_UNLOCK_REQUIRED,
   storageErrorCodeSchema,
+  withdrawalConflictCode,
+  withdrawalConflictMessages,
 } from '@auction-ng/shared';
 
 @Catch()
@@ -79,6 +81,11 @@ export class SafeExceptionFilter implements ExceptionFilter {
             message: detail.message.slice(0, 300),
           }
         : undefined;
+    // Withdrawal conflicts with fixed buyer messages (owner, 2026-12-03).
+    const withdrawalConflict =
+      status === 409 && detail && typeof detail === 'object' && 'code' in detail
+        ? withdrawalConflictCode(detail.code)
+        : undefined;
     const storageCode =
       status === 409 && detail && typeof detail === 'object' && 'code' in detail
         ? storageErrorCodeSchema.safeParse(detail.code).data
@@ -98,6 +105,9 @@ export class SafeExceptionFilter implements ExceptionFilter {
               ? 'Check your authenticator or unused recovery code.'
               : undefined) ??
           unlock?.message ??
+          (withdrawalConflict
+            ? withdrawalConflictMessages[withdrawalConflict]
+            : undefined) ??
           fieldError?.message ??
           ledger?.message ??
           messages[status] ??
@@ -106,13 +116,15 @@ export class SafeExceptionFilter implements ExceptionFilter {
           ? { code: factorCode }
           : unlock
             ? { code: unlock.code }
-            : fieldError
-              ? { code: fieldError.code, field: fieldError.field }
-              : storageCode
-                ? { code: storageCode }
-                : ledger
-                  ? { code: ledger.code }
-                  : {}),
+            : withdrawalConflict
+              ? { code: withdrawalConflict }
+              : fieldError
+                ? { code: fieldError.code, field: fieldError.field }
+                : storageCode
+                  ? { code: storageCode }
+                  : ledger
+                    ? { code: ledger.code }
+                    : {}),
       }),
     );
   }

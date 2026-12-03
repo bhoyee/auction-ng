@@ -31,6 +31,9 @@ const prebidDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const cancellationDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const withdrawalsDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const riskDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
+// A Buy Now fixture needs a bid-engine runtime, which turns on bid fences
+// for the whole database, so it gets its own.
+const riskBuyNowDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 // Buyers list counts every buyer, so it has a database of its own.
 const buyersAdminDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const buyerDetailDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
@@ -77,6 +80,7 @@ try {
   await pool.query(`CREATE DATABASE "${cancellationDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${withdrawalsDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${riskDatabaseName}"`);
+  await pool.query(`CREATE DATABASE "${riskBuyNowDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${buyersAdminDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${buyerDetailDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${emailGroupsDatabaseName}"`);
@@ -127,6 +131,7 @@ feesUrl.pathname = `/${feesDatabaseName}`;
 controlsUrl.pathname = `/${controlsDatabaseName}`;
 const withdrawalsUrl = new URL(adminUrl);
 const riskUrl = new URL(adminUrl);
+const riskBuyNowUrl = new URL(adminUrl);
 const buyersAdminUrl = new URL(adminUrl);
 const buyerDetailUrl = new URL(adminUrl);
 const emailGroupsUrl = new URL(adminUrl);
@@ -175,6 +180,7 @@ staffIdleUrl.pathname = `/${staffIdleDatabaseName}`;
 buyerIdleUrl.pathname = `/${buyerIdleDatabaseName}`;
 withdrawalsUrl.pathname = `/${withdrawalsDatabaseName}`;
 riskUrl.pathname = `/${riskDatabaseName}`;
+riskBuyNowUrl.pathname = `/${riskBuyNowDatabaseName}`;
 buyersAdminUrl.pathname = `/${buyersAdminDatabaseName}`;
 buyerDetailUrl.pathname = `/${buyerDetailDatabaseName}`;
 emailGroupsUrl.pathname = `/${emailGroupsDatabaseName}`;
@@ -199,6 +205,7 @@ const env = {
   CANCELLATION_TEST_DATABASE_URL: cancellationUrl.href,
   WITHDRAWALS_TEST_DATABASE_URL: withdrawalsUrl.href,
   RISK_TEST_DATABASE_URL: riskUrl.href,
+  RISK_BUY_NOW_TEST_DATABASE_URL: riskBuyNowUrl.href,
   BUYERS_ADMIN_TEST_DATABASE_URL: buyersAdminUrl.href,
   BUYER_DETAIL_TEST_DATABASE_URL: buyerDetailUrl.href,
   EMAIL_GROUPS_TEST_DATABASE_URL: emailGroupsUrl.href,
@@ -318,6 +325,7 @@ for (const url of [
   controlsUrl,
   withdrawalsUrl,
   riskUrl,
+  riskBuyNowUrl,
   buyersAdminUrl,
   buyerDetailUrl,
   emailGroupsUrl,

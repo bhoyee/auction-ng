@@ -5,7 +5,10 @@ import dynamic from 'next/dynamic';
 import { createWithdrawalClient } from '@auction-ng/api-client/withdrawals';
 import { ApiError } from '@auction-ng/api-client/auth';
 import { formatNaira } from '@auction-ng/shared/money';
-import { canCancelWithdrawal } from '@auction-ng/shared/withdrawal-schemas';
+import {
+  canCancelWithdrawal,
+  isUnfinishedWithdrawal,
+} from '@auction-ng/shared/withdrawal-schemas';
 import { Button } from '@auction-ng/ui/web/button';
 import { Dialog } from '@auction-ng/ui/web/dialog';
 import { Input } from '@auction-ng/ui/web/input';
@@ -25,6 +28,11 @@ import {
 } from '@auction-ng/ui/web/wallet-workspace';
 import { apiUrl, useBuyer } from '../lib/session';
 import { useWalletRead } from '../lib/wallet-read';
+import {
+  forgetWithdrawalKey,
+  savedWithdrawalKey,
+  withdrawalError,
+} from '../lib/withdrawal-errors';
 type Client = ReturnType<typeof createWithdrawalClient>;
 type Receipt = Awaited<ReturnType<Client['get']>>;
 const labels: Record<Receipt['status'], string> = {
@@ -104,6 +112,14 @@ export function WalletWithdrawals({
   const requestKey = useRef<string | undefined>(undefined),
     currentOwner = useRef(tokens?.user.id);
   currentOwner.current = tokens?.user.id;
+  const [inProgress, setInProgress] = useState(false);
+  const storage = () =>
+    typeof window === 'undefined' ? undefined : window.sessionStorage;
+  /** A finished or abandoned request: the next one gets a new key. */
+  function resetRequest() {
+    requestKey.current = undefined;
+    forgetWithdrawalKey(storage(), currentOwner.current);
+  }
   useEffect(() => {
     setFactorStep(false);
     setFactor({ method: 'authenticator', code: '' });
@@ -153,6 +169,7 @@ export function WalletWithdrawals({
     if (busy) return;
     setBusy(true);
     setMessage('');
+    setInProgress(false);
     const owner = tokens?.user.id;
     try {
       await work();
@@ -171,27 +188,34 @@ export function WalletWithdrawals({
         );
         return;
       }
-      if (currentOwner.current === owner)
-        setMessage(
-          error instanceof ApiError && error.status === 429
-            ? 'Too many attempts. Please wait before trying again.'
-            : error instanceof ApiError && error.status === 422
-              ? 'Insufficient funds. Your available balance must cover the withdrawal amount, transfer fee and any applicable levy. Enter a lower amount or add funds.'
-              : error instanceof ApiError && error.status === 400
-                ? 'Check your bank details or withdrawal code and try again.'
-                : error instanceof ApiError && error.status === 401
-                  ? 'Check your password or sign in again.'
-                  : error instanceof ApiError && error.status === 409
-                    ? (conflictMessage ??
-                      'Check your available funds, daily limit and verification details before retrying.')
-                    : 'The request could not be confirmed. Check your connection and retry this same withdrawal.',
-        );
+      if (currentOwner.current === owner) {
+        const shown = withdrawalError(error, conflictMessage);
+        setMessage(shown.message);
+        setInProgress(shown.inProgress);
+      }
     } finally {
       if (currentOwner.current === owner) setBusy(false);
     }
   }
+  /** Opens the buyer's unfinished withdrawal, to finish or cancel it. */
+  function showUnfinished() {
+    const open = history?.items.find((item) =>
+      isUnfinishedWithdrawal({ ...item, attempts: 0 }),
+    );
+    setMessage('');
+    setInProgress(false);
+    setQuote(undefined);
+    if (open) setReceipt(open);
+    else snapshot.reload();
+  }
   function received(value: Receipt) {
     if (currentOwner.current !== tokens?.user.id) return;
+    // Once it can't be confirmed any more, the next attempt is a new one.
+    if (
+      !isUnfinishedWithdrawal({ ...value, attempts: 0 }) ||
+      value.status !== 'draft'
+    )
+      forgetWithdrawalKey(storage(), tokens?.user.id);
     setReceipt(value);
     setPassword('');
     snapshot.reload();
@@ -250,7 +274,7 @@ export function WalletWithdrawals({
     ) {
       setReceipt(undefined);
       setQuote(undefined);
-      requestKey.current = undefined;
+      resetRequest();
     }
     if (overview.bankChange?.status === 'verifying') {
       setChangeOpen(true);
@@ -548,6 +572,11 @@ export function WalletWithdrawals({
           {message && (
             <Toast tone="error" emphasis onClose={() => setMessage('')}>
               {message}
+              {inProgress && (
+                <Button variant="ghost" size="small" onClick={showUnfinished}>
+                  View it
+                </Button>
+              )}
             </Toast>
           )}
           {receipt && receipt.status !== 'draft' ? (
@@ -635,7 +664,7 @@ export function WalletWithdrawals({
                   setReceipt(undefined);
                   setQuote(undefined);
                   setCode('');
-                  requestKey.current = undefined;
+                  resetRequest();
                 }}
               >
                 Start a new withdrawal
@@ -669,7 +698,7 @@ export function WalletWithdrawals({
                 onAmountChange={(value) => {
                   setAmount(value);
                   setQuote(undefined);
-                  requestKey.current = undefined;
+                  resetRequest();
                 }}
                 disabled={busy || !overview?.enabled || snapshot.error}
               />
@@ -733,7 +762,14 @@ export function WalletWithdrawals({
                     onClick={() =>
                       void action(async () => {
                         if (!overview?.bank) return;
-                        requestKey.current ??= crypto.randomUUID();
+                        requestKey.current ??= savedWithdrawalKey(
+                          storage(),
+                          tokens?.user.id ?? '',
+                          {
+                            bankId: overview.bank.id,
+                            amountKobo: quote.amountKobo,
+                          },
+                        );
                         const value = await clientCall((client) =>
                           client.start({
                             bankId: overview.bank?.id ?? '',
@@ -759,7 +795,7 @@ export function WalletWithdrawals({
               onClick={() => {
                 setReceipt(undefined);
                 setQuote(undefined);
-                requestKey.current = undefined;
+                resetRequest();
                 setOpen(false);
               }}
             >

@@ -19,6 +19,16 @@ import {
   withdrawalSchema,
   withdrawalStartSchema,
   canCancelWithdrawal,
+  isUnfinishedWithdrawal,
+  WITHDRAWAL_CODE_ATTEMPTS,
+  WITHDRAWAL_IN_FLIGHT,
+  WITHDRAWAL_IN_PROGRESS,
+  BVN_ALREADY_LINKED,
+  BANK_ACCOUNT_ALREADY_LINKED,
+  WITHDRAWAL_ACCOUNT_HELD,
+  WITHDRAWAL_BUYER_SUSPENDED,
+  withdrawalConflictMessages,
+  withdrawalInProgressMessage,
 } from '@auction-ng/shared';
 import type { Withdrawal, Prisma } from '../generated/prisma/client';
 import { LedgerService } from '../ledger/ledger-service';
@@ -58,6 +68,42 @@ import { WalletControlsService } from '../payments/wallet-controls-service';
 import { checkWithdrawal } from '../risk/risk-engine';
 export class WithdrawalService {
   readonly bankChanges: BankChangeService;
+  /** Refuses while another of the buyer's withdrawals is unfinished. */
+  private async onlyOne(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    /** Confirming: only money already held or being sent blocks it. */
+    confirming?: string,
+  ) {
+    const now = new Date();
+    const open = await tx.withdrawal.findMany({
+      where: {
+        userId,
+        ...(confirming
+          ? {
+              id: { not: confirming },
+              status: { in: [...WITHDRAWAL_IN_FLIGHT] },
+            }
+          : {
+              OR: [
+                {
+                  status: 'draft',
+                  expiresAt: { gt: now },
+                  attempts: { lt: WITHDRAWAL_CODE_ATTEMPTS },
+                },
+                { status: { in: [...WITHDRAWAL_IN_FLIGHT] } },
+              ],
+            }),
+      },
+      select: { status: true, expiresAt: true, attempts: true },
+      take: 1,
+    });
+    if (open.some((r) => isUnfinishedWithdrawal(r, now)))
+      throw new ConflictException({
+        code: WITHDRAWAL_IN_PROGRESS,
+        message: withdrawalInProgressMessage,
+      });
+  }
   private async notify(
     tx: Prisma.TransactionClient,
     row: Withdrawal,
@@ -270,6 +316,9 @@ export class WithdrawalService {
         );
       return this.retryBank(userId);
     }
+    const bvnHash = hashPii(value.bvn, 'bvn');
+    // Before Paystack, so a refused attempt costs no bank check (2026-12-03).
+    await this.notLinkedElsewhere(userId, bvnHash, accountHash);
     const resolved = await provider.resolvePayoutAccount(
       value.bankCode,
       value.accountNumber,
@@ -283,33 +332,73 @@ export class WithdrawalService {
       throw new BadRequestException(
         'Use the names registered to your bank account and BVN.',
       );
-    const bank = await this.ledger.db.$transaction(async (tx) => {
-      await tx.user.update({
-        where: { id: userId },
-        data: {
-          bvnHash: hashPii(value.bvn, 'bvn'),
-          bvnCiphertext: encryptPii(value.bvn, 'bvn'),
-        },
+    const bank = await this.ledger.db
+      .$transaction(async (tx) => {
+        await tx.user.update({
+          where: { id: userId },
+          data: {
+            bvnHash,
+            bvnCiphertext: encryptPii(value.bvn, 'bvn'),
+          },
+        });
+        return tx.withdrawalBank.create({
+          data: {
+            userId,
+            accountHash,
+            detailsCiphertext: encryptPii(
+              JSON.stringify({
+                bankCode: value.bankCode,
+                accountNumber: value.accountNumber,
+                accountName: resolved.accountName,
+                bankName: resolved.bankName,
+                firstName: value.firstName,
+                lastName: value.lastName,
+              }),
+              'withdrawal-bank',
+            ),
+          },
+        });
+      })
+      .catch(async (error: unknown) => {
+        // Another buyer saved the same BVN or account in the meantime.
+        if (
+          typeof error === 'object' &&
+          error !== null &&
+          'code' in error &&
+          error.code === 'P2002'
+        )
+          await this.notLinkedElsewhere(userId, bvnHash, accountHash);
+        throw error;
       });
-      return tx.withdrawalBank.create({
-        data: {
-          userId,
-          accountHash,
-          detailsCiphertext: encryptPii(
-            JSON.stringify({
-              bankCode: value.bankCode,
-              accountNumber: value.accountNumber,
-              accountName: resolved.accountName,
-              bankName: resolved.bankName,
-              firstName: value.firstName,
-              lastName: value.lastName,
-            }),
-            'withdrawal-bank',
-          ),
-        },
-      });
-    });
     return this.retryBank(bank.userId);
+  }
+  /** One BVN and one bank account per buyer; refusals carry no penalty. */
+  private async notLinkedElsewhere(
+    userId: string,
+    bvnHash: string,
+    accountHash: string,
+  ) {
+    const db = this.ledger.db;
+    const [bvnOwner, accountOwner] = await Promise.all([
+      db.user.findFirst({
+        where: { bvnHash, id: { not: userId } },
+        select: { id: true },
+      }),
+      db.withdrawalBank.findFirst({
+        where: { accountHash, userId: { not: userId } },
+        select: { id: true },
+      }),
+    ]);
+    const code = bvnOwner
+      ? BVN_ALREADY_LINKED
+      : accountOwner
+        ? BANK_ACCOUNT_ALREADY_LINKED
+        : undefined;
+    if (code)
+      throw new ConflictException({
+        code,
+        message: withdrawalConflictMessages[code],
+      });
   }
   async retryBank(userId: string) {
     const provider = this.available(),
@@ -452,12 +541,20 @@ export class WithdrawalService {
     const wallet = await this.ledger.db.wallet.findUniqueOrThrow({
       where: { userId },
     });
+    // Bound to the sign-in chain, not the session row: a page reload
+    // refreshes the session (new row, same family), and the buyer's retry of
+    // the same withdrawal must still match it (2026-12-03).
+    const session = await this.ledger.db.authSession.findFirst({
+      where: { id: sessionId, userId },
+      select: { familyId: true },
+    });
+    if (!session) throw new UnauthorizedException();
     const requestHash = hashPii(
       JSON.stringify([
         value.bankId,
         value.amountKobo,
         value.acceptedTotalKobo,
-        sessionId,
+        session.familyId,
       ]),
       'withdrawal-request',
     );
@@ -478,6 +575,9 @@ export class WithdrawalService {
           );
         return prior;
       }
+      // One withdrawal in progress at a time (owner, 2026-12-03). The user
+      // row lock above serialises this with every other start and confirm.
+      await this.onlyOne(tx, userId);
       await new WalletControlsService(this.ledger).assertNew(tx, 'withdrawals');
       await this.bankChanges.noVerification(tx, userId);
       const currentBank = await tx.withdrawalBank.findFirst({
@@ -582,6 +682,8 @@ export class WithdrawalService {
           throw new ForbiddenException();
       }
       if (row.status !== 'draft') return { row };
+      // Backstop for drafts made before the rule: never two held or sent.
+      await this.onlyOne(tx, userId, row.id);
       await this.bankChanges.noVerification(tx, userId);
       if (
         row.expiresAt <= new Date() ||
@@ -1060,13 +1162,15 @@ export class WithdrawalService {
           }),
         ]);
         if (owner.status !== 'active')
-          throw new ConflictException(
-            'This buyer is suspended. Reject the withdrawal to return the money to their wallet, or reactivate the account first.',
-          );
+          throw new ConflictException({
+            code: WITHDRAWAL_BUYER_SUSPENDED,
+            message: withdrawalConflictMessages[WITHDRAWAL_BUYER_SUSPENDED],
+          });
         if (risk?.withdrawalsHeldAt)
-          throw new ConflictException(
-            'Withdrawals are on hold for this account. Release the hold in Fraud and risk before approving.',
-          );
+          throw new ConflictException({
+            code: WITHDRAWAL_ACCOUNT_HELD,
+            message: withdrawalConflictMessages[WITHDRAWAL_ACCOUNT_HELD],
+          });
       }
       if (!approve) {
         if (!row.holdId) throw new ConflictException();

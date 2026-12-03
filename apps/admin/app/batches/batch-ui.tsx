@@ -6,6 +6,7 @@ import {
   type BatchStatus,
 } from '@auction-ng/shared';
 import { ApiError } from '@auction-ng/api-client/auth';
+import { reportExpiry } from './field-errors';
 import { Button } from '@auction-ng/ui/web/button';
 
 /** ₦4.6M from ₦100,000 up; exact below that. Negative uses a real minus. */
@@ -181,28 +182,7 @@ export function useBatchLoad<T>(
   };
 }
 
-export function reportExpiry(failure: unknown) {
-  if (failure instanceof ApiError && failure.status === 401)
-    window.dispatchEvent(new Event('giddydeal:staff-unauthorized'));
-  // An answer this page couldn't read may mean a newer deploy (2026-12-02).
-  if (!(failure instanceof ApiError))
-    window.dispatchEvent(new Event('giddydeal:staff-version-check'));
-}
-/** Messages for a form: next to a field when the server named one. */
-export function fieldErrors(failure: unknown): Record<string, string> {
-  reportExpiry(failure);
-  if (failure instanceof ApiError) {
-    if (failure.code === 'FIELD_ERROR' && failure.field && failure.detail)
-      return { [failure.field]: failure.detail };
-    if (failure.status === 403)
-      return { form: 'Your role can’t do this. Ask an admin.' };
-    if (failure.status === 429)
-      return { form: 'Too many changes at once. Wait a moment and try again.' };
-  }
-  return {
-    form: 'This couldn’t be confirmed. Check your connection and try again; nothing is saved twice.',
-  };
-}
+export { fieldErrors, reportExpiry } from './field-errors';
 
 export function LoadState({
   error,
