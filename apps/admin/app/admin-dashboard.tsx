@@ -71,12 +71,11 @@ import { LotSetupWorkspace } from './lot-setup/workspace';
 import { lotSetupTabs, type LotSetupTab } from '@auction-ng/shared';
 import { StaffPersonalSettings } from './staff-personal-settings';
 import { StaffLiveStatus } from './staff-live-status';
-import { STAFF_VERSION_CHECK } from './staff-version';
+import { askStaffVersionCheck } from './staff-version';
 function errorText(cause: unknown) {
   // Not an answer from the API: no connection, or this page is older than
   // the server after a deploy. The version check offers a reload.
-  if (!(cause instanceof ApiError))
-    window.dispatchEvent(new Event(STAFF_VERSION_CHECK));
+  if (!(cause instanceof ApiError)) askStaffVersionCheck();
   // A plain-language reason the API chose to show (FIELD_ERROR "form").
   if (cause instanceof ApiError && cause.code === 'FIELD_ERROR' && cause.detail)
     return cause.detail;
@@ -137,6 +136,9 @@ function useStaffRead<T>(
           window.dispatchEvent(new Event('giddydeal:staff-unauthorized'));
           return;
         }
+        // Not an answer from the API: maybe this page is older than the
+        // server after a deploy, so the reload bar can show.
+        if (!(cause instanceof ApiError)) askStaffVersionCheck();
         if (active && transient(cause)) {
           // A background refresh that misses keeps the last good data on
           // screen with no red message (owner request 2026-11-30): after a
