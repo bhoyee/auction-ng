@@ -2299,11 +2299,13 @@ describe('Refunds and payouts: withdrawal approval (owner 2026-12-04)', () => {
   it('commits the claim before calling Paystack, so a sent payout never looks unsent', async () => {
     const f = await fixture(),
       row = await confirmed(f);
-    let seen: { status: string; attemptedAt: Date | null } | null = null;
+    const seen: { row: { status: string; attemptedAt: Date | null } | null } = {
+      row: null,
+    };
     onSend = async (reference) => {
       // While the send is in flight, another connection already sees the
       // payout as attempted: a rollback of the send transaction can't undo it.
-      seen = await ledger.db.withdrawal.findFirst({
+      seen.row = await ledger.db.withdrawal.findFirst({
         where: { reference },
         select: { status: true, attemptedAt: true },
       });
@@ -2311,8 +2313,8 @@ describe('Refunds and payouts: withdrawal approval (owner 2026-12-04)', () => {
     try {
       const before = sends;
       await service.process(row.id);
-      expect(seen).toMatchObject({ status: 'processing' });
-      expect(seen?.attemptedAt).not.toBeNull();
+      expect(seen.row).toMatchObject({ status: 'processing' });
+      expect(seen.row?.attemptedAt).not.toBeNull();
       const after = await ledger.db.withdrawal.findUniqueOrThrow({
         where: { id: row.id },
       });
