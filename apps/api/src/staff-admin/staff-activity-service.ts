@@ -4,6 +4,8 @@ import { z } from 'zod';
 import {
   BID_STREAM_NAMESPACE,
   formatNaira,
+  formatPayoutRef,
+  formatRefundRef,
   RISK_RULE_INFO,
   RISK_RULE_KEYS,
   staffPermissionsFor,
@@ -185,22 +187,122 @@ export class StaffActivityService {
       }
     | undefined
   > {
+    // Refunds and payouts (2026-12-04): links open the item in the queue.
+    const queueHref = (ref: string) =>
+      '/?section=finance&tab=withdrawals&ref=' + encodeURIComponent(ref);
     if (kind === 'withdrawal.review') {
       const r = await tx.withdrawal.findUnique({
         where: { id },
-        select: { reference: true, status: true },
+        select: {
+          number: true,
+          status: true,
+          amountKobo: true,
+          user: { select: { name: true } },
+        },
       });
       if (!r || r.status !== 'review') return;
+      const ref = formatPayoutRef(Number(r.number));
       return {
         permission: 'withdrawals.manage',
         message: {
           title: 'Withdrawal awaiting approval',
-          description: r.reference + ' needs a review before it can proceed.',
-          href:
-            '/?section=finance&tab=withdrawals' +
-            (r.reference.length <= 120
-              ? '&search=' + encodeURIComponent(r.reference)
-              : ''),
+          description: (
+            ref +
+            ': ' +
+            r.user.name +
+            ' wants to withdraw ' +
+            formatNaira(Number(r.amountKobo)) +
+            '. It needs a review before it can be sent.'
+          ).slice(0, 300),
+          href: queueHref(ref),
+        },
+      };
+    }
+    if (kind === 'refund.review') {
+      const r = await tx.refundRequest.findUnique({
+        where: { id },
+        select: {
+          number: true,
+          status: true,
+          amountKobo: true,
+          requestedBy: { select: { name: true } },
+          invoice: { select: { number: true } },
+        },
+      });
+      if (!r || r.status !== 'requested') return;
+      const ref = formatRefundRef(Number(r.number));
+      return {
+        permission: 'refunds.manage',
+        message: {
+          title: 'Refund waiting for approval',
+          description: (
+            ref +
+            ': ' +
+            r.requestedBy.name +
+            ' asked to refund ' +
+            formatNaira(Number(r.amountKobo)) +
+            ' on ' +
+            r.invoice.number +
+            '.'
+          ).slice(0, 300),
+          href: queueHref(ref),
+        },
+      };
+    }
+    if (kind === 'withdrawal.failed') {
+      const r = await tx.withdrawal.findUnique({
+        where: { id },
+        select: {
+          number: true,
+          status: true,
+          amountKobo: true,
+          failureReason: true,
+          user: { select: { name: true } },
+        },
+      });
+      if (!r || (r.status !== 'failed' && r.status !== 'reversed')) return;
+      const ref = formatPayoutRef(Number(r.number));
+      return {
+        permission: 'withdrawals.manage',
+        message: {
+          title: 'Payout failed',
+          description: (
+            ref +
+            ': ' +
+            formatNaira(Number(r.amountKobo)) +
+            ' to ' +
+            r.user.name +
+            ' failed' +
+            (r.failureReason ? ' (' + r.failureReason + ')' : '') +
+            '. The money is back in their wallet; you can retry it.'
+          ).slice(0, 300),
+          href: queueHref(ref),
+        },
+      };
+    }
+    if (kind === 'payouts.low_balance') {
+      const waiting = await tx.withdrawal.aggregate({
+        where: { status: 'queued', processingIssue: 'low_balance' },
+        _count: true,
+        _sum: { amountKobo: true, feeKobo: true },
+      });
+      if (!waiting._count) return;
+      return {
+        permission: 'withdrawals.manage',
+        message: {
+          title: 'Paystack balance too low for payouts',
+          description: (
+            waiting._count +
+            (waiting._count === 1 ? ' approved payout is' : ' approved payouts are') +
+            ' waiting (' +
+            formatNaira(
+              Number(
+                (waiting._sum.amountKobo ?? 0n) + (waiting._sum.feeKobo ?? 0n),
+              ),
+            ) +
+            '). Top up the Paystack balance; they send by themselves when it covers them.'
+          ).slice(0, 300),
+          href: '/?section=finance&tab=withdrawals&view=to_pay',
         },
       };
     }

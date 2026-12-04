@@ -671,6 +671,188 @@ describe('refunds', () => {
   });
 });
 
+describe('Finance › Refunds and payouts queue (2026-12-04)', () => {
+  const queue = (who: Who, path = '', body?: unknown) =>
+    call(who, 'admin/refunds-payouts' + path, body);
+  const act = (who: Who, ref: string, action: string, note = 'Checked it') =>
+    queue(who, `/${ref}/${action}`, { idempotencyKey: randomUUID(), note });
+  const ticket = (buyerId: string) =>
+    ledger.db.supportConversation.create({
+      data: {
+        number: 'SUP-' + randomBytes(6).toString('hex').slice(0, 8).toUpperCase(),
+        buyerId,
+        createdById: buyerId,
+        createKey: randomUUID(),
+        requestHash: '0'.repeat(64),
+        subjectCiphertext: encryptPii('Cracked screen', 'support-text'),
+        referenceCiphertext: encryptPii('INV', 'support-text'),
+        topic: 'bidding',
+        mode: 'human',
+      },
+    });
+  it('links a ticket, sends back, resubmits once, and pays on one approval', async () => {
+    const inv = await invoice();
+    const sup = await ticket(buyer.userId);
+    const other = await person('buyer');
+    const foreign = await ticket(other.userId);
+    // A ticket from another buyer is refused.
+    expect(
+      (
+        await call(people.support, 'admin/invoices/refunds', {
+          ...refundBody(inv, 2_000),
+          ticketNumber: foreign.number,
+        })
+      ).status,
+    ).toBe(400);
+    const body = { ...refundBody(inv, 2_000), ticketNumber: sup.number.toLowerCase() };
+    await ok(invoiceResultSchema, people.support, '/refunds', body);
+    const row = await ledger.db.refundRequest.findUniqueOrThrow({
+      where: { id: body.idempotencyKey },
+    });
+    expect(row.ticketId).toBe(sup.id);
+    const ref = 'REF-' + String(row.number).padStart(4, '0');
+    // The staff bell hears about it.
+    expect(
+      await ledger.db.staffActivityEvent.count({
+        where: { sourceKey: 'refund.review:' + row.id, kind: 'refund.review' },
+      }),
+    ).toBe(1);
+    // It waits in the queue, findable by its reference.
+    const list = await queue(people.manager, `?tab=waiting&q=${ref}`);
+    expect(list.status).toBe(200);
+    expect(list.json).toMatchObject({ items: [{ ref, kind: 'refund' }] });
+    // The person who asked sees it but can't decide it; support sees only
+    // their own requests, never payouts.
+    const mine = await queue(people.support, '/' + ref);
+    expect(mine.json).toMatchObject({
+      ref,
+      can: { approve: false, reject: false, sendBack: false },
+    });
+    const supportList = await queue(people.support, '?tab=waiting&type=payout');
+    expect(
+      (supportList.json as { items: { kind: string }[] }).items.every(
+        (i) => i.kind === 'refund',
+      ),
+    ).toBe(true);
+    const byManager = await request(people.manager, await invoice(), 500);
+    const managerRow = await ledger.db.refundRequest.findUniqueOrThrow({
+      where: { id: byManager },
+    });
+    expect(
+      (
+        await queue(
+          people.support,
+          '/REF-' + String(managerRow.number).padStart(4, '0'),
+        )
+      ).status,
+    ).toBe(404);
+    expect((await act(people.admin, 'REF-' + String(managerRow.number).padStart(4, '0'), 'reject')).status).toBe(200);
+    const theirs = await queue(people.manager, '/' + ref);
+    expect(theirs.json).toMatchObject({
+      ref,
+      ticket: { number: sup.number },
+      can: { approve: true, reject: true, sendBack: true, resubmit: false },
+    });
+    expect((await act(people.finance, ref, 'approve')).status).toBe(403);
+    // Send back closes it and tells only the requester.
+    expect((await act(people.manager, ref, 'send-back', 'Use the full price')).status).toBe(200);
+    expect(
+      (await ledger.db.refundRequest.findUniqueOrThrow({ where: { id: row.id } }))
+        .status,
+    ).toBe('sent_back');
+    expect(
+      await ledger.db.notification.count({
+        where: {
+          userId: people.support.userId,
+          reference: 'staff:refund-sent-back:' + row.id,
+        },
+      }),
+    ).toBe(1);
+    // Someone else can't resubmit it; the requester can, once.
+    expect(
+      (
+        await call(people.admin, 'admin/invoices/refunds', {
+          ...refundBody(inv, 2_000),
+          resubmitsId: row.id,
+        })
+      ).status,
+    ).toBe(409);
+    const again = { ...refundBody(inv, 2_500), resubmitsId: row.id };
+    await ok(invoiceResultSchema, people.support, '/refunds', again);
+    expect(
+      (
+        await call(people.support, 'admin/invoices/refunds', {
+          ...refundBody(inv, 2_500),
+          resubmitsId: row.id,
+        })
+      ).status,
+    ).toBe(409);
+    const next = await ledger.db.refundRequest.findUniqueOrThrow({
+      where: { id: again.idempotencyKey },
+    });
+    const nextRef = 'REF-' + String(next.number).padStart(4, '0');
+    expect((await queue(people.manager, '/' + nextRef)).json).toMatchObject({
+      resubmits: ref,
+      amountKobo: 2_500,
+    });
+    // One approval pays it, once, even when the same click is sent twice.
+    const before = await available();
+    const approve = {
+      idempotencyKey: randomUUID(),
+      note: 'Photos checked',
+    };
+    const [a, b] = await Promise.all([
+      queue(people.manager, `/${nextRef}/approve`, approve),
+      queue(people.manager, `/${nextRef}/approve`, approve),
+    ]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    expect(await available()).toBe(before + 2_500);
+    const paid = await queue(people.manager, '/' + nextRef);
+    expect(paid.json).toMatchObject({ status: 'approved' });
+    expect(
+      (paid.json as { ledgerEntries: unknown[] }).ledgerEntries.length,
+    ).toBeGreaterThan(0);
+    // The refund email tells the buyer their new balance.
+    expect(
+      await ledger.db.notification.count({
+        where: { reference: `staff-refund:${inv.id}:${next.id}` },
+      }),
+    ).toBe(1);
+  });
+  it('filters, counts and pages the queue', async () => {
+    const inv = await invoice();
+    for (const amount of [1_000, 1_100, 1_200]) {
+      const id = await request(people.support, inv, amount);
+      await ok(invoiceResultSchema, people.manager, '/refunds/decide', decision(id));
+    }
+    const first = await queue(
+      people.finance,
+      `?tab=paid&type=refund&requestedBy=${people.support.userId}&limit=2`,
+    );
+    expect(first.status).toBe(200);
+    const page = first.json as {
+      items: { ref: string; kind: string }[];
+      nextCursor: string | null;
+      counts: Record<string, number>;
+    };
+    expect(page.items).toHaveLength(2);
+    expect(page.items.every((i) => i.kind === 'refund')).toBe(true);
+    expect(page.nextCursor).not.toBeNull();
+    expect(page.counts.paid).toBeGreaterThanOrEqual(3);
+    const second = await queue(
+      people.finance,
+      `?tab=paid&type=refund&requestedBy=${people.support.userId}&limit=2&cursor=${page.nextCursor}`,
+    );
+    const refs = (second.json as { items: { ref: string }[] }).items.map((i) => i.ref);
+    expect(refs.some((r) => page.items.some((i) => i.ref === r))).toBe(false);
+    // Unknown filters are refused; pages stop at 50.
+    expect((await queue(people.finance, '?bogus=1')).status).toBe(400);
+    expect((await queue(people.finance, '?limit=51')).status).toBe(400);
+    // Warehouse and intake can't open it.
+    expect((await queue(people.warehouse)).status).toBe(403);
+  });
+});
+
 describe('notes, resend, disputes and company', () => {
   it('adds internal notes and limits resending to 3 an hour', async () => {
     const inv = await invoice();

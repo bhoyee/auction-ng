@@ -58,6 +58,7 @@
     "./expenses": "./src/expenses.ts",
     "./finance": "./src/finance.ts",
     "./reconciliation": "./src/reconciliation.ts",
+    "./refunds-payouts": "./src/refunds-payouts.ts",
     "./ledger-explorer": "./src/ledger-explorer.ts"
   },
   "typesVersions": {

@@ -49,6 +49,16 @@ export const withdrawalReviewReasons = [
   'risk_check',
 ] as const;
 export type WithdrawalReviewReason = (typeof withdrawalReviewReasons)[number];
+export const withdrawalReviewReasonLabels: Record<
+  WithdrawalReviewReason,
+  string
+> = {
+  over_limit: 'Above the approval amount',
+  unspent_topup: 'Topped up, then asked to withdraw',
+  account_held: 'Withdrawals on hold for this account',
+  bank_funds: 'More than the buyer topped up by bank',
+  risk_check: 'Risk check needs a person',
+};
 
 export function formatRefundRef(number: number | bigint) {
   return 'REF-' + String(number).padStart(4, '0');

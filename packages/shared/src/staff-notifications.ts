@@ -13,7 +13,9 @@ export function staffNotificationPermissions(
           ? permissions.includes('expenses.read')
           : p === 'reconciliation.manage'
             ? permissions.includes('finance.read')
-            : p === 'auctions.manage'
+            : p === 'refunds.manage'
+              ? permissions.includes('invoices.read')
+              : p === 'auctions.manage'
               ? permissions.includes('inventory.read')
               : true,
   );
@@ -44,6 +46,9 @@ export const staffActivityKinds = [
   'expense.review',
   'reconciliation.exceptions',
   'ledger.integrity',
+  'refund.review',
+  'withdrawal.failed',
+  'payouts.low_balance',
 ] as const;
 export const staffActivityKindSchema = z.enum(staffActivityKinds);
 export const staffInboxItemSchema = z
