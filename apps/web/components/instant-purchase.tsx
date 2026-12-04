@@ -470,7 +470,7 @@ export function InstantPurchase({
               {walletFrozen && !attempt.current && (
                 <p
                   role="status"
-                  className="agn-detail-bid-notice agn-detail-bid-notice--strong"
+                  className="agn-detail-bid-notice agn-detail-bid-notice--strong agn-detail-bid-notice--hold"
                 >
                   {WALLET_ON_HOLD_SHORT}{' '}
                   <a href="/customer-service">Contact support</a>

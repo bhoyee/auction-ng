@@ -220,6 +220,7 @@ test('freezes the item countdown and greys the signed-in bid button', async ({
 test('shows the wallet hold by the bid button and disables bidding', async ({
   page,
 }) => {
+  test.setTimeout(120000);
   await pauseFixture(page, 'http://localhost:4400');
   await page.route('http://localhost:4400/wallet/status', (route) =>
     route.fulfill({

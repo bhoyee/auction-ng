@@ -536,7 +536,7 @@ export function BuyersList({
                       <td>
                         <StatusBadge status={r.status} />
                         {r.walletFrozen && (
-                          <span className="lv-wal-status lv-wal-status--frozen lv-buyer-frozen">
+                          <span className="lv-wal-status lv-buyer-frozen lv-buyer-frozen--list">
                             Wallet frozen
                           </span>
                         )}

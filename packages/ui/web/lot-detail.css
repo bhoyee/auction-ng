@@ -99,6 +99,17 @@
   .agn-detail-bid-notice--strong {
     font-weight: 700;
   }
+  /* Frozen wallet: red so it stands apart from the yellow tips. */
+  .agn-detail-bid-notice--hold {
+    border: 1px solid var(--color-outbid-600);
+    border-left-width: 4px;
+    background: color-mix(
+      in srgb,
+      var(--color-outbid-600) 8%,
+      var(--color-surface)
+    );
+    color: var(--color-ink);
+  }
   .agn-detail-bid-notice a {
     color: inherit;
     text-decoration: underline;
