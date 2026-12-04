@@ -99,7 +99,7 @@ export class BankChangeService {
       await tx.withdrawal.findFirst({
         where: {
           userId,
-          status: { in: ['review', 'queued', 'processing', 'pending'] },
+          status: { in: ['review', 'id_requested', 'queued', 'processing', 'pending'] },
         },
         select: { id: true },
       })

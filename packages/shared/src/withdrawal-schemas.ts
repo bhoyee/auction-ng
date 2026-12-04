@@ -20,11 +20,14 @@ export const withdrawalStatusSchema = z.enum([
   'rejected',
   'cancelled',
 ]);
+// "id_requested" (finance asked for ID, 2026-12-04) is a pause inside
+// review. Buyers are shown it as review; their apps don't know the word.
 export const canCancelWithdrawal = (status: string) =>
-  status === 'draft' || status === 'review';
+  status === 'draft' || status === 'review' || status === 'id_requested';
 /** Statuses where money is held or on its way to the bank. */
 export const WITHDRAWAL_IN_FLIGHT = [
   'review',
+  'id_requested',
   'queued',
   'processing',
   'pending',

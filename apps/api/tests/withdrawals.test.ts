@@ -19,7 +19,9 @@ const transfers = new Map<
 >();
 let sends = 0,
   timeout = false,
-  setupBlocked = false;
+  setupBlocked = false,
+  // Our Paystack balance for transfers (Refunds and payouts, 2026-12-04).
+  paystackBalance = 1_000_000_000_000;
 beforeAll(async () => {
   const url =
     process.env.WITHDRAWALS_TEST_DATABASE_URL ??
@@ -81,6 +83,9 @@ beforeAll(async () => {
       return value
         ? { ...value, reference, currency: 'NGN', domain: 'test' }
         : null;
+    },
+    async payoutBalance() {
+      return paystackBalance;
     },
   } satisfies PaymentProvider;
   service = new WithdrawalService(ledger, auth, provider, {
@@ -915,6 +920,17 @@ it('enforces the WAT daily limit under parallel confirmation', async () => {
     id: first.id,
     code: await codeFor(first.id),
   });
+  // Above the approval amount (₦50,000, 2026-12-04): finance approves first.
+  const approverEmail = randomUUID() + '@example.test';
+  const approver = await ledger.db.user.create({
+    data: {
+      name: 'Synthetic finance',
+      role: 'finance',
+      emailHash: hashPii(approverEmail, 'email'),
+      emailCiphertext: encryptPii(approverEmail, 'email'),
+    },
+  });
+  await service.review(approver.id, first.id, true, 'Synthetic approval');
   await settle(first.id);
   const second = await big();
   const code = await codeFor(second.id);
@@ -1628,6 +1644,8 @@ it('never confirms a second withdrawal while another is held, even from an older
     data: {
       ...older,
       id: otherId,
+      // Each withdrawal gets its own PAY- number (2026-12-04).
+      number: undefined,
       requestKey: randomUUID(),
       reference: 'wd_' + otherId.replaceAll('-', ''),
       codeHash: hashPii(otherId + ':123456', 'withdrawal-code'),
@@ -1803,5 +1821,247 @@ describe('one BVN and one bank account per buyer', () => {
     expect(
       await ledger.db.user.count({ where: { bvnHash: hashPii(bvn, 'bvn') } }),
     ).toBe(1);
+  });
+});
+
+describe('Refunds and payouts: withdrawal approval (owner 2026-12-04)', () => {
+  async function financeUser() {
+    const email = randomUUID() + '@example.test';
+    return ledger.db.user.create({
+      data: {
+        name: 'Synthetic finance',
+        role: 'finance',
+        emailHash: hashPii(email, 'email'),
+        emailCiphertext: encryptPii(email, 'email'),
+      },
+    });
+  }
+  async function confirmed(f: Awaited<ReturnType<typeof fixture>>) {
+    const draft = await start(f);
+    await service.confirm(f.user.id, f.session.id, {
+      id: draft.id,
+      code: await codeFor(draft.id),
+    });
+    return ledger.db.withdrawal.findUniqueOrThrow({ where: { id: draft.id } });
+  }
+  const setLimit = (kobo: number) =>
+    ledger.db.payoutRules.update({
+      where: { id: 1 },
+      data: { approvalAboveKobo: BigInt(kobo) },
+    });
+  it('waits for one approval above the amount, even when every other check passes', async () => {
+    try {
+      // ₦999.99: a ₦1,000 withdrawal is above it.
+      await setLimit(99_999);
+      const f = await fixture();
+      const above = await confirmed(f);
+      expect(above).toMatchObject({
+        status: 'review',
+        reviewRequired: true,
+        reviewReasons: ['over_limit'],
+      });
+      expect(
+        await ledger.db.staffActivityEvent.count({
+          where: { sourceKey: 'withdrawal.review:' + above.id },
+        }),
+      ).toBe(1);
+      // The buyer sees it as under review, as installed apps expect.
+      expect((await service.get(f.user.id, above.id)).status).toBe('review');
+      await service.cancel(f.user.id, above.id);
+      // Exactly the amount still pays automatically.
+      await setLimit(100_000);
+      const exact = await confirmed(f);
+      expect(exact).toMatchObject({ status: 'queued', reviewRequired: false });
+      expect(exact.reviewReasons).toEqual([]);
+    } finally {
+      await setLimit(5_000_000);
+    }
+  });
+  it('asks for ID, keeps the money aside, and still needs someone other than the buyer to approve', async () => {
+    const f = await fixture(false);
+    const row = await confirmed(f);
+    expect(row.status).toBe('review');
+    const finance = await financeUser();
+    await expect(service.askForId(f.user.id, row.id, 'Send ID')).rejects.toThrow();
+    const [a, b] = await Promise.all([
+      service.askForId(finance.id, row.id, 'Send a photo of your ID'),
+      service.askForId(finance.id, row.id, 'Send a photo of your ID'),
+    ]);
+    expect(a.status).toBe('id_requested');
+    expect(b.status).toBe('id_requested');
+    expect(
+      await ledger.db.notification.count({
+        where: { userId: f.user.id, reference: `withdrawal:${row.id}:id_requested` },
+      }),
+    ).toBe(1);
+    // Installed apps only know "review".
+    expect((await service.get(f.user.id, row.id)).status).toBe('review');
+    expect((await ledger.balances(f.wallet.id)).heldKobo).toBe(101000n);
+    // The database refuses a buyer deciding their own withdrawal too.
+    await expect(
+      ledger.db.withdrawal.update({
+        where: { id: row.id },
+        data: { decidedById: f.user.id, decidedAt: new Date() },
+      }),
+    ).rejects.toThrow();
+    const approved = await service.review(finance.id, row.id, true, 'ID checked');
+    expect(approved.status).toBe('queued');
+    const after = await ledger.db.withdrawal.findUniqueOrThrow({
+      where: { id: row.id },
+    });
+    expect(after.decidedById).toBe(finance.id);
+    expect(after.decisionNoteCiphertext).not.toBeNull();
+  });
+  it('retries a failed transfer once, with a new reservation and a new reference', async () => {
+    const f = await fixture();
+    const row = await confirmed(f);
+    expect(row.status).toBe('queued');
+    await service.process(row.id);
+    const transfer = transfers.get(row.reference);
+    if (!transfer) throw Error('Missing transfer');
+    transfer.status = 'failed';
+    transfer.feeKobo = 0;
+    await service.process(row.id);
+    const failed = await ledger.db.withdrawal.findUniqueOrThrow({
+      where: { id: row.id },
+    });
+    expect(failed).toMatchObject({ status: 'failed', returnedKobo: 101000n });
+    expect(failed.failureReason).toBeTruthy();
+    // A failed transfer puts all the money back and tells finance.
+    expect(await ledger.balances(f.wallet.id)).toMatchObject({
+      availableKobo: 1000000n,
+      heldKobo: 0n,
+    });
+    expect(
+      await ledger.db.staffActivityEvent.count({
+        where: { sourceKey: 'withdrawal.failed:' + row.id },
+      }),
+    ).toBe(1);
+    // Processing the same failure again moves nothing.
+    await service.process(row.id);
+    expect((await ledger.balances(f.wallet.id)).availableKobo).toBe(1000000n);
+    const finance = await financeUser();
+    await expect(service.retry(f.user.id, row.id, 'Mine')).rejects.toThrow();
+    const results = await Promise.allSettled([
+      service.retry(finance.id, row.id, 'Bank was down'),
+      service.retry(finance.id, row.id, 'Bank was down'),
+      service.retry(finance.id, row.id, 'Bank was down'),
+    ]);
+    const ids = new Set(
+      results.flatMap((r) => (r.status === 'fulfilled' ? [r.value.id] : [])),
+    );
+    expect(ids.size).toBe(1);
+    expect(
+      await ledger.db.withdrawal.count({ where: { retryOfId: row.id } }),
+    ).toBe(1);
+    const retry = await ledger.db.withdrawal.findUniqueOrThrow({
+      where: { retryOfId: row.id },
+    });
+    expect(retry.reference).not.toBe(row.reference);
+    expect(retry.status).toBe('queued');
+    expect(await ledger.balances(f.wallet.id)).toMatchObject({
+      availableKobo: 899000n,
+      heldKobo: 101000n,
+    });
+    const before = sends;
+    await settle(retry.id);
+    expect(sends - before).toBe(1);
+    expect(await ledger.balances(f.wallet.id)).toMatchObject({
+      availableKobo: 899000n,
+      heldKobo: 0n,
+    });
+    // A failure where Paystack kept a fee can't be retried here.
+    const g = await fixture();
+    const kept = await confirmed(g);
+    await service.process(kept.id);
+    const t2 = transfers.get(kept.reference);
+    if (!t2) throw Error('Missing transfer');
+    t2.status = 'failed';
+    t2.feeKobo = 500;
+    await service.process(kept.id);
+    await expect(service.retry(finance.id, kept.id, 'Again')).rejects.toThrow(
+      'money is back',
+    );
+  });
+  it('waits for our Paystack balance, tells finance once a day, then sends', async () => {
+    const f = await fixture();
+    const row = await confirmed(f);
+    paystackBalance = 50_000; // ₦500, less than ₦1,010
+    try {
+      // Fresh balance reading.
+      (service as unknown as { balanceCache?: unknown }).balanceCache =
+        undefined;
+      const before = sends;
+      await service.process(row.id);
+      await service.process(row.id);
+      expect(sends - before).toBe(0);
+      expect(
+        await ledger.db.withdrawal.findUniqueOrThrow({ where: { id: row.id } }),
+      ).toMatchObject({ status: 'queued', processingIssue: 'low_balance' });
+      expect(
+        await ledger.db.staffActivityEvent.count({
+          where: { kind: 'payouts.low_balance', entityId: row.id },
+        }),
+      ).toBe(1);
+      expect((await ledger.balances(f.wallet.id)).heldKobo).toBe(101000n);
+      paystackBalance = 1_000_000_000_000;
+      const finance = await financeUser();
+      const sent = await service.sendNow(finance.id, row.id);
+      expect(sent.status).toBe('pending');
+      expect(sent.processingIssue).toBeNull();
+      expect(sends - before).toBe(1);
+    } finally {
+      paystackBalance = 1_000_000_000_000;
+      (service as unknown as { balanceCache?: unknown }).balanceCache =
+        undefined;
+    }
+  });
+  it('caps a buyer at the daily limit across several withdrawals', async () => {
+    const f = await fixture();
+    await ledger.topup(
+      {
+        walletId: f.wallet.id,
+        amountKobo: 100_000_000n,
+        idempotencyKey: randomUUID(),
+        reference: randomUUID(),
+      },
+      'bank',
+    );
+    const take = async (amountKobo: number) => {
+      const d = await service.start(f.user.id, f.session.id, {
+        bankId: f.account.id,
+        amountKobo,
+        acceptedTotalKobo: amountKobo + 10000,
+        password: 'Example-password-384!',
+        idempotencyKey: randomUUID(),
+      });
+      await service.confirm(f.user.id, f.session.id, {
+        id: d.id,
+        code: await codeFor(d.id),
+      });
+      return d.id;
+    };
+    const finance = await financeUser();
+    // ₦300,000 (approved) then ₦200,000: exactly ₦500,000 in a day.
+    const first = await take(30_000_000);
+    await service.review(finance.id, first, true, 'Checked');
+    await settle(first);
+    const second = await take(20_000_000);
+    await service.review(finance.id, second, true, 'Checked');
+    await settle(second);
+    // Even the smallest withdrawal is now over the limit.
+    const extra = await service.start(f.user.id, f.session.id, {
+      bankId: f.account.id,
+      amountKobo: 100000,
+      acceptedTotalKobo: 101000,
+      password: 'Example-password-384!',
+      idempotencyKey: randomUUID(),
+    });
+    await expect(
+      service.confirm(f.user.id, f.session.id, {
+        id: extra.id,
+        code: await codeFor(extra.id),
+      }),
+    ).rejects.toThrow('daily withdrawal limit');
   });
 });

@@ -69,7 +69,11 @@ export interface PaymentProvider {
     currency: string;
     domain: string;
     status: string;
+    /** Paystack's plain reason when a transfer failed, if it gives one. */
+    failureReason?: string | null;
   } | null>;
+  /** NGN available in our Paystack balance for transfers, in kobo. */
+  payoutBalance?(): Promise<number>;
   listBanks?(input: PageInput): Promise<PaymentBankPage>;
   initializeCard(input: {
     callbackUrl?: string;

@@ -146,6 +146,7 @@ const naira = (kobo: bigint) => formatNaira(fromLedgerKobo(kobo));
 const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000);
 const ACTIVE_WITHDRAWAL = [
   'review',
+  'id_requested',
   'queued',
   'processing',
   'pending',
@@ -164,15 +165,24 @@ export async function checkWithdrawal(
     row: Withdrawal;
     session: { id: string; deviceHash: string };
   },
-): Promise<{ hold: boolean; signOut: boolean }> {
+): Promise<{
+  hold: boolean;
+  signOut: boolean;
+  /** Why it waits, for Refunds and payouts (2026-12-04). */
+  reasons: ('account_held' | 'risk_check' | 'unspent_topup')[];
+}> {
   const { row, session } = input;
   const userId = row.userId;
   const rules = await riskRules(tx);
   let hold = false,
     signOut = false;
+  const reasons: ('account_held' | 'risk_check' | 'unspent_topup')[] = [];
 
   const state = await tx.riskAccountState.findUnique({ where: { userId } });
-  if (state?.withdrawalsHeldAt) hold = true;
+  if (state?.withdrawalsHeldAt) {
+    hold = true;
+    reasons.push('account_held');
+  }
 
   // Account takeover: a device new to this account, soon after a bank change.
   const takeover = rules.account_takeover;
@@ -221,6 +231,7 @@ export async function checkWithdrawal(
       if (acts) {
         hold = true;
         signOut = true;
+        reasons.push('risk_check');
         await holdAccountWithdrawals(
           tx,
           userId,
@@ -326,11 +337,14 @@ export async function checkWithdrawal(
             { label: 'This withdrawal', value: naira(row.amountKobo) },
           ],
         });
-        if (acts) hold = true;
+        if (acts) {
+          hold = true;
+          reasons.push('unspent_topup');
+        }
       }
     }
   }
-  return { hold, signOut };
+  return { hold, signOut, reasons };
 }
 
 export type TopupEvent = { kind: 'in' | 'out'; at: Date; kobo: bigint };
