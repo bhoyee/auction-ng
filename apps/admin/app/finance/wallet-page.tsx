@@ -1,17 +1,22 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   buyerInitials,
   buyerSegmentLabels,
   buyerSegments,
   DEFAULT_FEE_RULES,
   formatNaira,
+  WALLET_FREEZE_REASON_MAX,
+  WALLET_FREEZE_REASON_MIN,
   type LedgerKind,
   type WalletEntriesQuery,
   type WalletPage as Wallet,
 } from '@auction-ng/shared';
 import { createLedgerExplorerClient } from '@auction-ng/api-client/ledger-explorer';
 import { Button } from '@auction-ng/ui/web/button';
+import { Dialog } from '@auction-ng/ui/web/dialog';
+import { Textarea } from '@auction-ng/ui/web/textarea';
+import { fieldErrors } from '../batches/field-errors';
 import { LoadState, useBatchLoad } from '../batches/batch-ui';
 import { openStaffPage } from '../batches/batches-area';
 import {
@@ -28,8 +33,9 @@ import {
   type PeriodValue,
 } from './ledger-ui';
 
-// One buyer's wallet (owner mockup admin-wallet.png, 2026-12-03). Read-only
-// for now: freezing and corrections come with their own approval steps.
+// One buyer's wallet (owner mockup admin-wallet.png, 2026-12-03). Staff with
+// wallets.freeze can freeze and unfreeze it (part 2, 2026-12-04); corrections
+// come later with their own approval step.
 
 type Credentials = { apiUrl: string; accessToken: string; deviceId: string };
 type Client = ReturnType<typeof createLedgerExplorerClient>;
@@ -106,6 +112,8 @@ export function WalletPage({
     wallet.data?.id === walletId || wallet.data?.buyer.id === walletId
       ? wallet.data
       : undefined;
+  const [freezing, setFreezing] = useState<'freeze' | 'unfreeze' | null>(null);
+  const [notice, setNotice] = useState('');
   return (
     <section className="lv-led lv-wal" aria-labelledby="lv-wal-title">
       <nav className="lv-wal-crumbs" aria-label="Breadcrumb">
@@ -132,7 +140,26 @@ export function WalletPage({
         </div>
       ) : (
         <>
-          <Header wallet={w} />
+          <Header wallet={w} onFreeze={setFreezing} online={online} />
+          {notice && (
+            <p className="lv-setup-inline-note" role="status">
+              {notice}
+            </p>
+          )}
+          {freezing && (
+            <FreezeDialog
+              wallet={w}
+              action={freezing}
+              client={client}
+              online={online}
+              onClose={() => setFreezing(null)}
+              onDone={(message) => {
+                setFreezing(null);
+                setNotice(message);
+                wallet.reload();
+              }}
+            />
+          )}
           {w.frozen && (
             <p className="lv-wal-frozen" role="status">
               Frozen since {whenShort(w.frozen.since)} by {w.frozen.by}:{' '}
@@ -152,7 +179,15 @@ export function WalletPage({
   );
 }
 
-function Header({ wallet: w }: { wallet: Wallet }) {
+function Header({
+  wallet: w,
+  onFreeze,
+  online,
+}: {
+  wallet: Wallet;
+  onFreeze: (action: 'freeze' | 'unfreeze') => void;
+  online: boolean;
+}) {
   const segment = buyerSegments.find((s) => s === w.buyer.segment);
   return (
     <header className="lv-wal-head">
@@ -191,8 +226,130 @@ function Header({ wallet: w }: { wallet: Wallet }) {
             View buyer
           </Button>
         )}
+        {w.can.freeze && (
+          <Button
+            variant="secondary"
+            disabled={!online}
+            onClick={() => onFreeze('freeze')}
+          >
+            Freeze wallet
+          </Button>
+        )}
+        {w.can.unfreeze && (
+          <Button
+            variant="secondary"
+            disabled={!online}
+            onClick={() => onFreeze('unfreeze')}
+          >
+            Unfreeze wallet
+          </Button>
+        )}
       </div>
     </header>
+  );
+}
+
+function FreezeDialog({
+  wallet: w,
+  action,
+  client,
+  online,
+  onClose,
+  onDone,
+}: {
+  wallet: Wallet;
+  action: 'freeze' | 'unfreeze';
+  client: Client;
+  online: boolean;
+  onClose: () => void;
+  onDone: (message: string) => void;
+}) {
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  // One key per dialog: a retried click can't freeze twice.
+  const key = useRef(crypto.randomUUID());
+  const freeze = action === 'freeze';
+  const length = reason.trim().length;
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setErrors({});
+    try {
+      const input = { reason: reason.trim(), idempotencyKey: key.current };
+      const result = freeze
+        ? await client.freeze(w.id, input)
+        : await client.unfreeze(w.id, input);
+      onDone(
+        freeze
+          ? `${result.message} We emailed ${w.buyer.name} to say it’s on hold.`
+          : `${result.message} We emailed ${w.buyer.name} to say it’s open again.`,
+      );
+    } catch (failure) {
+      setErrors(fieldErrors(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={
+        freeze
+          ? `Freeze ${w.buyer.name}’s wallet`
+          : `Unfreeze ${w.buyer.name}’s wallet`
+      }
+    >
+      <form className="lv-buyer-dialog" onSubmit={(e) => void submit(e)}>
+        {freeze ? (
+          <>
+            <p className="lv-buyer-hint">
+              While frozen, {w.buyer.name} can’t place bids, use Buy Now or
+              withdraw. Withdrawals not yet sent to the bank are stopped and the
+              money goes back to the wallet.
+            </p>
+            <p className="lv-buyer-hint">
+              Top-ups still arrive, outbid money is still released, bids they’re
+              already winning still complete and storage can still be paid from
+              the wallet. We email the buyer; your reason isn’t included.
+            </p>
+          </>
+        ) : (
+          <p className="lv-buyer-hint">
+            {w.buyer.name} can bid, use Buy Now and withdraw again. We email
+            them to say the wallet is open.
+          </p>
+        )}
+        <Textarea
+          label="Why?"
+          hint={`At least ${WALLET_FREEZE_REASON_MIN} characters. Staff only; saved in the audit log. ${length}/${WALLET_FREEZE_REASON_MAX}`}
+          value={reason}
+          maxLength={WALLET_FREEZE_REASON_MAX}
+          rows={3}
+          required
+          onChange={(e) => setReason(e.target.value)}
+        />
+        {Object.values(errors)[0] && (
+          <p className="agn-field-error" role="alert">
+            {Object.values(errors)[0]}
+          </p>
+        )}
+        <div className="lv-buyer-dialog-actions">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            variant={freeze ? 'danger' : 'primary'}
+            busy={busy}
+            disabled={!online || length < WALLET_FREEZE_REASON_MIN}
+          >
+            {freeze ? 'Freeze wallet' : 'Unfreeze wallet'}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 
@@ -207,7 +364,9 @@ function Cards({ wallet: w }: { wallet: Wallet }) {
       <div className="lv-batch-kpi">
         <span>Available</span>
         <b>{kobo(w.availableKobo)}</b>
-        <small>can bid or withdraw</small>
+        <small>
+          {w.frozen ? 'frozen: can’t bid or withdraw' : 'can bid or withdraw'}
+        </small>
       </div>
       <div className="lv-batch-kpi">
         <span>Held for bids</span>

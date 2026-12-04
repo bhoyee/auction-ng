@@ -20,7 +20,10 @@ import {
   type BidCancellationApprovalInput,
 } from '@auction-ng/shared';
 import { LedgerService } from '../ledger/ledger-service';
-import { InsufficientFundsError } from '../ledger/ledger-errors';
+import {
+  InsufficientFundsError,
+  WalletFrozenError,
+} from '../ledger/ledger-errors';
 import type { AuthIdentity } from '../auth/auth-service';
 import type {
   Prisma,
@@ -390,6 +393,8 @@ export class BidCancellationService {
       } catch (failure) {
         if (
           failure instanceof InsufficientFundsError ||
+          // A frozen wallet can't pay a new fee reserve; fail like no funds.
+          failure instanceof WalletFrozenError ||
           failure instanceof BadRequestException
         ) {
           await this.ledger.db.bidCancellationApproval.updateMany({

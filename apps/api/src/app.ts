@@ -116,6 +116,7 @@ import {
   WalletPageController,
 } from './finance/wallet-ledger-controller';
 import { WalletLedgerService } from './finance/wallet-ledger-service';
+import { WalletFreezeService } from './finance/wallet-freeze-service';
 import { LedgerIntegrityService } from './finance/ledger-integrity-service';
 import {
   ReconciliationController,
@@ -365,6 +366,12 @@ export async function createApi(
       {
         provide: WalletLedgerService,
         useFactory: (s: StaffAdminService) => new WalletLedgerService(s),
+        inject: [StaffAdminService],
+      },
+      {
+        provide: WalletFreezeService,
+        useFactory: (s: StaffAdminService) =>
+          new WalletFreezeService(s, withdrawals),
         inject: [StaffAdminService],
       },
       {

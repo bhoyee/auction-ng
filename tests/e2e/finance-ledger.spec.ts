@@ -278,6 +278,64 @@ test('support reads one wallet but not the ledger', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+test('finance freezes the wallet with a reason, then unfreezes it', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const problems = await open(page, `/finance/wallets/${walletId}`, 'finance');
+  await expect(page.getByRole('heading', { name: 'Kelechi Uba' })).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(page.locator('.lv-wal-status')).toHaveText('Active');
+  await page
+    .getByRole('button', { name: 'Freeze wallet', exact: true })
+    .click();
+  const dialog = page.getByRole('dialog', {
+    name: 'Freeze Kelechi Uba’s wallet',
+  });
+  await expect(dialog).toBeVisible();
+  const submit = dialog.getByRole('button', {
+    name: 'Freeze wallet',
+    exact: true,
+  });
+  await expect(submit).toBeDisabled();
+  await dialog.getByLabel('Why?').fill('Card issuer flagged the top-up');
+  await shot(page, 'admin-wallet-freeze-dialog-1440');
+  await submit.click();
+  await expect(dialog).toBeHidden();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Wallet frozen.' }),
+  ).toBeVisible();
+  await expect(page.locator('.lv-wal-frozen')).toContainText(
+    'by Ngozi Eze: Card issuer flagged the top-up',
+    { timeout: 30_000 },
+  );
+  await expect(page.locator('.lv-wal-status')).toHaveText('Frozen');
+  await expect(
+    page.getByRole('button', { name: 'Freeze wallet', exact: true }),
+  ).toHaveCount(0);
+  await shot(page, 'admin-wallet-frozen-1440');
+  for (const width of [360, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(page.locator('.lv-wal-frozen')).toBeVisible();
+    expect(await wide(page)).toEqual([]);
+    await shot(page, `admin-wallet-frozen-${width}`);
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.getByRole('button', { name: 'Unfreeze wallet' }).click();
+  const undo = page.getByRole('dialog', {
+    name: 'Unfreeze Kelechi Uba’s wallet',
+  });
+  await undo.getByLabel('Why?').fill('Issuer confirmed the card owner');
+  await undo.getByRole('button', { name: 'Unfreeze wallet' }).click();
+  await expect(page.locator('.lv-wal-status')).toHaveText('Active', {
+    timeout: 30_000,
+  });
+  await expect(page.locator('.lv-wal-frozen')).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
 for (const width of [360, 768]) {
   test(`the ledger and wallet pages fit a ${width} px screen`, async ({
     page,

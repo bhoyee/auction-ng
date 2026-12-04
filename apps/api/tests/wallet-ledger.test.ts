@@ -5,11 +5,13 @@ import {
   ledgerIntegritySchema,
   ledgerPageSchema,
   ledgerSummarySchema,
+  walletFreezeResultSchema,
   walletPageSchema,
 } from '@auction-ng/shared';
 import { seedWalletDemo } from '../prisma/wallet-demo-seed';
 import { createApi } from '../src/app';
 import { LedgerService } from '../src/ledger/ledger-service';
+import { WalletFrozenError } from '../src/ledger/ledger-errors';
 import { topupKey } from '../src/reconciliation/collect';
 import { encryptPii, hashPii } from '../src/security/pii';
 
@@ -375,7 +377,7 @@ describe('one buyer’s wallet', () => {
       availableKobo: 50_000_000 - 10_483_500 - 566_425,
       heldKobo: 11_049_925,
       toppedUp30d: { kobo: 50_000_000, count: 1 },
-      can: { freeze: false, correct: false },
+      can: { freeze: true, unfreeze: false, correct: false },
     });
     expect(w.holds.reduce((a, h) => a + h.amountKobo, 0)).toBe(w.heldKobo);
     // The buyer ID opens the same wallet (link from the buyer page).
@@ -421,6 +423,367 @@ describe('who can see what', () => {
     expect((await call(intake, 'ledger')).status).toBe(403);
     expect((await call(finance, 'ledger/integrity/run', 'POST')).status).toBe(
       403,
+    );
+  });
+});
+
+async function post(who: Who, path: string, body: unknown) {
+  const response = await fetch(`${base}/admin/finance/${path}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${who.token}`,
+      'X-Device-Id': who.device,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  return { status: response.status, json: (await response.json()) as unknown };
+}
+const freezeBody = (reason = 'Disputed card top-up under review') => ({
+  reason,
+  idempotencyKey: randomUUID(),
+});
+const page = async (who: Who, walletId: string) => {
+  const r = await call(who, `wallets/${walletId}`);
+  expect(r.status).toBe(200);
+  return walletPageSchema.parse(r.json);
+};
+const holdFor = (walletId: string, amountKobo: bigint, holdId = randomUUID()) =>
+  ledger.hold({
+    ...command(walletId, `bid:reserve:${randomUUID()}`),
+    holdId,
+    amountKobo,
+  });
+
+/** A withdrawal waiting for review or queued, with its money held. */
+async function pendingWithdrawal(
+  who: { userId: string; walletId: string },
+  status: 'review' | 'queued',
+  totalKobo: bigint,
+) {
+  const session = await ledger.db.authSession.create({
+    data: {
+      userId: who.userId,
+      client: 'web',
+      familyId: randomUUID(),
+      deviceHash: hashPii(`web:${randomUUID()}`, 'auth-device'),
+      accessHash: hashPii(randomUUID(), 'auth-token'),
+      refreshHash: hashPii(randomUUID(), 'refresh'),
+      accessExpiresAt: new Date(Date.now() + 3600000),
+      expiresAt: new Date(Date.now() + 3600000),
+    },
+  });
+  const current = await ledger.db.withdrawalBank.findFirst({
+    where: { userId: who.userId, isCurrent: true },
+  });
+  const bank =
+    current ??
+    (await ledger.db.withdrawalBank.create({
+      data: {
+        userId: who.userId,
+        accountHash: randomBytes(32).toString('hex'),
+        detailsCiphertext: encryptPii(
+          JSON.stringify({
+            bankCode: '058',
+            accountNumber: '0123454410',
+            accountName: 'TEST BUYER',
+            bankName: 'GTBank',
+            firstName: 'Test',
+            lastName: 'Buyer',
+          }),
+          'withdrawal-bank',
+        ),
+        status: 'verified',
+        verifiedAt: new Date(),
+      },
+    }));
+  const holdId = randomUUID();
+  const id = randomUUID();
+  await ledger.hold({
+    ...command(who.walletId, `withdraw:hold:${id}`),
+    holdId,
+    amountKobo: totalKobo,
+  });
+  return ledger.db.withdrawal.create({
+    data: {
+      id,
+      holdId,
+      userId: who.userId,
+      walletId: who.walletId,
+      bankId: bank.id,
+      sessionId: session.id,
+      requestKey: randomUUID(),
+      requestHash: '0'.repeat(64),
+      reference: 'freeze-test-' + randomUUID(),
+      amountKobo: totalKobo,
+      feeKobo: 0n,
+      levyKobo: 0n,
+      totalKobo,
+      status,
+      reviewRequired: status === 'review',
+      passwordSnapshot: 'synthetic',
+      codeHash: '0'.repeat(64),
+      codeCiphertext: encryptPii('synthetic', 'withdrawal-code'),
+      expiresAt: new Date(Date.now() + 300_000),
+      confirmedAt: new Date(),
+    },
+  });
+}
+
+// Wallets and ledger part 2 (2026-12-04): freezing a wallet stops new holds
+// and wallet charges under the wallet lock; money already committed settles.
+describe('freezing a wallet', () => {
+  let b: { userId: string; walletId: string };
+  let existingHold = '';
+  let secondHold = '';
+  beforeAll(async () => {
+    b = await buyer('Tunde Bakare', 710_031);
+    await ledger.topup({
+      ...command(b.walletId, topupKey('T' + randomInt(1e8, 9e8))),
+      amountKobo: 10_000_000n,
+    });
+    existingHold = randomUUID();
+    secondHold = randomUUID();
+    await holdFor(b.walletId, 1_000_000n, existingHold);
+    await holdFor(b.walletId, 500_000n, secondHold);
+  });
+
+  it('lets finance freeze; support, managers and intake can’t', async () => {
+    for (const who of [support, manager, intake])
+      expect(
+        (await post(who, `wallets/${b.walletId}/freeze`, freezeBody())).status,
+      ).toBe(403);
+    expect((await page(support, b.walletId)).can).toMatchObject({
+      freeze: false,
+      unfreeze: false,
+    });
+    const before = await page(finance, b.walletId);
+    expect(before.frozen).toBeNull();
+    expect(before.can).toMatchObject({ freeze: true, unfreeze: false });
+    expect(
+      (
+        await post(finance, `wallets/${b.walletId}/freeze`, {
+          reason: 'short',
+          idempotencyKey: randomUUID(),
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await post(finance, `wallets/${b.walletId}/freeze`, {
+          ...freezeBody(),
+          extra: 1,
+        })
+      ).status,
+    ).toBe(400);
+  });
+
+  it('freezes once, replays the same request and refuses a second freeze', async () => {
+    const body = freezeBody();
+    const first = await post(finance, `wallets/${b.walletId}/freeze`, body);
+    expect(first.status).toBe(200);
+    const result = walletFreezeResultSchema.parse(first.json);
+    const again = await post(finance, `wallets/${b.walletId}/freeze`, body);
+    expect(again.status).toBe(200);
+    expect(walletFreezeResultSchema.parse(again.json)).toEqual(result);
+    expect(
+      (await post(admin, `wallets/${b.walletId}/freeze`, freezeBody())).status,
+    ).toBe(409);
+    // The same key on another wallet is not answered with this result.
+    expect(
+      (await post(finance, `wallets/${other.walletId}/freeze`, body)).status,
+    ).not.toBe(200);
+    expect(
+      await ledger.db.walletFreeze.count({ where: { walletId: b.walletId } }),
+    ).toBe(1);
+    const shown = await page(finance, b.walletId);
+    expect(shown.frozen).toMatchObject({
+      reason: 'Disputed card top-up under review',
+    });
+    expect(shown.frozen?.by).toMatch(/^Test finance/);
+    expect(shown.can).toMatchObject({ freeze: false, unfreeze: true });
+    expect(
+      await ledger.db.auditLog.count({
+        where: {
+          action: 'wallet.frozen',
+          entityId: result.id,
+          actorId: finance.userId,
+        },
+      }),
+    ).toBe(1);
+    const emails = await ledger.db.email.findMany({
+      where: { userId: b.userId, templateKey: 'wallet-frozen-v1' },
+    });
+    expect(emails).toHaveLength(1);
+    expect(JSON.stringify(emails[0])).not.toContain('Disputed card');
+  });
+
+  it('refuses new holds and wallet charges but storage', async () => {
+    await expect(holdFor(b.walletId, 100_000n)).rejects.toBeInstanceOf(
+      WalletFrozenError,
+    );
+    // Raising an existing hold is a new commitment too.
+    await expect(
+      holdFor(b.walletId, 2_000_000n, existingHold),
+    ).rejects.toBeInstanceOf(WalletFrozenError);
+    await expect(
+      ledger.debit({
+        ...command(b.walletId, `purchase:debit:${randomUUID()}`),
+        amountKobo: 10_000n,
+      }),
+    ).rejects.toBeInstanceOf(WalletFrozenError);
+    await expect(
+      ledger.debit({
+        ...command(b.walletId, `storage:wallet:${randomUUID()}`),
+        amountKobo: 20_000n,
+      }),
+    ).resolves.toMatchObject({ operation: 'debit' });
+  });
+
+  it('still takes top-ups, releases, settles existing holds and records sent transfers', async () => {
+    await expect(
+      ledger.topup({
+        ...command(b.walletId, topupKey('T' + randomInt(1e8, 9e8))),
+        amountKobo: 30_000n,
+      }),
+    ).resolves.toMatchObject({ operation: 'topup' });
+    await expect(
+      ledger.captureHold({
+        ...command(b.walletId, `close:${randomUUID()}`),
+        holdId: existingHold,
+        amountKobo: 900_000n,
+      }),
+    ).resolves.toMatchObject({ operation: 'capture' });
+    await expect(
+      ledger.releaseHold({
+        ...command(b.walletId, `bid:release:${randomUUID()}`),
+        holdId: secondHold,
+      }),
+    ).resolves.toMatchObject({ operation: 'release' });
+    await expect(
+      ledger.payout({
+        ...command(b.walletId, `withdraw:pay:${randomUUID()}`),
+        amountKobo: 10_000n,
+      }),
+    ).resolves.toMatchObject({ operation: 'payout' });
+  });
+
+  it('unfreezes with a reason, and bidding works again', async () => {
+    expect(
+      (await post(support, `wallets/${b.walletId}/unfreeze`, freezeBody()))
+        .status,
+    ).toBe(403);
+    const r = await post(
+      admin,
+      `wallets/${b.walletId}/unfreeze`,
+      freezeBody('Card issuer confirmed it'),
+    );
+    expect(r.status).toBe(200);
+    expect(
+      (await post(admin, `wallets/${b.walletId}/unfreeze`, freezeBody()))
+        .status,
+    ).toBe(409);
+    const shown = await page(finance, b.walletId);
+    expect(shown.frozen).toBeNull();
+    expect(shown.can).toMatchObject({ freeze: true, unfreeze: false });
+    await expect(holdFor(b.walletId, 100_000n)).resolves.toMatchObject({
+      operation: 'hold',
+    });
+    expect(
+      await ledger.db.email.count({
+        where: { userId: b.userId, templateKey: 'wallet-unfrozen-v1' },
+      }),
+    ).toBe(1);
+    const row = await ledger.db.walletFreeze.findFirstOrThrow({
+      where: { walletId: b.walletId },
+    });
+    expect(row).toMatchObject({
+      unfrozenById: admin.userId,
+      unfreezeReason: 'Card issuer confirmed it',
+    });
+    // History can't be rewritten.
+    await expect(
+      ledger.db.walletFreeze.update({
+        where: { id: row.id },
+        data: { reason: 'Something else entirely' },
+      }),
+    ).rejects.toThrow();
+  });
+
+  it('stops withdrawals not yet sent and returns the money; a sent one is left alone', async () => {
+    const w = await buyer('Ngozi Eze', 710_032);
+    await ledger.topup({
+      ...command(w.walletId, topupKey('T' + randomInt(1e8, 9e8))),
+      amountKobo: 5_000_000n,
+    });
+    const review = await pendingWithdrawal(w, 'review', 1_000_000n);
+    const queued = await pendingWithdrawal(w, 'queued', 2_000_000n);
+    const sent = await pendingWithdrawal(w, 'queued', 500_000n);
+    await ledger.db.withdrawal.update({
+      where: { id: sent.id },
+      data: { status: 'processing', attemptedAt: new Date() },
+    });
+    const r = await post(finance, `wallets/${w.walletId}/freeze`, freezeBody());
+    expect(r.status).toBe(200);
+    expect(walletFreezeResultSchema.parse(r.json).message).toMatch(
+      /2 withdrawal requests were stopped/,
+    );
+    for (const id of [review.id, queued.id])
+      expect(
+        await ledger.db.withdrawal.findUniqueOrThrow({ where: { id } }),
+      ).toMatchObject({
+        status: 'rejected',
+        returnedKobo: id === review.id ? 1_000_000n : 2_000_000n,
+      });
+    expect(
+      await ledger.db.withdrawal.findUniqueOrThrow({ where: { id: sent.id } }),
+    ).toMatchObject({ status: 'processing' });
+    expect(await ledger.balances(w.walletId)).toEqual({
+      availableKobo: 4_500_000n,
+      heldKobo: 500_000n,
+    });
+    expect(
+      await ledger.db.auditLog.count({
+        where: {
+          action: 'withdrawal.stopped_by_freeze',
+          actorId: finance.userId,
+        },
+      }),
+    ).toBe(2);
+  });
+
+  it('serialises a freeze with bids racing it: each bid is either held before it or refused', async () => {
+    const race = await buyer('Chidi Obi', 710_033);
+    await ledger.topup({
+      ...command(race.walletId, topupKey('T' + randomInt(1e8, 9e8))),
+      amountKobo: 10_000_000n,
+    });
+    const bids = Array.from({ length: 12 }, () =>
+      holdFor(race.walletId, 100_000n).then(
+        () => 'held' as const,
+        (e: unknown) =>
+          e instanceof WalletFrozenError ? ('frozen' as const) : e,
+      ),
+    );
+    const freeze = post(
+      finance,
+      `wallets/${race.walletId}/freeze`,
+      freezeBody(),
+    );
+    const outcomes = await Promise.all(bids);
+    expect((await freeze).status).toBe(200);
+    expect(outcomes.every((o) => o === 'held' || o === 'frozen')).toBe(true);
+    const held = outcomes.filter((o) => o === 'held').length;
+    expect(
+      await ledger.db.walletHold.count({
+        where: { walletId: race.walletId, status: 'active' },
+      }),
+    ).toBe(held);
+    expect((await ledger.balances(race.walletId)).heldKobo).toBe(
+      BigInt(held) * 100_000n,
+    );
+    await expect(holdFor(race.walletId, 100_000n)).rejects.toBeInstanceOf(
+      WalletFrozenError,
     );
   });
 });

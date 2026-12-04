@@ -3363,8 +3363,8 @@ Indexes (including those backing primary/unique keys):
 - `staff_activity_pending_idx`: `CREATE INDEX staff_activity_pending_idx ON public.staff_activity_events USING btree (processed_at, created_at, id)`
 - `staff_activity_priority_idx`: `CREATE INDEX staff_activity_priority_idx ON public.staff_activity_events USING btree ((
 CASE
-WHEN ((kind)::text = 'workspace.changed'::text) THEN 1
-ELSE 0
+  WHEN ((kind)::text = 'workspace.changed'::text) THEN 1
+  ELSE 0
 END), created_at, id) WHERE (processed_at IS NULL)`
 
 ## staff_credentials
@@ -3500,7 +3500,7 @@ Indexes (including those backing primary/unique keys):
 
 Relations and constraints:
 
-- `staff_role_permissions`: `CHECK (permissions <@ ARRAY['dashboard.view'::text, 'inventory.read'::text, 'inventory.write'::text, 'auctions.manage'::text, 'pickup.manage'::text, 'buyers.read'::text, 'buyers.manage'::text, 'support.manage'::text, 'finance.read'::text, 'refunds.manage'::text, 'withdrawals.manage'::text, 'wallet.manage'::text, 'fees.manage'::text, 'bids.cancel'::text, 'audit.read'::text, 'records.archive'::text, 'staff.manage'::text, 'records.purge'::text, 'setup.manage'::text, 'setup.read'::text, 'bids.read'::text, 'storage.manage'::text, 'storage.adjust'::text, 'lots.relist'::text, 'lots.delete'::text, 'batches.read'::text, 'batches.receive'::text, 'batches.manage'::text, 'batches.costs'::text, 'suppliers.read'::text, 'suppliers.bank'::text, 'lots.cost'::text, 'invoices.read'::text, 'invoices.manage'::text, 'refunds.request'::text, 'company.manage'::text, 'risk.read'::text, 'risk.manage'::text, 'buyers.contact'::text, 'buyers.export'::text, 'buyers.email'::text, 'buyers.email_group'::text, 'buyers.email_approve'::text, 'email.templates'::text, 'expenses.read'::text, 'expenses.record'::text, 'expenses.approve'::text, 'expenses.budget'::text, 'reconciliation.manage'::text, 'wallets.read'::text] AND revision > 0)`
+- `staff_role_permissions`: `CHECK (permissions <@ ARRAY['dashboard.view'::text, 'inventory.read'::text, 'inventory.write'::text, 'auctions.manage'::text, 'pickup.manage'::text, 'buyers.read'::text, 'buyers.manage'::text, 'support.manage'::text, 'finance.read'::text, 'refunds.manage'::text, 'withdrawals.manage'::text, 'wallet.manage'::text, 'fees.manage'::text, 'bids.cancel'::text, 'audit.read'::text, 'records.archive'::text, 'staff.manage'::text, 'records.purge'::text, 'setup.manage'::text, 'setup.read'::text, 'bids.read'::text, 'storage.manage'::text, 'storage.adjust'::text, 'lots.relist'::text, 'lots.delete'::text, 'batches.read'::text, 'batches.receive'::text, 'batches.manage'::text, 'batches.costs'::text, 'suppliers.read'::text, 'suppliers.bank'::text, 'lots.cost'::text, 'invoices.read'::text, 'invoices.manage'::text, 'refunds.request'::text, 'company.manage'::text, 'risk.read'::text, 'risk.manage'::text, 'buyers.contact'::text, 'buyers.export'::text, 'buyers.email'::text, 'buyers.email_group'::text, 'buyers.email_approve'::text, 'email.templates'::text, 'expenses.read'::text, 'expenses.record'::text, 'expenses.approve'::text, 'expenses.budget'::text, 'reconciliation.manage'::text, 'wallets.read'::text, 'wallets.freeze'::text] AND revision > 0)`
 - `staff_role_root_permissions`: `CHECK (key::text = 'admin'::text AND built_in OR NOT permissions && ARRAY['staff.manage'::text, 'records.purge'::text])`
 - `staff_roles_created_by_id_fkey`: `FOREIGN KEY (created_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `staff_roles_pkey`: `PRIMARY KEY (id)`
@@ -3900,6 +3900,40 @@ Relations and constraints:
 Indexes (including those backing primary/unique keys):
 
 - `wallet_controls_pkey`: `CREATE UNIQUE INDEX wallet_controls_pkey ON public.wallet_controls USING btree (id)`
+
+## wallet_freezes
+
+| Column          | PostgreSQL type             | Nullable | Default           |
+| --------------- | --------------------------- | -------- | ----------------- |
+| id              | uuid                        | No       | gen_random_uuid() |
+| wallet_id       | uuid                        | No       | —                 |
+| reason          | text                        | No       | —                 |
+| frozen_by       | uuid                        | No       | —                 |
+| frozen_at       | timestamp(3) with time zone | No       | now()             |
+| freeze_key      | character varying(160)      | No       | —                 |
+| unfrozen_by     | uuid                        | Yes      | —                 |
+| unfrozen_at     | timestamp(3) with time zone | Yes      | —                 |
+| unfreeze_reason | text                        | Yes      | —                 |
+| unfreeze_key    | character varying(160)      | Yes      | —                 |
+
+Relations and constraints:
+
+- `wallet_freezes_freeze_key_key`: `UNIQUE (freeze_key)`
+- `wallet_freezes_frozen_by_fkey`: `FOREIGN KEY (frozen_by) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `wallet_freezes_pkey`: `PRIMARY KEY (id)`
+- `wallet_freezes_reason_check`: `CHECK (char_length(reason) >= 10 AND char_length(reason) <= 500)`
+- `wallet_freezes_unfreeze_check`: `CHECK (unfrozen_at IS NULL AND unfrozen_by IS NULL AND unfreeze_reason IS NULL AND unfreeze_key IS NULL OR unfrozen_at IS NOT NULL AND unfrozen_by IS NOT NULL AND unfreeze_key IS NOT NULL AND char_length(unfreeze_reason) >= 10 AND char_length(unfreeze_reason) <= 500 AND unfrozen_at >= frozen_at)`
+- `wallet_freezes_unfreeze_key_key`: `UNIQUE (unfreeze_key)`
+- `wallet_freezes_unfrozen_by_fkey`: `FOREIGN KEY (unfrozen_by) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `wallet_freezes_wallet_id_fkey`: `FOREIGN KEY (wallet_id) REFERENCES wallets(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `wallet_freezes_active_key`: `CREATE UNIQUE INDEX wallet_freezes_active_key ON public.wallet_freezes USING btree (wallet_id) WHERE (unfrozen_at IS NULL)`
+- `wallet_freezes_freeze_key_key`: `CREATE UNIQUE INDEX wallet_freezes_freeze_key_key ON public.wallet_freezes USING btree (freeze_key)`
+- `wallet_freezes_pkey`: `CREATE UNIQUE INDEX wallet_freezes_pkey ON public.wallet_freezes USING btree (id)`
+- `wallet_freezes_unfreeze_key_key`: `CREATE UNIQUE INDEX wallet_freezes_unfreeze_key_key ON public.wallet_freezes USING btree (unfreeze_key)`
+- `wallet_freezes_wallet_idx`: `CREATE INDEX wallet_freezes_wallet_idx ON public.wallet_freezes USING btree (wallet_id, frozen_at DESC)`
 
 ## wallet_holds
 
