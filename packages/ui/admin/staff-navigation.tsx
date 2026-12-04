@@ -19,6 +19,7 @@ import {
   Users,
   Wallet,
   Mail,
+  Undo2,
 } from 'lucide-react';
 import type { StaffSection } from '../web/staff-dashboard-view';
 
@@ -26,8 +27,8 @@ type Entry = {
   label: string;
   section?: StaffSection;
   permission: string;
-  /** Another permission that also opens this entry. */
-  alsoPermission?: string;
+  /** Other permissions that also open this entry. */
+  alsoPermission?: string | readonly string[];
   icon: typeof Package;
   tab?: string;
   action?: string;
@@ -130,7 +131,9 @@ const groups: { label: string; items: Entry[] }[] = [
         section: 'finance',
         tab: 'withdrawals',
         permission: 'finance.read',
-        icon: Wallet,
+        // Refund requesters (support) follow their own requests here.
+        alsoPermission: ['refunds.manage', 'withdrawals.manage', 'refunds.request'],
+        icon: Undo2,
       },
       {
         label: 'Expenses',
@@ -217,6 +220,16 @@ const groups: { label: string; items: Entry[] }[] = [
     ],
   },
 ];
+function allowed(item: Entry, permissions: readonly string[]) {
+  const also =
+    typeof item.alsoPermission === 'string'
+      ? [item.alsoPermission]
+      : (item.alsoPermission ?? []);
+  return (
+    permissions.includes(item.permission) ||
+    also.some((p) => permissions.includes(p))
+  );
+}
 export function StaffNavigation({
   permissions,
   onNavigate,
@@ -231,12 +244,7 @@ export function StaffNavigation({
   return (
     <nav aria-label="Staff navigation">
       {groups.map((group) => {
-        const items = group.items.filter(
-          (item) =>
-            permissions.includes(item.permission) ||
-            (!!item.alsoPermission &&
-              permissions.includes(item.alsoPermission)),
-        );
+        const items = group.items.filter((item) => allowed(item, permissions));
         if (!items.length) return null;
         return (
           <div className="lv-staff-nav-group" key={group.label}>
@@ -264,11 +272,7 @@ export function StaffNavigation({
                           (candidate) =>
                             candidate.section === 'finance' &&
                             candidate.tab === currentTab &&
-                            (permissions.includes(candidate.permission) ||
-                              (!!candidate.alsoPermission &&
-                                permissions.includes(
-                                  candidate.alsoPermission,
-                                ))),
+                            allowed(candidate, permissions),
                         ),
                       ))
                     ? 'page'
