@@ -150,6 +150,16 @@ test('finance approves a payout and the queue moves it to Approved, to pay', asy
   await expect(
     page.getByRole('tab', { name: /Waiting for approval/ }),
   ).toContainText('3');
+  // The queue searches while typing, with no Search button.
+  const search = page.getByRole('searchbox', { name: 'Search the queue' });
+  await search.fill('Ibrahim');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('Ibrahim Musa');
+  await expect(
+    page.getByRole('button', { name: 'Search', exact: true }),
+  ).toHaveCount(0);
+  await search.fill('');
+  await expect(rows).toHaveCount(3);
   await rows.filter({ hasText: 'Ibrahim Musa' }).click();
   await expect(page).toHaveURL(
     new RegExp('/finance/refunds-payouts/' + refs.payout),

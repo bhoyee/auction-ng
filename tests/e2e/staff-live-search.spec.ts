@@ -147,12 +147,12 @@ async function fixture(page: Page) {
 // The generic staff record list. Lots (/lots) and Lot setup (categories,
 // locations) have their own pages and searches, tested in lots.spec.ts and
 // lot-setup.spec.ts (T15e); Buyers (/buyers) has its own list, tested in
-// buyers-list.spec.ts (2026-12-01).
+// buyers-list.spec.ts (2026-12-01); Refunds and payouts has its own queue
+// search, tested in refunds-payouts.spec.ts (2026-12-04).
 const scenarios = [
   { section: 'staff', kind: 'staff' },
   { section: 'staff', kind: 'roles', tab: 'Roles & permissions' },
   // Finance opens on its overview; the sidebar links straight to this list.
-  { section: 'finance&tab=withdrawals', kind: 'withdrawals' },
   { section: 'audit', kind: 'audit' },
   { section: 'trash', kind: 'lots' },
   { section: 'trash', kind: 'buyers', tab: 'Buyers' },
@@ -304,7 +304,7 @@ for (const width of [360, 768, 1280]) {
   }, info) => {
     await page.setViewportSize({ width, height: 1000 });
     await fixture(page);
-    for (const section of ['staff', 'finance&tab=withdrawals', 'audit']) {
+    for (const section of ['staff', 'audit']) {
       await page.goto(url + '/?section=' + section);
       const input = page.locator('#staff-main').getByRole('searchbox');
       await input.fill('nigeria');

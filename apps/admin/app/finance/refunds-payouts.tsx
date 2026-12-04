@@ -145,6 +145,17 @@ export function RefundsPayoutsArea({
   const [filters, setFilters] = useState<QueueQuery>({});
   const [search, setSearch] = useState('');
   const cursor = useCursor();
+  const resetCursor = cursor.reset;
+  // Search while typing, like the other staff lists.
+  useEffect(() => {
+    const q = search.trim() || undefined;
+    if (q === filters.q) return;
+    const timer = setTimeout(() => {
+      resetCursor();
+      setFilters((f) => ({ ...f, q }));
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [search, filters.q, resetCursor]);
   useEffect(() => {
     const sync = () => {
       const a = readAddress();
@@ -237,13 +248,7 @@ export function RefundsPayoutsArea({
                 value={search}
                 maxLength={80}
                 placeholder="Buyer, invoice, REF- or PAY- number"
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  if (!e.target.value && filters.q) {
-                    cursor.reset();
-                    setFilters((f) => ({ ...f, q: undefined }));
-                  }
-                }}
+                onChange={(e) => setSearch(e.target.value)}
               />
             </label>
             <label className="lv-rp-select">
