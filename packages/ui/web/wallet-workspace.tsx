@@ -133,9 +133,17 @@ export function WalletWithdrawalHeading({
             Min <strong>{minimum}</strong>
           </span>
           <span>
-            Daily limit <strong>{daily}</strong>
+            Daily limit <strong>{daily}</strong> in total
           </span>
         </div>
+      )}
+      {/* Refunds and payouts (owner 2026-12-04): large withdrawals wait for
+          a finance approval; the amount is set by admins, so no figure here. */}
+      {minimum && daily && (
+        <p className="agn-wallet-limits-note">
+          Larger withdrawals are checked by our team first and may take
+          longer.
+        </p>
       )}
     </div>
   );
