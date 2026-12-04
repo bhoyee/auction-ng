@@ -116,6 +116,12 @@ export const n = StyleSheet.create({
     borderRadius: t.radius.control,
     backgroundColor: t.colors['danfo-400'],
   },
+  hold: {
+    padding: 12,
+    gap: t.spacing.sm,
+    borderRadius: t.radius.control,
+    backgroundColor: t.colors['danfo-400'],
+  },
   danger: {
     padding: 12,
     borderRadius: t.radius.control,

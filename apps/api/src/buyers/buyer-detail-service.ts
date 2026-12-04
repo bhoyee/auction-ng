@@ -194,6 +194,12 @@ export class BuyerDetailService {
         where: { userId },
         select: { id: true },
       });
+      const frozen =
+        wallet &&
+        (await tx.walletFreeze.findFirst({
+          where: { walletId: wallet.id, unfrozenAt: null },
+          select: { id: true },
+        }));
       let balances: { availableKobo: bigint; heldKobo: bigint } | null = null;
       if (wallet)
         try {
@@ -233,6 +239,7 @@ export class BuyerDetailService {
           h.status === 'suspended'
             ? (h.suspended_until?.toISOString() ?? null)
             : null,
+        walletFrozen: Boolean(frozen),
         segment: (h.segment ?? 'new') as BuyerSegment,
         verified: {
           bvn: !!h.bvn_hash,

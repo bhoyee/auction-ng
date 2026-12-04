@@ -43,6 +43,7 @@ const buyer: BuyerDetail = buyerDetailSchema.parse({
   initials: 'CO',
   status: 'active',
   suspendedUntil: null,
+  walletFrozen: false,
   segment: 'regular',
   verified: { bvn: true, phone: true, email: true },
   phone: '0803 ••• 4417',

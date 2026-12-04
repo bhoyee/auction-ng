@@ -215,6 +215,45 @@ test('freezes the item countdown and greys the signed-in bid button', async ({
   controls.resume();
   await expect(bid).toBeEnabled();
 });
+// Frozen wallet notices (owner decision 2026-12-04): the hold message sits by
+// the bid button, which stays disabled; the staff reason is never shown.
+test('shows the wallet hold by the bid button and disables bidding', async ({
+  page,
+}) => {
+  await pauseFixture(page, 'http://localhost:4400');
+  await page.route('http://localhost:4400/wallet/status', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ frozen: true }),
+    }),
+  );
+  await page.goto(`http://localhost:3310/lots/${lotId}`);
+  await page
+    .getByRole('button', { name: 'Use necessary cookies', exact: true })
+    .click();
+  const panel = page.getByRole('region', { name: 'Deal bidding', exact: true });
+  await expect(
+    panel.getByText('Your wallet is on hold while our team reviews it', {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await expect(
+    panel.getByRole('link', { name: 'Contact support' }),
+  ).toHaveAttribute('href', '/customer-service');
+  await page.getByLabel('Your bid amount', { exact: true }).fill('5000');
+  await expect(
+    panel.getByRole('button', { name: 'Bid now', exact: true }),
+  ).toBeDisabled();
+  await mkdir('docs/screenshots', { recursive: true });
+  for (const width of [360, 768, 1280]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await panel.screenshot({
+      path: `docs/screenshots/web-lot-wallet-on-hold-${width}.png`,
+      animations: 'disabled',
+    });
+  }
+});
 test('buyer signs up, pays the disclosed fee, bids, is outbid, wins and opens a private pass', async ({
   page,
 }, testInfo) => {

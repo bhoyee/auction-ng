@@ -33,6 +33,8 @@ import { Dialog } from '@auction-ng/ui/web/dialog';
 import { Toast } from '@auction-ng/ui/web/toast';
 import { BuyerStack, MoneyLine } from '@auction-ng/ui/web/buyer';
 import { apiUrl, useBuyer } from '../lib/session';
+import { useWalletFrozen } from '../lib/wallet-status';
+import { WALLET_ON_HOLD_SHORT } from '@auction-ng/shared/wallet-status';
 import { useServerClock } from '../lib/server-clock';
 import { useOnline } from '../lib/network';
 import type { LotDetailData } from './lot-detail';
@@ -46,6 +48,7 @@ export function PreBidPanel({
   quote?: AuctionFeeQuote;
 }) {
   const session = useBuyer(),
+    walletFrozen = useWalletFrozen(),
     online = useOnline(),
     router = useRouter(),
     now = useServerClock();
@@ -372,6 +375,15 @@ export function PreBidPanel({
                 bidding state…
               </p>
             )}
+            {walletFrozen && (
+              <p
+                role="status"
+                className="agn-detail-bid-notice agn-detail-bid-notice--strong"
+              >
+                {WALLET_ON_HOLD_SHORT}{' '}
+                <a href="/customer-service">Contact support</a>
+              </p>
+            )}
             <div className="agn-prebid-form">
               <div className="agn-prebid-entry">
                 <NairaInput
@@ -390,6 +402,7 @@ export function PreBidPanel({
                     !online ||
                     (!pending.current &&
                       (!beforeLaunch ||
+                        walletFrozen ||
                         owned === undefined ||
                         !fee ||
                         !amount ||

@@ -1060,3 +1060,9 @@ button.lv-buyer-link.lv-buyer-strong:hover {
   margin: 0;
   font-size: 18px;
 }
+
+/* Wallet frozen sign next to the status in the buyers list (2026-12-04). */
+.lv-buyer-frozen {
+  margin-left: 6px;
+  white-space: nowrap;
+}

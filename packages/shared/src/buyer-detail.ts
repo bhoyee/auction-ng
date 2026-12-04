@@ -72,6 +72,8 @@ export const buyerDetailSchema = z
     initials: z.string(),
     status: z.enum(buyerStatuses),
     suspendedUntil: iso.nullable(),
+    /** Finance froze the wallet (no new bids, Buy Now or withdrawals). */
+    walletFrozen: z.boolean(),
     segment: z.enum(buyerSegments),
     verified: z
       .object({ bvn: z.boolean(), phone: z.boolean(), email: z.boolean() })

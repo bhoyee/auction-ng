@@ -82,3 +82,4 @@ export * from './expenses';
 export * from './finance-overview';
 export * from './reconciliation';
 export * from './ledger-explorer';
+export * from './wallet-status';

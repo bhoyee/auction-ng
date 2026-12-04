@@ -144,6 +144,8 @@ export const buyerRowSchema = z
     lastActiveAt: z.iso.datetime().nullable(),
     joinedAt: z.iso.datetime(),
     status: z.enum(buyerStatuses),
+    /** Finance froze the wallet (Wallets and ledger part 2). */
+    walletFrozen: z.boolean(),
     emailReachable: z.boolean(),
   })
   .strict();

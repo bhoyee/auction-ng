@@ -99,6 +99,11 @@
   .agn-detail-bid-notice--strong {
     font-weight: 700;
   }
+  .agn-detail-bid-notice a {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
   .agn-detail-bid-minimum {
     display: flex;
     align-items: baseline;

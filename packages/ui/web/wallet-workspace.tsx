@@ -1,6 +1,12 @@
 'use client';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, CircleAlert, CreditCard, Landmark } from 'lucide-react';
+import {
+  ChevronDown,
+  CircleAlert,
+  CreditCard,
+  Landmark,
+  LockKeyhole,
+} from 'lucide-react';
 import { Button } from './button';
 
 export function WalletNotice({
@@ -17,6 +23,27 @@ export function WalletNotice({
       <Button variant="ghost" onClick={onRetry}>
         Retry
       </Button>
+    </div>
+  );
+}
+
+/**
+ * Finance put the wallet on hold. Never shows the staff reason; points the
+ * buyer to support (owner wording, 2026-12-04).
+ */
+export function WalletHoldNotice({
+  children,
+  supportHref = '/customer-service',
+}: {
+  children: ReactNode;
+  supportHref?: string;
+}) {
+  return (
+    <div className="agn-wallet-hold" role="status">
+      <LockKeyhole size={20} aria-hidden="true" />
+      <p>
+        {children} <a href={supportHref}>Contact support</a>
+      </p>
     </div>
   );
 }
