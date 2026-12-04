@@ -448,7 +448,11 @@ const page = async (who: Who, walletId: string) => {
   expect(r.status).toBe(200);
   return walletPageSchema.parse(r.json);
 };
-const holdFor = (walletId: string, amountKobo: bigint, holdId = randomUUID()) =>
+const holdFor = (
+  walletId: string,
+  amountKobo: bigint,
+  holdId: string = randomUUID(),
+) =>
   ledger.hold({
     ...command(walletId, `bid:reserve:${randomUUID()}`),
     holdId,
