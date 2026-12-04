@@ -446,23 +446,35 @@ export class BuyerService {
                               : row.reference?.startsWith('support:')
                                 ? 'An update from GiddyDeal support'
                                 : row.reference?.startsWith('withdrawal:')
-                                  ? row.reference.endsWith(':review')
-                                    ? 'Your withdrawal is being reviewed'
-                                    : row.reference.endsWith(':received')
-                                      ? 'We’ve received your withdrawal'
-                                      : row.reference.endsWith(':id_requested')
-                                        ? 'Please confirm your identity for your withdrawal'
-                                        : row.reference.endsWith(':rejected')
-                                          ? 'Your withdrawal was declined; the money is back in your wallet'
-                                          : row.reference.endsWith(':cancelled')
-                                            ? 'Your withdrawal was cancelled'
-                                            : row.reference.endsWith(':success')
-                                              ? 'Your withdrawal was sent'
+                                  ? row.reference.endsWith(':levy_returned')
+                                    ? 'The ₦50 stamp duty is back in your wallet'
+                                    : row.reference.endsWith(':levy_kept')
+                                      ? 'Paystack kept the ₦50 stamp duty on your withdrawal'
+                                      : row.reference.endsWith(':review')
+                                        ? 'Your withdrawal is being reviewed'
+                                        : row.reference.endsWith(':received')
+                                          ? 'We’ve received your withdrawal'
+                                          : row.reference.endsWith(
+                                                ':id_requested',
+                                              )
+                                            ? 'Please confirm your identity for your withdrawal'
+                                            : row.reference.endsWith(
+                                                  ':rejected',
+                                                )
+                                              ? 'Your withdrawal was declined; the money is back in your wallet'
                                               : row.reference.endsWith(
-                                                    ':reversed',
+                                                    ':cancelled',
                                                   )
-                                                ? 'Your withdrawal was reversed'
-                                                : 'Your withdrawal did not complete'
+                                                ? 'Your withdrawal was cancelled'
+                                                : row.reference.endsWith(
+                                                      ':success',
+                                                    )
+                                                  ? 'Your withdrawal was sent'
+                                                  : row.reference.endsWith(
+                                                        ':reversed',
+                                                      )
+                                                    ? 'Your withdrawal was reversed'
+                                                    : 'Your withdrawal did not complete'
                                   : row.reference?.startsWith('bid-placed:')
                                     ? 'Your bid is live. You are the highest bidder'
                                     : row.reference?.startsWith(

@@ -120,10 +120,14 @@ export class WithdrawalService {
       | 'failed'
       | 'reversed'
       | 'rejected'
-      | 'cancelled',
+      | 'cancelled'
+      | 'levy_returned'
+      | 'levy_kept',
     feeKobo: bigint,
     /** Finance's reason when declining, shown to the buyer. */
     reason?: string,
+    /** The ₦50 stamp duty set apart after a failed transfer. */
+    levyHeldKobo = 0n,
   ) {
     const user = await tx.user.findUniqueOrThrow({
         where: { id: row.userId },
@@ -152,13 +156,19 @@ export class WithdrawalService {
                 amountKobo: fromLedgerKobo(row.amountKobo),
                 feeKobo: fromLedgerKobo(feeKobo),
                 returnedKobo:
-                  status === 'success' ||
-                  status === 'review' ||
-                  status === 'received' ||
-                  status === 'id_requested' ||
-                  (status === 'cancelled' && !row.holdId)
-                    ? 0
-                    : fromLedgerKobo(row.totalKobo - feeKobo),
+                  status === 'levy_returned'
+                    ? fromLedgerKobo(row.levyKobo)
+                    : status === 'levy_kept' ||
+                        status === 'success' ||
+                        status === 'review' ||
+                        status === 'received' ||
+                        status === 'id_requested' ||
+                        (status === 'cancelled' && !row.holdId)
+                      ? 0
+                      : fromLedgerKobo(row.totalKobo - feeKobo - levyHeldKobo),
+                ...(levyHeldKobo > 0n
+                  ? { levyHeldKobo: fromLedgerKobo(levyHeldKobo) }
+                  : {}),
                 ...(reason ? { reason } : {}),
                 walletUrl: new URL(
                   '/wallet',
@@ -1038,49 +1048,76 @@ export class WithdrawalService {
       }
       // Refunds and payouts (2026-12-04): an approved payout waits while our
       // Paystack balance can't cover it, tells finance once a day, and goes
-      // by itself when the balance allows.
-      if (!(await this.balanceCovers(row.amountKobo + row.feeKobo))) {
-        await this.ledger.db.$transaction(async (tx) => {
-          const waiting = await tx.withdrawal.updateMany({
-            where: { id, status: 'queued', attemptedAt: null },
-            data: { processingIssue: 'low_balance', checkedAt: new Date() },
-          });
-          if (waiting.count)
-            await tx.staffActivityEvent.createMany({
-              skipDuplicates: true,
-              data: [
-                {
-                  sourceKey: 'payouts.low_balance:' + lagosDay(new Date()),
-                  kind: 'payouts.low_balance',
-                  entityId: id,
-                },
-              ],
+      // by itself when the balance allows. Check, claim and send run one at a
+      // time across the API and the worker, against a fresh balance: Paystack
+      // debits it when the transfer is created, so the next payout in line
+      // sees what is left (amount + fee + stamp duty). The claim commits on
+      // its own before Paystack is called: if this transaction then fails
+      // (timeout, lost connection), the row must still read as attempted so
+      // freeze and risk paths never release money that may be on its way.
+      let claimedHere = false;
+      type Sent = { waiting: boolean; error?: unknown };
+      let sent: Sent;
+      try {
+        sent = await this.ledger.db.$transaction(
+          async (tx): Promise<Sent> => {
+            await tx.$executeRaw`SET LOCAL lock_timeout = '20s'`;
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('paystack-payout-send'))`;
+            if (
+              !(await this.balanceCovers(
+                row.amountKobo + row.feeKobo + row.levyKobo,
+              ))
+            ) {
+              const waiting = await tx.withdrawal.updateMany({
+                where: { id, status: 'queued', attemptedAt: null },
+                data: { processingIssue: 'low_balance', checkedAt: new Date() },
+              });
+              if (waiting.count)
+                await tx.staffActivityEvent.createMany({
+                  skipDuplicates: true,
+                  data: [
+                    {
+                      sourceKey: 'payouts.low_balance:' + lagosDay(new Date()),
+                      kind: 'payouts.low_balance',
+                      entityId: id,
+                    },
+                  ],
+                });
+              return { waiting: true };
+            }
+            const claimed = await this.ledger.db.withdrawal.updateMany({
+              where: { id, status: 'queued', attemptedAt: null },
+              data: {
+                status: 'processing',
+                attemptedAt: new Date(),
+                processingIssue: null,
+              },
             });
-        });
-        return;
+            if (!claimed.count) return { waiting: false };
+            claimedHere = true;
+            try {
+              if (!provider.sendPayout || !bank.recipientCode)
+                throw new ServiceUnavailableException();
+              await provider.sendPayout({
+                reference: row.reference,
+                recipientCode: bank.recipientCode,
+                amountKobo: fromLedgerKobo(row.amountKobo),
+              });
+            } catch (error) {
+              /* An ambiguous request must be verified, never blindly sent twice. */
+              return { waiting: false, error };
+            }
+            return { waiting: false };
+          },
+          { maxWait: 30_000, timeout: 60_000 },
+        );
+      } catch (error) {
+        // Claimed and maybe sent: verify by reference below, never resend blind.
+        if (!claimedHere) throw error;
+        sent = { waiting: false };
       }
-      const claimed = await this.ledger.db.withdrawal.updateMany({
-        where: { id, status: 'queued', attemptedAt: null },
-        data: {
-          status: 'processing',
-          attemptedAt: new Date(),
-          processingIssue: null,
-        },
-      });
-      if (claimed.count) {
-        try {
-          if (!provider.sendPayout || !bank.recipientCode)
-            throw new ServiceUnavailableException();
-          await provider.sendPayout({
-            reference: row.reference,
-            recipientCode: bank.recipientCode,
-            amountKobo: fromLedgerKobo(row.amountKobo),
-          });
-        } catch (error) {
-          await recordSetupIssue(error);
-          /* An ambiguous request must be verified, never blindly sent twice. */
-        }
-      }
+      if (sent.waiting) return;
+      if (sent.error !== undefined) await recordSetupIssue(sent.error);
     }
     if (!provider.verifyPayout) return;
     let remote = await provider.verifyPayout(row.reference);
@@ -1149,12 +1186,11 @@ export class WithdrawalService {
       if (!row.holdId) throw new ConflictException();
       const success = remote.status === 'success',
         failed = ['failed', 'reversed'].includes(remote.status);
-      // Paystack's public transfer response does not specify whether
-      // fee_charged includes a retained stamp duty. Never guess a tax refund.
-      if (failed && row.levyKobo > 0n)
-        throw new ConflictException(
-          'Transfer levy retention requires provider reconciliation.',
-        );
+      // Paystack's transfer record doesn't say whether the ₦50 stamp duty
+      // comes back when a transfer fails. Owner rule (2026-12-04): give the
+      // buyer what Paystack returned now and keep the ₦50 apart until finance
+      // confirms what Paystack did with it (settleLevy). Never guess a tax
+      // refund, and GiddyDeal never pays it in advance.
       if (row.status === 'success' && remote.status === 'failed')
         throw new ConflictException(
           'A completed transfer requires a verified reversal.',
@@ -1203,22 +1239,41 @@ export class WithdrawalService {
         });
         await this.notify(tx, row, 'success', row.feeKobo + row.levyKobo);
       } else {
-        const retained = BigInt(remote.feeKobo);
+        // With the ₦50 apart, only Paystack's own fee can be kept here.
+        const levy = row.levyKobo,
+          reported = BigInt(remote.feeKobo),
+          retained =
+            levy > 0n && reported > row.feeKobo ? row.feeKobo : reported,
+          returned = row.totalKobo - retained - levy;
+        let levyHoldId: string | null = null;
         if (row.status === 'success' && row.payoutId) {
+          // The ₦50 stays with the payout until finance settles it.
           await this.ledger.reversePayoutInTransaction(tx, {
             walletId: row.walletId,
-            amountKobo: row.totalKobo - retained,
+            amountKobo: returned,
             sourceTransactionId: row.payoutId,
             idempotencyKey: `withdraw:reverse:${id}`,
             reference: `withdraw:reverse:${id}`,
           });
-        } else if (retained > 0n) {
-          await this.ledger.payoutInTransaction(tx, {
-            walletId: row.walletId,
-            amountKobo: retained,
-            idempotencyKey: `withdraw:fee:${id}`,
-            reference: `withdraw:fee:${id}`,
-          });
+        } else {
+          if (retained > 0n)
+            await this.ledger.payoutInTransaction(tx, {
+              walletId: row.walletId,
+              amountKobo: retained,
+              idempotencyKey: `withdraw:fee:${id}`,
+              reference: `withdraw:fee:${id}`,
+            });
+          if (levy > 0n) {
+            // Always fits: the release above freed at least ₦10,000.
+            levyHoldId = randomUUID();
+            await this.ledger.holdInTransaction(tx, {
+              walletId: row.walletId,
+              holdId: levyHoldId,
+              amountKobo: levy,
+              idempotencyKey: `withdraw:levy-hold:${id}`,
+              reference: `withdraw:levy-hold:${id}`,
+            });
+          }
         }
         await tx.withdrawal.update({
           where: { id },
@@ -1226,7 +1281,8 @@ export class WithdrawalService {
             status: remote.status,
             checkedAt: new Date(),
             settledFeeKobo: retained,
-            returnedKobo: row.totalKobo - retained,
+            returnedKobo: returned,
+            ...(levy > 0n ? { levyStatus: 'waiting', levyHoldId } : {}),
             failureReason: (
               remote.failureReason ||
               (remote.status === 'reversed'
@@ -1250,6 +1306,8 @@ export class WithdrawalService {
           row,
           remote.status === 'reversed' ? 'reversed' : 'failed',
           retained,
+          undefined,
+          levy,
         );
       }
     });
@@ -1375,21 +1433,20 @@ export class WithdrawalService {
     });
   }
   private balanceCache?: { at: number; kobo: number };
-  /** Our Paystack balance covers this; unknown counts as yes (Paystack refuses). */
+  /**
+   * Our Paystack balance covers this, read fresh (never the display cache);
+   * unknown counts as yes because Paystack itself refuses an overdraft.
+   */
   private async balanceCovers(kobo: bigint) {
     const provider = this.provider;
     if (!provider?.payoutBalance) return true;
-    if (!this.balanceCache || Date.now() - this.balanceCache.at > 60_000) {
-      try {
-        this.balanceCache = {
-          at: Date.now(),
-          kobo: await provider.payoutBalance(),
-        };
-      } catch {
-        return true;
-      }
+    try {
+      const fresh = await provider.payoutBalance();
+      this.balanceCache = { at: Date.now(), kobo: fresh };
+      return BigInt(fresh) >= kobo;
+    } catch {
+      return true;
     }
-    return BigInt(this.balanceCache.kobo) >= kobo;
   }
   /** For the payout checks: our balance, or null when Paystack can't say. */
   async paystackBalance(): Promise<number | null> {
@@ -1470,7 +1527,7 @@ export class WithdrawalService {
       if (
         !['failed', 'reversed'].includes(row.status) ||
         row.payoutId ||
-        row.returnedKobo !== row.totalKobo
+        !retryable(row)
       )
         throw new ConflictException(
           'Only a failed transfer whose money is back in the wallet can be retried.',
@@ -1513,7 +1570,11 @@ export class WithdrawalService {
       await this.onlyOne(tx, row.userId, id);
       if (balance.availableKobo < row.totalKobo)
         throw new ConflictException(
-          'The buyer no longer has enough available in their wallet for this withdrawal and fees.',
+          row.levyStatus === 'waiting' &&
+            row.levyHoldId &&
+            balance.availableKobo + row.levyKobo >= row.totalKobo
+            ? 'The ₦50 stamp duty from the failed transfer is still set aside in the buyer’s wallet. Settle it first, then retry.'
+            : 'The buyer no longer has enough available in their wallet for this withdrawal and fees.',
         );
       // Money that didn't come from a bank top-up is never paid out without
       // review; a retry skips review, so it needs enough bank-funded money.
@@ -1629,6 +1690,120 @@ export class WithdrawalService {
     await this.process(id);
     return this.ledger.db.withdrawal.findUniqueOrThrow({ where: { id } });
   }
+  /**
+   * Settle the ₦50 stamp duty of a failed ₦10,000+ transfer (owner rule
+   * 2026-12-04), once finance has checked Paystack. Returned: it goes to the
+   * buyer. Kept: the buyer bears it. GiddyDeal never pays it.
+   */
+  async settleLevy(
+    actorId: string,
+    id: string,
+    outcome: 'returned' | 'kept',
+    note: string,
+  ) {
+    return this.ledger.db.$transaction(async (tx) => {
+      await requireStaffPermission(tx, actorId, 'withdrawals.manage');
+      const initial = await tx.withdrawal.findUniqueOrThrow({ where: { id } });
+      await this.ledger.lockedBalances(tx, initial.walletId);
+      await tx.$queryRaw`SELECT id FROM withdrawals WHERE id=${id}::uuid FOR UPDATE`;
+      const row = await tx.withdrawal.findUniqueOrThrow({ where: { id } });
+      if (row.levyStatus === outcome) return row;
+      if (row.levyStatus !== 'waiting')
+        throw new ConflictException(
+          'There is no stamp duty waiting on this withdrawal.',
+        );
+      if (row.userId === actorId)
+        throw new ForbiddenException('You can’t settle your own withdrawal.');
+      const levy = row.levyKobo,
+        key = `withdraw:levy-${outcome === 'returned' ? 'release' : 'kept'}:${id}`;
+      if (row.levyHoldId) {
+        await this.ledger.releaseInTransaction(tx, {
+          walletId: row.walletId,
+          holdId: row.levyHoldId,
+          idempotencyKey: key + ':release',
+          reference: key + ':release',
+        });
+        if (outcome === 'kept')
+          await this.ledger.payoutInTransaction(tx, {
+            walletId: row.walletId,
+            amountKobo: levy,
+            idempotencyKey: key,
+            reference: key,
+          });
+      } else if (outcome === 'returned') {
+        // A sent transfer the bank reversed: the ₦50 is still with the payout.
+        if (!row.payoutId)
+          throw new ConflictException('This withdrawal has no payout.');
+        await this.ledger.reversePayoutInTransaction(tx, {
+          walletId: row.walletId,
+          amountKobo: levy,
+          sourceTransactionId: row.payoutId,
+          idempotencyKey: key,
+          reference: key,
+        });
+      }
+      const returned = row.returnedKobo ?? 0n,
+        settled = row.settledFeeKobo ?? 0n;
+      const updated = await tx.withdrawal.update({
+        where: { id },
+        data: {
+          levyStatus: outcome,
+          levyDecidedById: actorId,
+          levyDecidedAt: new Date(),
+          levyNoteCiphertext: encryptPii(note, 'withdrawal-decision'),
+          ...(outcome === 'returned'
+            ? { returnedKobo: returned + levy }
+            : { settledFeeKobo: settled + levy }),
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId,
+          action: 'withdrawal.levy_' + outcome,
+          entityType: 'withdrawal',
+          entityId: id,
+          beforeCiphertext: encryptPii(
+            JSON.stringify({ levyStatus: 'waiting' }),
+            'audit',
+          ),
+          afterCiphertext: encryptPii(
+            JSON.stringify({
+              levyStatus: outcome,
+              levyKobo: levy.toString(),
+              note,
+            }),
+            'audit',
+          ),
+        },
+      });
+      await this.notify(
+        tx,
+        updated,
+        outcome === 'returned' ? 'levy_returned' : 'levy_kept',
+        outcome === 'returned' ? 0n : levy,
+      );
+      return updated;
+    });
+  }
+}
+
+/**
+ * A failed transfer can be retried when Paystack kept none of its own fee and
+ * the money is back, apart from a ₦50 stamp duty still being settled or kept.
+ */
+export function retryable(row: {
+  totalKobo: bigint;
+  levyKobo: bigint;
+  returnedKobo: bigint | null;
+  settledFeeKobo: bigint | null;
+  levyStatus: string | null;
+}) {
+  const kept = row.levyStatus === 'kept' ? row.levyKobo : 0n,
+    apart = row.levyStatus ? row.levyKobo : 0n;
+  return (
+    (row.settledFeeKobo ?? 0n) - kept === 0n &&
+    (row.returnedKobo ?? 0n) + apart >= row.totalKobo
+  );
 }
 
 /** The Lagos calendar day, for once-a-day alerts. */

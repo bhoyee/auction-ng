@@ -198,6 +198,8 @@ export const queueItemSchema = z
     summary: z.string(),
     amountKobo: koboSchema,
     createdAt: z.iso.datetime(),
+    /** A failed ₦10,000+ transfer whose ₦50 stamp duty finance must settle. */
+    levyWaiting: z.boolean(),
   })
   .strict();
 export const queueCountsSchema = z
@@ -292,6 +294,18 @@ export const refundDetailSchema = z
   })
   .strict();
 
+/**
+ * The ₦50 stamp duty on a failed ₦10,000+ transfer (owner rule 2026-12-04):
+ * it waits until finance confirms what Paystack did with it. Returned goes
+ * to the buyer; kept is borne by the buyer. GiddyDeal never pays it.
+ */
+export const payoutLevyStatuses = ['waiting', 'returned', 'kept'] as const;
+export type PayoutLevyStatus = (typeof payoutLevyStatuses)[number];
+export const payoutLevyLabels: Record<PayoutLevyStatus, string> = {
+  waiting: '₦50 stamp duty to settle',
+  returned: '₦50 stamp duty returned to the buyer',
+  kept: '₦50 stamp duty kept by Paystack',
+};
 export const payoutCheckSchema = z
   .object({
     key: z.enum(['name', 'bank_used', 'fraud', 'topup', 'balance']),
@@ -330,6 +344,20 @@ export const payoutDetailSchema = z
     waitingForBalance: z.boolean(),
     retryOf: z.string().nullable(),
     retriedAs: z.string().nullable(),
+    /** What went back to the buyer's wallet after a failed transfer. */
+    returnedKobo: koboSchema.nullable(),
+    /** The ₦50 stamp duty on a failed ₦10,000+ transfer (owner 2026-12-04). */
+    levy: z
+      .object({
+        status: z.enum(payoutLevyStatuses),
+        /** Held in the wallet (true) or still with the reversed payout. */
+        held: z.boolean(),
+        decidedBy: z.string().nullable(),
+        decidedAt: z.iso.datetime().nullable(),
+        note: z.string().nullable(),
+      })
+      .strict()
+      .nullable(),
     ledgerEntries: z.array(ledgerEntry),
     history: z.array(historyItem),
     can: z
@@ -339,6 +367,8 @@ export const payoutDetailSchema = z
         askForId: z.boolean(),
         retry: z.boolean(),
         sendNow: z.boolean(),
+        levyReturned: z.boolean(),
+        levyKept: z.boolean(),
       })
       .strict(),
   })

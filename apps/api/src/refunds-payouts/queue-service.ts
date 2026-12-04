@@ -12,6 +12,9 @@ import {
   namesMatch,
   parseQueueRef,
   payoutDetailSchema,
+  payoutLevyLabels,
+  payoutLevyStatuses,
+  type PayoutLevyStatus,
   payoutStatusLabel,
   queueActionResultSchema,
   queueActionSchema,
@@ -39,7 +42,10 @@ import type { AuthIdentity } from '../auth/auth-service';
 import { staffAccess } from '../auth/staff-access';
 import type { StaffAdminService } from '../staff-admin/staff-admin-service';
 import type { InvoiceService } from '../invoices/invoice-service';
-import type { WithdrawalService } from '../withdrawals/withdrawal-service';
+import {
+  retryable,
+  type WithdrawalService,
+} from '../withdrawals/withdrawal-service';
 import { details } from '../withdrawals/withdrawal-bank-details';
 import { decryptPii } from '../security/pii';
 import { refundRule } from '../invoices/invoice-service';
@@ -68,6 +74,7 @@ type Row = {
   review_required: boolean | null;
   review_reasons: string[] | null;
   processing_issue: string | null;
+  levy_status: string | null;
   bank_id: string | null;
 };
 const decrypt = (value: Uint8Array | null, purpose: string) => {
@@ -227,12 +234,12 @@ export class RefundsPayoutsService {
                  r.created_at, b.name AS buyer_name, i.number AS invoice_number,
                  r.reason, rq.name AS requester_name, NULL::boolean AS review_required,
                  NULL::text[] AS review_reasons, NULL::text AS processing_issue,
-                 NULL::uuid AS bank_id
+                 NULL::uuid AS bank_id, NULL::text AS levy_status
             ${refundFrom} AND r.status = ANY(${refundStatuses}::text[])
           UNION ALL
           SELECT 'payout', w.id, w.number, w.status, w.amount_kobo,
                  w.confirmed_at, u.name, NULL, NULL, NULL, w.review_required,
-                 w.review_reasons, w.processing_issue, w.bank_id
+                 w.review_reasons, w.processing_issue, w.bank_id, w.levy_status
             ${payoutFrom} AND w.status = ANY(${payoutStatuses}::text[])
         ) q
         WHERE ${after}
@@ -295,6 +302,7 @@ export class RefundsPayoutsService {
             (r.requester_name ?? 'staff'),
           amountKobo: kobo(r.amount_kobo),
           createdAt: r.created_at.toISOString(),
+          levyWaiting: false,
         });
       const bank = r.bank_id ? banks.get(r.bank_id) : undefined;
       const reasons = reviewReasons(r.review_reasons);
@@ -322,6 +330,7 @@ export class RefundsPayoutsService {
               : 'Checks passed') + ' · by buyer',
         amountKobo: kobo(r.amount_kobo),
         createdAt: r.created_at.toISOString(),
+        levyWaiting: r.levy_status === 'waiting',
       });
     });
     const last = page.at(-1);
@@ -588,6 +597,7 @@ export class RefundsPayoutsService {
         idRequestedBy: { select: { name: true } },
         retryOf: { select: { number: true } },
         retriedAs: { select: { number: true } },
+        levyDecidedBy: { select: { name: true } },
       },
     });
     let bank: ReturnType<typeof details> | undefined;
@@ -748,28 +758,48 @@ export class RefundsPayoutsService {
           ]),
     ];
     const ledgerRefs = [
-      'hold',
-      'cancel',
-      'freeze',
-      'release',
-      'pay',
-      'reverse',
-      'fee',
-      'reject',
-    ].map((k) => 'withdraw:' + k + ':' + w.id);
-    const ledgerLabel = (reference: string) =>
-      (
-        ({
-          hold: 'Set aside for this payout',
-          cancel: 'Released: cancelled by the buyer',
-          freeze: 'Released: wallet frozen',
-          release: 'Released: transfer failed',
-          pay: 'Paid out',
-          reverse: 'Returned: reversed by the bank',
-          fee: 'Transfer fee',
-          reject: 'Released: rejected',
-        }) as Record<string, string>
-      )[reference.split(':')[1] ?? ''] ?? reference;
+      ...[
+        'hold',
+        'cancel',
+        'freeze',
+        'release',
+        'pay',
+        'reverse',
+        'fee',
+        'reject',
+        'levy-hold',
+        'levy-release',
+        'levy-kept',
+      ].map((k) => 'withdraw:' + k + ':' + w.id),
+      'withdraw:levy-release:' + w.id + ':release',
+      'withdraw:levy-kept:' + w.id + ':release',
+    ];
+    const ledgerLabel = (reference: string) => {
+      const [, k = '', , tail] = reference.split(':');
+      if (k === 'levy-release')
+        return tail
+          ? 'Stamp duty released to the buyer'
+          : 'Stamp duty returned by the bank';
+      if (k === 'levy-kept')
+        return tail
+          ? 'Stamp duty released to pay Paystack'
+          : 'Stamp duty kept by Paystack';
+      return (
+        (
+          {
+            hold: 'Set aside for this payout',
+            cancel: 'Released: cancelled by the buyer',
+            freeze: 'Released: wallet frozen',
+            release: 'Released: transfer failed',
+            pay: 'Paid out',
+            reverse: 'Returned: reversed by the bank',
+            fee: 'Transfer fee',
+            reject: 'Released: rejected',
+            'levy-hold': '₦50 stamp duty set aside',
+          } as Record<string, string>
+        )[k] ?? reference
+      );
+    };
     const decision = decrypt(w.decisionNoteCiphertext, 'withdrawal-decision');
     const history = [
       ...(w.confirmedAt
@@ -824,6 +854,16 @@ export class RefundsPayoutsService {
             },
           ]
         : []),
+      ...(w.levyDecidedAt && w.levyStatus
+        ? [
+            {
+              label: payoutLevyLabels[levyStatusOf(w.levyStatus)],
+              by: w.levyDecidedBy?.name ?? null,
+              at: w.levyDecidedAt.toISOString(),
+              note: decrypt(w.levyNoteCiphertext, 'withdrawal-decision'),
+            },
+          ]
+        : []),
     ];
     const manage = me.can('withdrawals.manage') && me.can('finance.read');
     const notOwn = w.userId !== me.user.id;
@@ -858,6 +898,16 @@ export class RefundsPayoutsService {
         w.status === 'queued' && w.processingIssue === 'low_balance',
       retryOf: w.retryOf ? formatPayoutRef(w.retryOf.number) : null,
       retriedAs: w.retriedAs ? formatPayoutRef(w.retriedAs.number) : null,
+      returnedKobo: w.returnedKobo === null ? null : kobo(w.returnedKobo),
+      levy: w.levyStatus
+        ? {
+            status: levyStatusOf(w.levyStatus),
+            held: !!w.levyHoldId,
+            decidedBy: w.levyDecidedBy?.name ?? null,
+            decidedAt: w.levyDecidedAt?.toISOString() ?? null,
+            note: decrypt(w.levyNoteCiphertext, 'withdrawal-decision'),
+          }
+        : null,
       ledgerEntries: await this.ledgerEntries(ledgerRefs, ledgerLabel),
       history,
       can: {
@@ -872,9 +922,11 @@ export class RefundsPayoutsService {
           ['failed', 'reversed'].includes(w.status) &&
           !w.payoutId &&
           !w.retryOfId &&
-          w.returnedKobo === w.totalKobo &&
+          retryable(w) &&
           !w.retriedAs,
         sendNow: manage && w.status === 'queued',
+        levyReturned: manage && notOwn && w.levyStatus === 'waiting',
+        levyKept: manage && notOwn && w.levyStatus === 'waiting',
       },
     });
   }
@@ -890,7 +942,9 @@ export class RefundsPayoutsService {
       | 'resubmit'
       | 'ask-for-id'
       | 'retry'
-      | 'send-now',
+      | 'send-now'
+      | 'levy-returned'
+      | 'levy-kept',
     input: unknown,
   ) {
     const parsed = queueActionSchema.safeParse(input);
@@ -993,10 +1047,29 @@ export class RefundsPayoutsService {
             : 'Sent to Paystack.',
         );
       }
+      case 'levy-returned':
+      case 'levy-kept': {
+        const row = await this.withdrawals.settleLevy(
+          actor,
+          id,
+          action === 'levy-returned' ? 'returned' : 'kept',
+          v.note,
+        );
+        return result(
+          row.status,
+          action === 'levy-returned'
+            ? 'The ₦50 is back in the buyer’s wallet and they’ve been emailed.'
+            : 'Recorded: Paystack kept the ₦50. The buyer has been emailed.',
+        );
+      }
       default:
         throw new BadRequestException(
           'That action isn’t available for payouts.',
         );
     }
   }
+}
+
+function levyStatusOf(value: string): PayoutLevyStatus {
+  return payoutLevyStatuses.find((s) => s === value) ?? 'waiting';
 }

@@ -135,6 +135,7 @@ model User {
   withdrawals Withdrawal[]
   withdrawalsDecided Withdrawal[] @relation("WithdrawalDecider")
   withdrawalsIdRequested Withdrawal[] @relation("WithdrawalIdRequester")
+  withdrawalsLevyDecided Withdrawal[] @relation("WithdrawalLevyDecider")
   payoutRulesUpdated PayoutRules[] @relation("PayoutRulesUpdater")
   buyerPasswordHash String? @map("buyer_password_hash") @db.Text
   addressCiphertext Bytes? @map("address_ciphertext")
@@ -471,7 +472,8 @@ model LedgerTransaction {
 
 model WalletHold {
   preBid PreBid?
-  withdrawal Withdrawal?
+  withdrawal Withdrawal? @relation("WithdrawalHold")
+  levyWithdrawal Withdrawal? @relation("WithdrawalLevyHold")
   bankAmountKobo BigInt @default(0) @map("bank_amount_kobo")
   id           String              @id @db.Uuid
   walletId     String              @map("wallet_id") @db.Uuid
@@ -1576,11 +1578,22 @@ model Withdrawal {
  user User @relation(fields:[userId],references:[id],onDelete:Restrict,onUpdate:Restrict)
  wallet Wallet @relation(fields:[walletId,userId],references:[id,userId],onDelete:Restrict,onUpdate:Restrict)
  bank WithdrawalBank @relation(fields:[bankId,userId],references:[id,userId],onDelete:Restrict,onUpdate:Restrict)
- hold WalletHold? @relation(fields:[holdId,walletId],references:[id,walletId],onDelete:Restrict,onUpdate:Restrict)
+ hold WalletHold? @relation("WithdrawalHold",fields:[holdId,walletId],references:[id,walletId],onDelete:Restrict,onUpdate:Restrict)
+ // ₦50 stamp duty on a failed ₦10,000+ transfer, waiting for finance to
+ // confirm what Paystack did with it (owner rule 2026-12-04).
+ levyStatus String? @map("levy_status") @db.VarChar(10)
+ levyHoldId String? @map("levy_hold_id") @db.Uuid
+ levyHold WalletHold? @relation("WithdrawalLevyHold",fields:[levyHoldId,walletId],references:[id,walletId],onDelete:Restrict,onUpdate:Restrict,map:"withdrawals_levy_hold_fkey")
+ levyDecidedById String? @map("levy_decided_by_id") @db.Uuid
+ levyDecidedBy User? @relation("WithdrawalLevyDecider",fields:[levyDecidedById],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ levyDecidedAt DateTime? @map("levy_decided_at") @db.Timestamptz(3)
+ levyNoteCiphertext Bytes? @map("levy_note_ciphertext")
  payout LedgerTransaction? @relation("WithdrawalPayout",fields:[payoutId,walletId],references:[id,walletId],onDelete:Restrict,onUpdate:Restrict)
  session AuthSession @relation(fields:[sessionId,userId],references:[id,userId],onDelete:Restrict,onUpdate:Restrict)
  @@unique([userId,requestKey])
  @@unique([holdId,walletId])
+ @@unique([levyHoldId,walletId],map:"withdrawals_levy_hold_key")
+ @@index([levyDecidedById],map:"withdrawals_levy_decided_by_idx")
  @@index([userId,createdAt,id])
  @@index([userId,confirmedAt,status,id])
  @@index([status,checkedAt,id])

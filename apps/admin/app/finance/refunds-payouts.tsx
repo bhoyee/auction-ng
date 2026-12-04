@@ -6,6 +6,7 @@ import {
   queueTabLabels,
   queueTabs,
   withdrawalReviewReasonLabels,
+  payoutLevyLabels,
   type PayoutDetail,
   type QueueItem,
   type QueueQuery,
@@ -367,6 +368,9 @@ function QueueRow({
         <span className="lv-rp-row-main">
           <b>{item.title}</b>
           <small>{item.summary}</small>
+          {item.levyWaiting && (
+            <span className="lv-rp-levy-badge">{payoutLevyLabels.waiting}</span>
+          )}
         </span>
         <span className="lv-rp-row-amount">
           <b>{formatNaira(item.amountKobo)}</b>
@@ -789,11 +793,14 @@ function PayoutBody({ d }: { d: PayoutDetail }) {
         <p className="lv-rp-warning is-bad" role="note">
           <CircleAlert size={16} aria-hidden="true" />
           <span>
-            Paystack said: {d.failureReason}. The money is back in the buyer’s
-            wallet.
+            Paystack said: {d.failureReason.replace(/\.+$/, '')}.{' '}
+            {d.returnedKobo === null
+              ? 'The money is back in the buyer’s wallet.'
+              : formatNaira(d.returnedKobo) + ' is back in the buyer’s wallet.'}
           </span>
         </p>
       )}
+      {d.levy && <LevyCard d={d} levy={d.levy} />}
       <div className="lv-rp-box">
         <div className="lv-rp-line">
           <span>To</span>
@@ -851,6 +858,49 @@ function PayoutBody({ d }: { d: PayoutDetail }) {
         </ul>
       </section>
     </>
+  );
+}
+
+/**
+ * The ₦50 stamp duty of a failed ₦10,000+ transfer (owner rule 2026-12-04):
+ * check Paystack, then record what it did. Returned goes to the buyer; kept
+ * is borne by the buyer. GiddyDeal never pays it in advance.
+ */
+function LevyCard({
+  d,
+  levy,
+}: {
+  d: PayoutDetail;
+  levy: NonNullable<PayoutDetail['levy']>;
+}) {
+  const amount = formatNaira(d.levyKobo);
+  return (
+    <section
+      className="lv-rp-levy"
+      data-status={levy.status}
+      aria-labelledby="rp-levy-title"
+    >
+      <h4 id="rp-levy-title">{payoutLevyLabels[levy.status]}</h4>
+      {levy.status === 'waiting' ? (
+        <p>
+          Paystack adds {amount} government stamp duty to transfers of ₦10,000
+          or more, and doesn’t say if it comes back when a transfer fails.{' '}
+          {levy.held
+            ? `The buyer has the rest; the ${amount} is set aside in their wallet.`
+            : `The buyer has the rest; the ${amount} is still with the payout.`}{' '}
+          Check this transfer in the Paystack dashboard balance history, then
+          record what happened.
+        </p>
+      ) : (
+        <p>
+          {levy.status === 'returned'
+            ? `Paystack returned the ${amount}; it went to the buyer’s wallet.`
+            : `Paystack kept the ${amount}; the buyer bears it.`}
+          {levy.decidedBy && <> Recorded by {levy.decidedBy}.</>}
+          {levy.note && <> “{levy.note}”</>}
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -944,7 +994,24 @@ function Actions({
         variant: 'secondary',
         note: false,
       });
+    if (d.can.levyKept)
+      buttons.push({
+        action: 'levy-kept',
+        label: 'Paystack kept the ' + formatNaira(d.levyKobo),
+        variant: 'secondary',
+        note: true,
+      });
+    if (d.can.levyReturned)
+      buttons.push({
+        action: 'levy-returned',
+        label: formatNaira(d.levyKobo) + ' came back: give it to the buyer',
+        variant: 'primary',
+        note: true,
+      });
   }
+  // A failed transfer: the note explains a retry or the ₦50 outcome.
+  const afterFailure =
+    d.kind === 'payout' && (d.can.retry || d.can.levyReturned);
   const blocked = d.kind === 'refund' ? d.blockedReason : null;
   if (!buttons.length)
     return blocked && d.status === 'requested' ? (
@@ -958,7 +1025,9 @@ function Actions({
           label={
             d.kind === 'refund' && d.can.resubmit
               ? 'What you changed (required)'
-              : 'Approval note (required)'
+              : afterFailure
+                ? 'Note (required)'
+                : 'Approval note (required)'
           }
           value={note}
           maxLength={500}
@@ -966,7 +1035,11 @@ function Actions({
           placeholder={
             d.kind === 'refund'
               ? 'e.g. Checked photos with the warehouse, crack confirmed'
-              : 'e.g. Called the buyer, they changed their mind about bidding'
+              : afterFailure && d.can.levyReturned
+                ? 'e.g. Paystack balance history shows the ₦50 credited back on 5 Dec'
+                : afterFailure
+                  ? 'e.g. The bank was down; the buyer asked us to try again'
+                  : 'e.g. Called the buyer, they changed their mind about bidding'
           }
           onChange={(e) => onNote(e.target.value)}
         />

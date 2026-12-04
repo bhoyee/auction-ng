@@ -56,12 +56,16 @@ const MAX = BigInt(Number.MAX_SAFE_INTEGER);
  * already exist and recording a transfer that already left the bank still
  * post. Storage paid from the wallet at collection is allowed pending the
  * owner's answer; existing holds settling is the same open question.
+ * The ₦50 stamp duty set aside when a transfer that already left fails is
+ * part of releasing that withdrawal's hold, not new spending, so it still
+ * posts; refusing it would leave the failed transfer unsettled.
  */
 export function frozenWalletAllows(command: {
   operation: Operation;
   reference: string;
 }) {
-  if (command.operation === 'hold') return false;
+  if (command.operation === 'hold')
+    return command.reference.startsWith('withdraw:levy-hold:');
   if (command.operation === 'debit')
     return command.reference.startsWith('storage:wallet:');
   return true;

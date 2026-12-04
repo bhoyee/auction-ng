@@ -9,7 +9,9 @@ export type QueueAction =
   | 'resubmit'
   | 'ask-for-id'
   | 'retry'
-  | 'send-now';
+  | 'send-now'
+  | 'levy-returned'
+  | 'levy-kept';
 
 // Finance › Refunds and payouts (2026-12-04).
 export function createRefundsPayoutsClient(

@@ -319,6 +319,85 @@ async function main() {
       reviewReasons: ['over_limit', 'unspent_topup'],
     },
   });
+  // Bola Ade: a ₦20,000 transfer that failed yesterday. ₦20,025 is back in
+  // the wallet; the ₦50 stamp duty waits for finance (owner rule
+  // 2026-12-04), so it sits in the Failed tab.
+  const bola = await buyer('Bola Ade', 3_000_000n);
+  const bolaBank = await db.withdrawalBank.create({
+    data: {
+      userId: bola.id,
+      accountHash: randomBytes(32).toString('hex'),
+      status: 'verified',
+      verifiedAt: new Date(),
+      recipientCode: 'RCP_demo_bola',
+      detailsCiphertext: encryptPii(
+        JSON.stringify({
+          bankCode: '044',
+          accountNumber: '0098761234',
+          accountName: 'BOLA ADE',
+          bankName: 'Access Bank',
+          firstName: 'Bola',
+          lastName: 'Ade',
+        }),
+        'withdrawal-bank',
+      ),
+    },
+  });
+  const bolaQuote = calculateWithdrawal(2_000_000);
+  const levyId = randomUUID(),
+    levyMainHold = randomUUID(),
+    levyHold = randomUUID();
+  await ledger.hold({
+    walletId: bola.walletId,
+    holdId: levyMainHold,
+    amountKobo: BigInt(bolaQuote.totalKobo),
+    idempotencyKey: `withdraw:hold:${levyId}`,
+    reference: `withdraw:hold:${levyId}`,
+  });
+  await ledger.releaseHold({
+    walletId: bola.walletId,
+    holdId: levyMainHold,
+    idempotencyKey: `withdraw:release:${levyId}`,
+    reference: `withdraw:release:${levyId}`,
+  });
+  await ledger.hold({
+    walletId: bola.walletId,
+    holdId: levyHold,
+    amountKobo: BigInt(bolaQuote.levyKobo),
+    idempotencyKey: `withdraw:levy-hold:${levyId}`,
+    reference: `withdraw:levy-hold:${levyId}`,
+  });
+  const yesterday = new Date(Date.now() - 86_400_000);
+  await db.withdrawal.create({
+    data: {
+      id: levyId,
+      userId: bola.id,
+      walletId: bola.walletId,
+      bankId: bolaBank.id,
+      sessionId: bola.sessionId,
+      requestKey: randomUUID(),
+      requestHash: '0'.repeat(64),
+      reference: 'wd_' + levyId.replaceAll('-', ''),
+      amountKobo: BigInt(bolaQuote.amountKobo),
+      feeKobo: BigInt(bolaQuote.feeKobo),
+      levyKobo: BigInt(bolaQuote.levyKobo),
+      totalKobo: BigInt(bolaQuote.totalKobo),
+      passwordSnapshot: 'demo',
+      codeHash: '0'.repeat(64),
+      codeCiphertext: encryptPii('000000', 'withdrawal-code'),
+      expiresAt: yesterday,
+      status: 'failed',
+      holdId: levyMainHold,
+      confirmedAt: yesterday,
+      attemptedAt: yesterday,
+      checkedAt: yesterday,
+      settledFeeKobo: 0n,
+      returnedKobo: BigInt(bolaQuote.totalKobo - bolaQuote.levyKobo),
+      failureReason: 'The receiving bank was unavailable.',
+      levyStatus: 'waiting',
+      levyHoldId: levyHold,
+    },
+  });
   // Chiamaka Obi: ₦38,000 asked by Tunde two hours ago for a Samsung Galaxy
   // A24 (hammer ₦33,000), with the support ticket.
   const chiamaka = await buyer('Chiamaka Obi', 10_000_000n);
@@ -348,6 +427,9 @@ async function main() {
   const payout = await db.withdrawal.findUniqueOrThrow({
     where: { id: withdrawalId },
   });
+  const levyPayout = await db.withdrawal.findUniqueOrThrow({
+    where: { id: levyId },
+  });
   process.on('message', (message: { command: string }) => {
     if (message.command === 'stop') process.exit();
   });
@@ -364,6 +446,7 @@ async function main() {
           '0',
         ),
       payout: 'PAY-' + String(payout.number).padStart(4, '0'),
+      levy: 'PAY-' + String(levyPayout.number).padStart(4, '0'),
     },
     adminId: admin.id,
     financeId: finance.id,

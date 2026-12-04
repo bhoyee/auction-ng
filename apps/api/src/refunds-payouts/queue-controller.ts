@@ -49,6 +49,8 @@ const actions = [
   'ask-for-id',
   'retry',
   'send-now',
+  'levy-returned',
+  'levy-kept',
 ] as const;
 
 @ApiTags('Finance refunds and payouts')
@@ -146,7 +148,7 @@ export class RefundsPayoutsController {
   @ApiParam({ name: 'action', enum: actions })
   @ApiOperation({
     summary:
-      'MONEY/BID CHANGE — needs human review. Approve, reject, send back, resubmit, ask for ID, retry a failed transfer, or send an approved payout now. A note is required; nobody decides their own request.',
+      'MONEY/BID CHANGE — needs human review. Approve, reject, send back, resubmit, ask for ID, retry a failed transfer, send an approved payout now, or settle the ₦50 stamp duty of a failed ₦10,000+ transfer (levy-returned: it goes to the buyer; levy-kept: Paystack kept it). A note is required; nobody decides their own request.',
   })
   @ApiBody({ schema: schema(queueActionSchema) })
   @ApiOkResponse({ schema: schema(queueActionResultSchema, 'output') })
