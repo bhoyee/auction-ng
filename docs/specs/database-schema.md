@@ -4164,6 +4164,11 @@ Indexes (including those backing primary/unique keys):
 | id_requested_by_id       | uuid                        | Yes      | —                                          |
 | failure_reason           | character varying(200)      | Yes      | —                                          |
 | retry_of_id              | uuid                        | Yes      | —                                          |
+| levy_status              | character varying(10)       | Yes      | —                                          |
+| levy_hold_id             | uuid                        | Yes      | —                                          |
+| levy_decided_by_id       | uuid                        | Yes      | —                                          |
+| levy_decided_at          | timestamp(3) with time zone | Yes      | —                                          |
+| levy_note_ciphertext     | bytea                       | Yes      | —                                          |
 
 Relations and constraints:
 
@@ -4182,7 +4187,15 @@ Relations and constraints:
 - `withdrawals_hold_id_key`: `UNIQUE (hold_id)`
 - `withdrawals_hold_id_wallet_id_key`: `UNIQUE (hold_id, wallet_id)`
 - `withdrawals_id_requested_by_id_fkey`: `FOREIGN KEY (id_requested_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `withdrawals_levy_decided`: `CHECK ((levy_status::text = ANY (ARRAY['returned'::character varying, 'kept'::character varying]::text[])) = (levy_decided_by_id IS NOT NULL AND levy_decided_at IS NOT NULL AND levy_note_ciphertext IS NOT NULL))`
+- `withdrawals_levy_decided_by_id_fkey`: `FOREIGN KEY (levy_decided_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `withdrawals_levy_hold_fkey`: `FOREIGN KEY (levy_hold_id, wallet_id) REFERENCES wallet_holds(id, wallet_id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `withdrawals_levy_hold_key`: `UNIQUE (levy_hold_id, wallet_id)`
+- `withdrawals_levy_hold_pair`: `CHECK (levy_hold_id IS NULL OR levy_status IS NOT NULL)`
 - `withdrawals_levy_kobo_check`: `CHECK (levy_kobo >= 0)`
+- `withdrawals_levy_needs_failure`: `CHECK (levy_status IS NULL OR levy_kobo > 0 AND (status::text = ANY (ARRAY['failed'::character varying, 'reversed'::character varying]::text[])))`
+- `withdrawals_levy_not_own_decision`: `CHECK (levy_decided_by_id IS NULL OR levy_decided_by_id <> user_id)`
+- `withdrawals_levy_status_check`: `CHECK (levy_status IS NULL OR (levy_status::text = ANY (ARRAY['waiting'::character varying, 'returned'::character varying, 'kept'::character varying]::text[])))`
 - `withdrawals_not_own_decision`: `CHECK (decided_by_id IS NULL OR decided_by_id <> user_id)`
 - `withdrawals_number_key`: `UNIQUE (number)`
 - `withdrawals_payout_id_fkey`: `FOREIGN KEY (payout_id) REFERENCES ledger_transactions(id) ON DELETE RESTRICT`
@@ -4209,6 +4222,9 @@ Indexes (including those backing primary/unique keys):
 - `withdrawals_hold_id_key`: `CREATE UNIQUE INDEX withdrawals_hold_id_key ON public.withdrawals USING btree (hold_id)`
 - `withdrawals_hold_id_wallet_id_key`: `CREATE UNIQUE INDEX withdrawals_hold_id_wallet_id_key ON public.withdrawals USING btree (hold_id, wallet_id)`
 - `withdrawals_id_requested_by_idx`: `CREATE INDEX withdrawals_id_requested_by_idx ON public.withdrawals USING btree (id_requested_by_id)`
+- `withdrawals_levy_decided_by_idx`: `CREATE INDEX withdrawals_levy_decided_by_idx ON public.withdrawals USING btree (levy_decided_by_id)`
+- `withdrawals_levy_hold_key`: `CREATE UNIQUE INDEX withdrawals_levy_hold_key ON public.withdrawals USING btree (levy_hold_id, wallet_id)`
+- `withdrawals_levy_waiting_idx`: `CREATE INDEX withdrawals_levy_waiting_idx ON public.withdrawals USING btree (levy_status, id) WHERE ((levy_status)::text = 'waiting'::text)`
 - `withdrawals_number_key`: `CREATE UNIQUE INDEX withdrawals_number_key ON public.withdrawals USING btree (number)`
 - `withdrawals_pkey`: `CREATE UNIQUE INDEX withdrawals_pkey ON public.withdrawals USING btree (id)`
 - `withdrawals_queue_idx`: `CREATE INDEX withdrawals_queue_idx ON public.withdrawals USING btree (status, confirmed_at, id) WHERE (confirmed_at IS NOT NULL)`
