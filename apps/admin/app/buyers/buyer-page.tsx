@@ -16,6 +16,8 @@ import type { BuyersAdminClient } from '@auction-ng/api-client/buyers-admin';
 import type { createStaffAdminClient } from '@auction-ng/api-client/staff-admin';
 import { Button } from '@auction-ng/ui/web/button';
 import { Dialog } from '@auction-ng/ui/web/dialog';
+import type { createLedgerExplorerClient } from '@auction-ng/api-client/ledger-explorer';
+import { FreezeDialog } from '../finance/wallet-page';
 import { Input } from '@auction-ng/ui/web/input';
 import { Select } from '@auction-ng/ui/web/select';
 import { Textarea } from '@auction-ng/ui/web/textarea';
@@ -146,6 +148,7 @@ export function BuyerPage({
   tab,
   client,
   staff,
+  ledger,
   permissions,
   online,
   go,
@@ -156,6 +159,8 @@ export function BuyerPage({
   tab: BuyerDetailTab;
   client: BuyersAdminClient;
   staff: StaffClient;
+  /** Wallet freeze state and actions, for staff with wallets.freeze. */
+  ledger?: ReturnType<typeof createLedgerExplorerClient>;
   permissions: readonly string[];
   online: boolean;
   go: (path: string) => void;
@@ -178,6 +183,15 @@ export function BuyerPage({
   const canEmail = permissions.includes('buyers.email');
   const [emailing, setEmailing] = useState(false);
   const canReveal = permissions.includes('buyers.contact');
+  // Freeze and unfreeze live with the wallet (Wallets and ledger part 2);
+  // the buyer page offers them too, only to staff who may use them.
+  const canFreeze = Boolean(ledger) && permissions.includes('wallets.freeze');
+  const wallet = useBatchLoad(
+    () => (canFreeze && ledger ? ledger.wallet(id) : Promise.resolve(null)),
+    [canFreeze, ledger, id, version],
+    LIVE_MS,
+  );
+  const [freezing, setFreezing] = useState<'freeze' | 'unfreeze'>();
   const b = head.data;
   const changed = (message: string) => {
     setAction(undefined);
@@ -228,6 +242,11 @@ export function BuyerPage({
                   ? 'Flagged'
                   : 'Active'}
             </span>
+            {wallet.data?.frozen && (
+              <span className="lv-wal-status lv-wal-status--frozen">
+                Wallet frozen
+              </span>
+            )}
             <span className="lv-buyer-plain">
               {buyerSegmentLabels[b.segment]} buyer
             </span>
@@ -289,6 +308,24 @@ export function BuyerPage({
               Risk
             </Button>
           )}
+          {wallet.data?.can.freeze && (
+            <Button
+              variant="secondary"
+              disabled={!online}
+              onClick={() => setFreezing('freeze')}
+            >
+              Freeze wallet
+            </Button>
+          )}
+          {wallet.data?.can.unfreeze && (
+            <Button
+              variant="secondary"
+              disabled={!online}
+              onClick={() => setFreezing('unfreeze')}
+            >
+              Unfreeze wallet
+            </Button>
+          )}
           {canManage && (
             <>
               <Button
@@ -320,6 +357,20 @@ export function BuyerPage({
         </div>
       </header>
 
+      {freezing && wallet.data && ledger && (
+        <FreezeDialog
+          wallet={wallet.data}
+          action={freezing}
+          client={ledger}
+          online={online}
+          onClose={() => setFreezing(undefined)}
+          onDone={(message) => {
+            setFreezing(undefined);
+            setVersion((v) => v + 1);
+            onNotice(message);
+          }}
+        />
+      )}
       <Cards b={b} canOpenWallet={permissions.includes('wallets.read')} />
 
       <nav className="lv-setup-tabs lv-buyer-tabs" aria-label="Buyer page">

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { buyerDetailTabs, type BuyerDetailTab } from '@auction-ng/shared';
 import { createBuyersAdminClient } from '@auction-ng/api-client/buyers-admin';
+import { createLedgerExplorerClient } from '@auction-ng/api-client/ledger-explorer';
 import { createStaffAdminClient } from '@auction-ng/api-client/staff-admin';
 import { createEmailGroupsClient } from '@auction-ng/api-client/email-groups';
 import { createLotSetupClient } from '@auction-ng/api-client/lot-setup';
@@ -56,6 +57,10 @@ export function BuyersArea({
   );
   const staff = useMemo(
     () => createStaffAdminClient(apiUrl, credentials),
+    [apiUrl, credentials],
+  );
+  const ledger = useMemo(
+    () => createLedgerExplorerClient(apiUrl, credentials),
     [apiUrl, credentials],
   );
   const groups = useMemo(
@@ -146,6 +151,7 @@ export function BuyersArea({
           tab={route.tab}
           client={client}
           staff={staff}
+          ledger={ledger}
           permissions={permissions}
           online={online}
           go={go}

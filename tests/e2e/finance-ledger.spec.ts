@@ -336,6 +336,49 @@ test('finance freezes the wallet with a reason, then unfreezes it', async ({
   expect(problems).toEqual([]);
 });
 
+test('an admin freezes and unfreezes the wallet from the buyer page', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const problems = await open(page, `/finance/wallets/${walletId}`, 'admin');
+  await page.getByRole('button', { name: 'View buyer' }).click();
+  const actions = page.locator('.lv-buyer-actions');
+  await expect(page.getByRole('heading', { name: 'Kelechi Uba' })).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(actions.getByRole('button', { name: 'Suspend' })).toBeVisible();
+  await actions
+    .getByRole('button', { name: 'Freeze wallet', exact: true })
+    .click();
+  const dialog = page.getByRole('dialog', {
+    name: 'Freeze Kelechi Uba’s wallet',
+  });
+  await dialog.getByLabel('Why?').fill('Chargeback opened on a card top-up');
+  await dialog
+    .getByRole('button', { name: 'Freeze wallet', exact: true })
+    .click();
+  await expect(page.locator('.lv-buyer-facts')).toContainText('Wallet frozen', {
+    timeout: 30_000,
+  });
+  await expect(
+    actions.getByRole('button', { name: 'Unfreeze wallet' }),
+  ).toBeVisible();
+  await page.locator('.lv-buyer-head').scrollIntoViewIfNeeded();
+  await shot(page, 'admin-buyer-wallet-frozen-1440');
+  await actions.getByRole('button', { name: 'Unfreeze wallet' }).click();
+  const undo = page.getByRole('dialog', {
+    name: 'Unfreeze Kelechi Uba’s wallet',
+  });
+  await undo.getByLabel('Why?').fill('Chargeback withdrawn by the bank');
+  await undo.getByRole('button', { name: 'Unfreeze wallet' }).click();
+  await expect(page.locator('.lv-buyer-facts')).not.toContainText(
+    'Wallet frozen',
+    { timeout: 30_000 },
+  );
+  expect(problems).toEqual([]);
+});
+
 for (const width of [360, 768]) {
   test(`the ledger and wallet pages fit a ${width} px screen`, async ({
     page,

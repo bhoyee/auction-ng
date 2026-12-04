@@ -249,7 +249,8 @@ function Header({
   );
 }
 
-function FreezeDialog({
+/** Also opened from the buyer page's actions (2026-12-04). */
+export function FreezeDialog({
   wallet: w,
   action,
   client,
