@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPaymentClient } from '@auction-ng/api-client/payments';
 import { ApiError } from '@auction-ng/api-client/auth';
 import { createWalletClient } from '@auction-ng/api-client/wallet';
+import { readWalletStatus } from '@auction-ng/api-client/wallet-balance';
+import { WALLET_ON_HOLD_NOTICE } from '@auction-ng/shared/wallet-status';
 import type { WalletHistory } from '@auction-ng/shared';
 import { formatNaira } from '@auction-ng/shared/money';
 import { Badge } from '@auction-ng/ui/web/auction';
@@ -24,6 +26,7 @@ import { Tabs } from '@auction-ng/ui/web/tabs';
 import {
   WalletBalanceArea,
   WalletHistoryPanel,
+  WalletHoldNotice,
   WalletNotice,
   WalletPaymentSelect,
   WalletTable,
@@ -96,6 +99,15 @@ export function Wallet() {
     [ledgerCursor, readBalance],
   );
   const balance = useWalletRead(readBalance, true);
+  // Finance can put a wallet on hold; if the check fails, the server still
+  // refuses a blocked action with the same message.
+  const readStatus = useCallback(
+    (credentials: { accessToken: string; deviceId: string }) =>
+      readWalletStatus(apiUrl, credentials),
+    [],
+  );
+  const status = useWalletRead(readStatus);
+  const frozen = status.data?.frozen === true;
   const funding = useWalletRead(readFunding);
   const activity = useWalletRead(readActivity);
   const readControls = useCallback(
@@ -559,6 +571,7 @@ export function Wallet() {
       description="Manage your funds, payments and bid reservations."
     >
       <BuyerStack>
+        {frozen && <WalletHoldNotice>{WALLET_ON_HOLD_NOTICE}</WalletHoldNotice>}
         {balance.error && (
           <WalletNotice onRetry={balance.reload}>
             Your balance could not be refreshed. Last confirmed values are
@@ -579,7 +592,7 @@ export function Wallet() {
                 <Button
                   className="agn-wallet-withdraw"
                   aria-label="Withdraw to bank"
-                  disabled={!withdrawalAvailable || balance.error}
+                  disabled={!withdrawalAvailable || balance.error || frozen}
                   onClick={() => setWithdrawalRequest((value) => value + 1)}
                 >
                   Withdraw

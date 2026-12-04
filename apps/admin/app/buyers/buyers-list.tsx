@@ -535,6 +535,11 @@ export function BuyersList({
                     {show('status') && (
                       <td>
                         <StatusBadge status={r.status} />
+                        {r.walletFrozen && (
+                          <span className="lv-wal-status lv-buyer-frozen lv-buyer-frozen--list">
+                            Wallet frozen
+                          </span>
+                        )}
                       </td>
                     )}
                   </tr>

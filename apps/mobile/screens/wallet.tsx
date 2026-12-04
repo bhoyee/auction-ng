@@ -30,6 +30,8 @@ import {
   walletReviewStyles as wr,
 } from '../components/ui/wallet-review';
 import { useSession } from '../lib/session';
+import { useWalletFrozen, WalletHoldNotice } from '../components/wallet-hold';
+import { WALLET_ON_HOLD_NOTICE } from '@auction-ng/shared/wallet-status';
 import { useLiveRead } from '../lib/live-read';
 import { useCommand } from '../lib/command';
 import { apiUrl } from '../lib/config';
@@ -42,6 +44,7 @@ type Quote = {
 export default function WalletScreen() {
   const { manager, session, online } = useSession();
   const router = useRouter();
+  const frozen = useWalletFrozen();
   const [amount, setAmount] = useState(''),
     [method, setMethod] = useState('local_card'),
     [quote, setQuote] = useState<Quote>(),
@@ -178,12 +181,13 @@ export default function WalletScreen() {
           }}
         />
         <Notice message={notice} tone="success" onClose={() => setNotice('')} />
+        {frozen && <WalletHoldNotice message={WALLET_ON_HOLD_NOTICE} />}
         <View style={[n.surface, n.shade]}>
           <View style={n.between}>
             <Body tone="secondary">Available balance</Body>
             <Button
               size="small"
-              disabled={!controls.data?.withdrawalsEnabled}
+              disabled={frozen || !controls.data?.withdrawalsEnabled}
               onPress={() => router.push('/withdraw')}
             >
               Withdraw

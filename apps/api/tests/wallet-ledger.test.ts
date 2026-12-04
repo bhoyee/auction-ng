@@ -11,6 +11,7 @@ import {
 import { seedWalletDemo } from '../prisma/wallet-demo-seed';
 import { createApi } from '../src/app';
 import { LedgerService } from '../src/ledger/ledger-service';
+import { BuyerStatsService } from '../src/buyers/buyer-stats';
 import { WalletFrozenError } from '../src/ledger/ledger-errors';
 import { topupKey } from '../src/reconciliation/collect';
 import { encryptPii, hashPii } from '../src/security/pii';
@@ -929,5 +930,114 @@ describe('wallet demo seed', () => {
       note: 'bank transfer',
     });
     expect((await runChecks()).ok).toBe(true);
+  });
+});
+
+// Frozen wallet notices (2026-12-04): buyers learn their wallet is on hold,
+// never the staff reason; staff with buyers.read see the sign.
+describe('what buyers and staff see while a wallet is frozen', () => {
+  async function buyerSession(userId: string) {
+    const token = randomBytes(32).toString('base64url');
+    const device = randomUUID();
+    await ledger.db.authSession.create({
+      data: {
+        userId,
+        client: 'web',
+        buyerMfa: true,
+        familyId: randomUUID(),
+        deviceHash: hashPii(`web:${device}`, 'auth-device'),
+        accessHash: hashPii(token, 'auth-token'),
+        refreshHash: hashPii(randomUUID(), 'refresh'),
+        accessExpiresAt: new Date(Date.now() + 3600000),
+        expiresAt: new Date(Date.now() + 3600000),
+      },
+    });
+    return async () => {
+      const response = await fetch(`${base}/wallet/status`, {
+        headers: { Authorization: `Bearer ${token}`, 'X-Device-Id': device },
+      });
+      return {
+        status: response.status,
+        json: (await response.json()) as unknown,
+      };
+    };
+  }
+  async function staffSees(userId: string) {
+    const get = async (path: string) => {
+      const response = await fetch(`${base}/admin/buyers${path}`, {
+        headers: {
+          Authorization: `Bearer ${support.token}`,
+          'X-Device-Id': support.device,
+        },
+      });
+      expect(response.status).toBe(200);
+      return (await response.json()) as Record<string, unknown>;
+    };
+    const detail = await get(`/${userId}`);
+    const list = await get(`?q=${userId}`);
+    const items = (list.items ?? []) as { id: string; walletFrozen: boolean }[];
+    return {
+      detail: detail.walletFrozen,
+      row: items.find((item) => item.id === userId)?.walletFrozen,
+    };
+  }
+
+  it('shows the hold to the buyer and staff, and clears it on unfreeze', async () => {
+    const reason = 'Chargeback on card ending 4081 under review';
+    const frozenBuyer = await buyer('Halima Yusuf', 710_041);
+    const bystander = await buyer('Emeka Obi', 710_042);
+    // The staff buyers list reads buyer_stats, filled by the stats worker.
+    const stats = new BuyerStatsService(ledger.db);
+    while ((await stats.refreshBatch(500)) > 0) {
+      // until every marked buyer is recomputed
+    }
+    const status = await buyerSession(frozenBuyer.userId);
+    const otherStatus = await buyerSession(bystander.userId);
+    expect(await status()).toEqual({ status: 200, json: { frozen: false } });
+    expect(await staffSees(frozenBuyer.userId)).toEqual({
+      detail: false,
+      row: false,
+    });
+
+    expect(
+      (
+        await post(
+          finance,
+          `wallets/${frozenBuyer.walletId}/freeze`,
+          freezeBody(reason),
+        )
+      ).status,
+    ).toBe(200);
+    const shown = await status();
+    expect(shown).toEqual({ status: 200, json: { frozen: true } });
+    expect(JSON.stringify(shown.json)).not.toContain('4081');
+    expect(await otherStatus()).toEqual({
+      status: 200,
+      json: { frozen: false },
+    });
+    // Support can read buyers but can't freeze; they still see the sign.
+    expect(await staffSees(frozenBuyer.userId)).toEqual({
+      detail: true,
+      row: true,
+    });
+
+    expect(
+      (
+        await post(
+          finance,
+          `wallets/${frozenBuyer.walletId}/unfreeze`,
+          freezeBody('Card issuer confirmed it'),
+        )
+      ).status,
+    ).toBe(200);
+    expect(await status()).toEqual({ status: 200, json: { frozen: false } });
+    expect(await staffSees(frozenBuyer.userId)).toEqual({
+      detail: false,
+      row: false,
+    });
+  });
+
+  it('refuses the status check without a buyer session', async () => {
+    expect((await fetch(`${base}/wallet/status`)).status).toBe(401);
   });
 });

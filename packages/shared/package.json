@@ -31,6 +31,7 @@
     "./auth-session-schemas": "./src/auth-session-schemas.ts",
     "./wallet-schemas": "./src/wallet-schemas.ts",
     "./wallet-balance-schema": "./src/wallet-balance-schema.ts",
+    "./wallet-status": "./src/wallet-status.ts",
     "./watch-status-schemas": "./src/watch-status-schemas.ts",
     "./bid-status-schemas": "./src/bid-status-schemas.ts",
     "./card-bid-status": "./src/card-bid-status.ts",

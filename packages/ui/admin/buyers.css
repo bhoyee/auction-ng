@@ -1060,3 +1060,19 @@ button.lv-buyer-link.lv-buyer-strong:hover {
   margin: 0;
   font-size: 18px;
 }
+
+/* Wallet frozen sign next to the status in the buyers list (2026-12-04). */
+/* Red so a frozen wallet stands out in the buyers list and on the buyer page. */
+.lv-buyer-frozen {
+  white-space: nowrap;
+}
+.lv-wal-status.lv-buyer-frozen {
+  color: var(--color-outbid-600);
+  background: color-mix(in srgb, var(--color-outbid-600) 10%, transparent);
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--color-outbid-600) 35%, transparent);
+}
+.lv-buyer-frozen--list {
+  display: table;
+  margin-top: 4px;
+}

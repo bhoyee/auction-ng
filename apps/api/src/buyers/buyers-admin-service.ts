@@ -52,6 +52,7 @@ type Row = {
   total_spent_kobo: bigint;
   active_strikes: number;
   open_flags: number;
+  wallet_frozen: boolean;
   last_active_at: Date;
   last_bid_at: Date | null;
   segment: string;
@@ -208,7 +209,10 @@ export class BuyersAdminService {
         u.bvn_hash, u.phone_verified_at, u.email_verified_at, u.email_status,
         u.status, u.created_at, s.lots_won, s.total_spent_kobo,
         s.active_strikes::int AS active_strikes, s.open_flags, s.last_active_at,
-        s.last_bid_at, s.segment, loc.name AS hub, ${sort.key} AS sort_value
+        s.last_bid_at, s.segment, loc.name AS hub, ${sort.key} AS sort_value,
+        EXISTS (SELECT 1 FROM wallets w JOIN wallet_freezes f
+          ON f.wallet_id = w.id AND f.unfrozen_at IS NULL
+          WHERE w.user_id = u.id) AS wallet_frozen
       FROM users u JOIN buyer_stats s ON s.user_id = u.id
       LEFT JOIN locations loc ON loc.id = s.usual_location_id
       WHERE u.role = 'buyer' AND u.archived_at IS NULL
@@ -257,6 +261,7 @@ export class BuyersAdminService {
       lastActiveAt: r.last_active_at.toISOString(),
       joinedAt: r.created_at.toISOString(),
       status: status(r),
+      walletFrozen: r.wallet_frozen,
       emailReachable: r.email_status === 'ok',
     };
   }

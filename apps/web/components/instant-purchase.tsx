@@ -25,6 +25,8 @@ import { BuyerLink } from '@auction-ng/ui/web/buyer';
 import { Countdown } from '@auction-ng/ui/web/auction';
 import { InstantOfferBanner } from '@auction-ng/ui/web/lot-detail';
 import { apiUrl, useBuyer } from '../lib/session';
+import { useWalletFrozen } from '../lib/wallet-status';
+import { WALLET_ON_HOLD_SHORT } from '@auction-ng/shared/wallet-status';
 import { useOnline } from '../lib/network';
 import { useServerClock } from '../lib/server-clock';
 
@@ -44,6 +46,7 @@ export function InstantPurchase({
   paused?: boolean;
 }) {
   const session = useBuyer();
+  const walletFrozen = useWalletFrozen();
   // Opened from an Instant Win card (?buy=1): bring the Buy Now panel into
   // view once it renders, so the full total is the next thing the buyer sees.
   const broughtIntoView = useRef(false);
@@ -308,7 +311,7 @@ export function InstantPurchase({
           session.tokens ? (
             <Button
               variant="success"
-              disabled={!online || ended || !now}
+              disabled={!online || ended || !now || walletFrozen}
               onClick={() => setExpanded(true)}
             >
               Buy Now
@@ -464,10 +467,25 @@ export function InstantPurchase({
             </>
           ) : (
             <>
+              {walletFrozen && !attempt.current && (
+                <p
+                  role="status"
+                  className="agn-detail-bid-notice agn-detail-bid-notice--strong agn-detail-bid-notice--hold"
+                >
+                  {WALLET_ON_HOLD_SHORT}{' '}
+                  <a href="/customer-service">Contact support</a>
+                </p>
+              )}
               <Button
                 variant="success"
                 busy={busy}
-                disabled={busy || !online || ended || !now}
+                disabled={
+                  busy ||
+                  !online ||
+                  ended ||
+                  !now ||
+                  (walletFrozen && !attempt.current)
+                }
                 onClick={() => void run('start')}
               >
                 {attempt.current

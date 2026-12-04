@@ -24,6 +24,8 @@ import {
 import { Password, CodeInput } from './auth';
 import { apiUrl } from '../lib/config';
 import { useSession } from '../lib/session';
+import { useWalletFrozen, WalletHoldNotice } from '../components/wallet-hold';
+import { WALLET_ON_HOLD_SHORT } from '@auction-ng/shared/wallet-status';
 import { useLiveRead } from '../lib/live-read';
 import { WithdrawalStatusBadge } from '../components/ui/withdrawal-status-badge';
 import { withdrawalConfirmationFeedback } from '../lib/withdrawal-presentation';
@@ -36,6 +38,7 @@ import {
 } from '../lib/withdrawal-attempt';
 export default function WithdrawScreen() {
   const { manager, session, online } = useSession();
+  const frozen = useWalletFrozen();
   const [amount, setAmount] = useState(''),
     [password, setPassword] = useState(''),
     [code, setCode] = useState(''),
@@ -313,6 +316,7 @@ export default function WithdrawScreen() {
           tone={messageTone}
           onClose={() => setMessage('')}
         />
+        {frozen && <WalletHoldNotice message={WALLET_ON_HOLD_SHORT} />}
         <View style={n.surface}>
           <Body tone="section">
             Available{' '}
@@ -368,6 +372,7 @@ export default function WithdrawScreen() {
             busy={busy}
             disabled={
               !online ||
+              frozen ||
               !overview.data?.enabled ||
               !overview.data.bank ||
               !!request.current ||

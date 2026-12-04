@@ -242,8 +242,8 @@ export function BuyerPage({
                   ? 'Flagged'
                   : 'Active'}
             </span>
-            {wallet.data?.frozen && (
-              <span className="lv-wal-status lv-wal-status--frozen">
+            {b.walletFrozen && (
+              <span className="lv-wal-status lv-buyer-frozen">
                 Wallet frozen
               </span>
             )}

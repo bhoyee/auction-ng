@@ -67,6 +67,8 @@ import { n } from '../components/ui/native-styles';
 import { bidHistoryStyles as bh } from '../components/ui/bid-history-styles';
 import { colors } from '../components/ui/styles';
 import { useSession } from '../lib/session';
+import { useWalletFrozen, WalletHoldNotice } from '../components/wallet-hold';
+import { WALLET_ON_HOLD_SHORT } from '@auction-ng/shared/wallet-status';
 import { useLiveRead } from '../lib/live-read';
 import { useLiveLot } from '../lib/realtime';
 import { useTick } from '../lib/clock';
@@ -103,6 +105,7 @@ export default function LotScreen() {
     [reason, setReason] = useState(''),
     [cancelOpen, setCancelOpen] = useState(false),
     [feeConsent, setFeeConsent] = useState(false);
+  const walletFrozen = useWalletFrozen();
   const detail = useLiveRead(
     () => createCatalogueClient(apiUrl).detail(id),
     [id],
@@ -455,6 +458,9 @@ export default function LotScreen() {
               {!wallet.data && !wallet.error && (
                 <Body tone="fine">Checking available wallet balance…</Body>
               )}
+              {walletFrozen && !pending && (
+                <WalletHoldNotice message={WALLET_ON_HOLD_SHORT} />
+              )}
               <Button
                 fullWidth
                 variant="success"
@@ -464,6 +470,7 @@ export default function LotScreen() {
                   (!scheduled && (!open || live.status !== 'live')) ||
                   (!pending && (!kobo || !fees.data || belowMinimum)) ||
                   (!pending && (!fundingKnown || shortfall > 0)) ||
+                  (!pending && walletFrozen) ||
                   cancellation.data?.blocked
                 }
                 onPress={() => {
@@ -738,6 +745,7 @@ export default function LotScreen() {
                       (live.status !== 'live' ||
                         live.lot?.pausedAt !== undefined)) ||
                     (!pending && (!fundingKnown || shortfall > 0)) ||
+                    (!pending && walletFrozen) ||
                     (!pending && belowMinimum)
                   }
                   onPress={() => void place()}
@@ -884,6 +892,7 @@ function PurchasePanel({
 }) {
   const activity = useBuyerActivity();
   const { session, manager, online } = useSession();
+  const walletFrozen = useWalletFrozen();
   const router = useRouter();
   const [method, setMethod] = useState<PurchaseInput['method']>('wallet'),
     [open, setOpen] = useState(false),
@@ -971,6 +980,7 @@ function PurchasePanel({
           </Body>
           <Button
             variant="success"
+            disabled={walletFrozen && !command.pending}
             onPress={() =>
               session
                 ? setOpen(true)

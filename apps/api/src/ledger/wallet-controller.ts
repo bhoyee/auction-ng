@@ -24,6 +24,7 @@ import { z } from 'zod';
 import type { ServerResponse } from 'node:http';
 import {
   walletBalanceSchema,
+  walletStatusSchema,
   walletHistorySchema,
   walletHistoryQuerySchema,
 } from '@auction-ng/shared';
@@ -84,6 +85,32 @@ export class WalletController {
     if (!z.object({}).strict().safeParse(query).success)
       throw new InvalidLedgerInputError('No wallet query fields are accepted.');
     return this.ledger.getWallet(this.user(request, response));
+  }
+  @Get('status')
+  @ApiOkResponse({
+    schema: responseSchema(walletStatusSchema),
+    description:
+      'Whether your wallet is on hold while staff review it (no new bids, Buy Now or withdrawals). Never includes the staff reason.',
+  })
+  async status(
+    @Query() query: unknown,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    if (!z.object({}).strict().safeParse(query).success)
+      throw new InvalidLedgerInputError('No wallet query fields are accepted.');
+    const userId = this.user(request, response);
+    const wallet = await this.ledger.db.wallet.findUnique({
+      where: { userId },
+      select: { id: true },
+    });
+    const frozen =
+      wallet &&
+      (await this.ledger.db.walletFreeze.findFirst({
+        where: { walletId: wallet.id, unfrozenAt: null },
+        select: { id: true },
+      }));
+    return walletStatusSchema.parse({ frozen: Boolean(frozen) });
   }
   @Get('history')
   @ApiQuery({

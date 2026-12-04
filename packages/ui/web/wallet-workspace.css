@@ -331,3 +331,39 @@
     }
   }
 }
+/* Wallet on hold (finance froze it, 2026-12-04): calm, not an error. */
+@layer components {
+  .agn-wallet-hold {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 16px;
+    border-radius: var(--radius-control);
+    /* Red, not brand indigo, so the hold can't be missed. */
+    border: 1px solid var(--color-outbid-600);
+    border-left-width: 4px;
+    background: color-mix(
+      in srgb,
+      var(--color-outbid-600) 8%,
+      var(--color-surface)
+    );
+    color: var(--color-ink);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .agn-wallet-hold > svg {
+    flex-shrink: 0;
+    color: var(--color-outbid-600);
+    margin-top: 1px;
+  }
+  .agn-wallet-hold > p {
+    flex: 1;
+    margin: 0;
+  }
+  .agn-wallet-hold a {
+    color: inherit;
+    font-weight: 700;
+    text-decoration: underline;
+  }
+}

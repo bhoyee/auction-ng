@@ -116,6 +116,16 @@ export const n = StyleSheet.create({
     borderRadius: t.radius.control,
     backgroundColor: t.colors['danfo-400'],
   },
+  // Frozen wallet: red edge on white so the hold can't be missed.
+  hold: {
+    padding: 12,
+    gap: t.spacing.sm,
+    borderRadius: t.radius.control,
+    borderWidth: 1,
+    borderLeftWidth: 4,
+    borderColor: t.colors['outbid-600'],
+    backgroundColor: t.colors.surface,
+  },
   danger: {
     padding: 12,
     borderRadius: t.radius.control,

@@ -48,6 +48,8 @@ import { Share2, Gavel } from '@auction-ng/ui/web/icons';
 import { Toast } from '@auction-ng/ui/web/toast';
 import { BiddingMethod } from '@auction-ng/ui/web/bidding-method';
 import { apiUrl, useBuyer } from '../lib/session';
+import { useWalletFrozen } from '../lib/wallet-status';
+import { WALLET_ON_HOLD_SHORT } from '@auction-ng/shared/wallet-status';
 import { ClientCatalogueGrid } from './client-catalogue-grid';
 import { useBuyerRealtime } from '../lib/buyer-realtime';
 import type { CardLot } from './catalogue-grid';
@@ -132,6 +134,7 @@ function BidPanel({
   auctionFees: ReturnType<typeof useAuctionFees>;
 }) {
   const session = useBuyer();
+  const walletFrozen = useWalletFrozen();
   const [bidBlocked, setBidBlocked] = useState(false);
   useEffect(() => setBidBlocked(false), [session.tokens?.user.id, lot.id]);
   const pendingPolicy = useRef<AuctionFeePolicy | undefined>(undefined);
@@ -463,6 +466,7 @@ function BidPanel({
           disabled={
             !biddingOpen ||
             !eligible ||
+            walletFrozen ||
             available === undefined ||
             busy ||
             operation.current !== null
@@ -528,6 +532,15 @@ function BidPanel({
                 : 'Only active buyer accounts with a verified email can bid. Sign in with your email code or contact support if your account is restricted.'}
             </p>
           )}
+          {walletFrozen && (
+            <p
+              role="status"
+              className="agn-detail-bid-notice agn-detail-bid-notice--strong agn-detail-bid-notice--hold"
+            >
+              {WALLET_ON_HOLD_SHORT}{' '}
+              <a href="/customer-service">Contact support</a>
+            </p>
+          )}
           <BiddingMethod
             value={mode}
             onChange={setMode}
@@ -569,6 +582,7 @@ function BidPanel({
               disabled={
                 !biddingOpen ||
                 !eligible ||
+                walletFrozen ||
                 !amount ||
                 operation.current !== null ||
                 !fee ||
@@ -679,7 +693,10 @@ function BidPanel({
                   !connected ||
                   (!biddingOpen && !operation.current) ||
                   (!operation.current &&
-                    (shortfall > 0 || available === undefined || balanceError))
+                    (walletFrozen ||
+                      shortfall > 0 ||
+                      available === undefined ||
+                      balanceError))
                 }
                 pendingOperation={operation.current}
                 onClose={() => {

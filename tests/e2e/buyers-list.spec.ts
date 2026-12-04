@@ -31,6 +31,7 @@ const row = (name: string, over: Partial<BuyerRow> = {}): BuyerRow => ({
   joinedAt: '2026-05-04T10:00:00.000Z',
   status: 'active',
   emailReachable: true,
+  walletFrozen: false,
   ...over,
 });
 const rows: BuyerRow[] = [
@@ -49,7 +50,11 @@ const rows: BuyerRow[] = [
     totalSpentKobo: 714_000_000,
   }),
   row('Chiamaka Obi'),
-  row('Ibrahim Musa', { activeStrikes: 1, lastActiveAt: ago(86_400_000) }),
+  row('Ibrahim Musa', {
+    activeStrikes: 1,
+    lastActiveAt: ago(86_400_000),
+    walletFrozen: true,
+  }),
   row('Tobi Olatunji', {
     activeStrikes: 2,
     status: 'flagged',
@@ -214,6 +219,11 @@ test('lists buyers with cards, tabs, masked phones, strikes and status, with scr
     table.getByRole('img', { name: '3 of 3 strikes' }),
   ).toBeVisible();
   await expect(table.getByText('Suspended')).toBeVisible();
+  // Frozen wallet notices (2026-12-04): a sign every buyers.read user sees.
+  await expect(table.getByText('Wallet frozen')).toHaveCount(1);
+  await expect(
+    table.getByRole('row').filter({ hasText: 'Ibrahim Musa' }),
+  ).toContainText('Wallet frozen');
   await expect(table.getByText('Reseller').first()).toBeVisible();
   await expect(
     page.getByText('Showing 1–8 of 28,412 · sorted by total spent'),
