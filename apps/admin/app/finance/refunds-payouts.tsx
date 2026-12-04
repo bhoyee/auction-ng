@@ -68,7 +68,10 @@ export function whenText(iso: string, now = Date.now()) {
 }
 /** "12 min", "2 h", "1 day". */
 export function ageText(iso: string, now = Date.now()) {
-  const minutes = Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60_000));
+  const minutes = Math.max(
+    0,
+    Math.floor((now - new Date(iso).getTime()) / 60_000),
+  );
   if (minutes < 60) return minutes + ' min';
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return hours + ' h';
@@ -184,15 +187,14 @@ export function RefundsPayoutsArea({
         <h2 id="rp-title">Refunds and payouts</h2>
         <p>
           Refunds need one approval from someone who can approve refunds.
-          Withdrawals up to {limit === undefined ? '…' : formatNaira(limit)}{' '}
-          pay automatically when every check passes; above that, one finance
+          Withdrawals up to {limit === undefined ? '…' : formatNaira(limit)} pay
+          automatically when every check passes; above that, one finance
           approval. Nobody approves their own request.
         </p>
       </header>
       {!online && (
         <p className="lv-rp-offline" role="status">
-          You’re offline. Showing the last list; actions wait until you’re
-          back.
+          You’re offline. Showing the last list; actions wait until you’re back.
         </p>
       )}
       {notice && (
@@ -464,7 +466,11 @@ function Detail({
   onBack: () => void;
   onDone: (message: string, nextRef?: string) => void;
 }) {
-  const detail = useBatchLoad(() => client.detail(refId), [client, refId], LIVE_MS);
+  const detail = useBatchLoad(
+    () => client.detail(refId),
+    [client, refId],
+    LIVE_MS,
+  );
   const [note, setNote] = useState('');
   const change = useChange(() => {});
   const lastAction = useRef<QueueAction | undefined>(undefined);
@@ -478,10 +484,7 @@ function Detail({
       setNote('');
       detail.reload();
       const retried = /PAY-\d+/.exec(done.message)?.[0];
-      onDone(
-        done.message,
-        action === 'retry' && retried ? retried : undefined,
-      );
+      onDone(done.message, action === 'retry' && retried ? retried : undefined);
       return done;
     });
   };
@@ -498,7 +501,11 @@ function Detail({
           <header className="lv-rp-detail-head">
             <div className="lv-rp-detail-top">
               <span>{d.ref}</span>
-              <StatusPill kind={d.kind} status={d.status} label={d.statusLabel} />
+              <StatusPill
+                kind={d.kind}
+                status={d.status}
+                label={d.statusLabel}
+              />
             </div>
             {d.kind === 'refund' ? (
               <>
@@ -535,11 +542,7 @@ function Detail({
               </>
             )}
           </header>
-          {d.kind === 'refund' ? (
-            <RefundBody d={d} />
-          ) : (
-            <PayoutBody d={d} />
-          )}
+          {d.kind === 'refund' ? <RefundBody d={d} /> : <PayoutBody d={d} />}
           <Actions
             d={d}
             note={note}
@@ -559,14 +562,24 @@ function Detail({
 function Steps({
   steps,
 }: {
-  steps: { label: string; hint: string; state: 'done' | 'now' | 'next' | 'bad' }[];
+  steps: {
+    label: string;
+    hint: string;
+    state: 'done' | 'now' | 'next' | 'bad';
+  }[];
 }) {
   return (
     <ol className="lv-rp-steps">
       {steps.map((s, i) => (
         <li key={s.label} data-state={s.state}>
           <span className="lv-rp-step-dot" aria-hidden="true">
-            {s.state === 'done' ? <Check size={14} /> : s.state === 'bad' ? '!' : i + 1}
+            {s.state === 'done' ? (
+              <Check size={14} />
+            ) : s.state === 'bad' ? (
+              '!'
+            ) : (
+              i + 1
+            )}
           </span>
           <b>{s.label}</b>
           <small>{s.hint}</small>
@@ -587,7 +600,9 @@ function Steps({
 
 function RefundBody({ d }: { d: RefundDetail }) {
   const requested = d.history[0];
-  const decided = d.history.find((h) => h.label !== 'Requested' && !h.label.startsWith('First'));
+  const decided = d.history.find(
+    (h) => h.label !== 'Requested' && !h.label.startsWith('First'),
+  );
   const stopped = d.status === 'rejected' || d.status === 'sent_back';
   const feesPart = d.lines.reduce((s, l) => s + l.refundFeesKobo, 0);
   return (
@@ -603,10 +618,17 @@ function RefundBody({ d }: { d: RefundDetail }) {
             state: 'done',
           },
           {
-            label: stopped ? (d.status === 'sent_back' ? 'Sent back' : 'Rejected') : 'Approve',
-            hint: decided?.by ? firstName(decided.by) : d.can.approve ? 'you' : 'an approver',
-            state:
-              d.status === 'requested' ? 'now' : stopped ? 'bad' : 'done',
+            label: stopped
+              ? d.status === 'sent_back'
+                ? 'Sent back'
+                : 'Rejected'
+              : 'Approve',
+            hint: decided?.by
+              ? firstName(decided.by)
+              : d.can.approve
+                ? 'you'
+                : 'an approver',
+            state: d.status === 'requested' ? 'now' : stopped ? 'bad' : 'done',
           },
           {
             label: 'Paid to wallet',
@@ -632,7 +654,10 @@ function RefundBody({ d }: { d: RefundDetail }) {
               <span>Lot fee and VAT</span>
               <span>
                 {l.refundFeesKobo
-                  ? formatNaira(l.refundFeesKobo) + ' of ' + formatNaira(l.feesKobo) + ' in this refund'
+                  ? formatNaira(l.refundFeesKobo) +
+                    ' of ' +
+                    formatNaira(l.feesKobo) +
+                    ' in this refund'
                   : 'not in this refund'}
               </span>
             </div>
@@ -673,7 +698,9 @@ function RefundBody({ d }: { d: RefundDetail }) {
           >
             Open ticket {d.ticket.number}
             {d.ticket.photos.length
-              ? ' (' + d.ticket.photos.length + (d.ticket.photos.length === 1 ? ' photo)' : ' photos)')
+              ? ' (' +
+                d.ticket.photos.length +
+                (d.ticket.photos.length === 1 ? ' photo)' : ' photos)')
               : ''}
           </a>
         )}
@@ -683,7 +710,13 @@ function RefundBody({ d }: { d: RefundDetail }) {
 }
 
 function PayoutBody({ d }: { d: PayoutDetail }) {
-  const sent = ['processing', 'pending', 'success', 'failed', 'reversed'].includes(d.status);
+  const sent = [
+    'processing',
+    'pending',
+    'success',
+    'failed',
+    'reversed',
+  ].includes(d.status);
   const failed = d.status === 'failed' || d.status === 'reversed';
   const stopped = d.status === 'rejected' || d.status === 'cancelled';
   const fee = d.feeKobo + d.levyKobo;
@@ -708,7 +741,9 @@ function PayoutBody({ d }: { d: PayoutDetail }) {
               ? 'every check passed'
               : d.can.approve
                 ? 'you'
-                : (d.history.find((h) => h.label === 'Approved' || h.label === 'Rejected')?.by ?? 'finance'),
+                : (d.history.find(
+                    (h) => h.label === 'Approved' || h.label === 'Rejected',
+                  )?.by ?? 'finance'),
             state: ['review', 'id_requested'].includes(d.status)
               ? 'now'
               : stopped
@@ -717,13 +752,22 @@ function PayoutBody({ d }: { d: PayoutDetail }) {
           },
           {
             label: 'Sent by Paystack',
-            hint: d.waitingForBalance ? 'waiting for our balance' : 'usually minutes',
+            hint: d.waitingForBalance
+              ? 'waiting for our balance'
+              : 'usually minutes',
             state: sent ? 'done' : d.status === 'queued' ? 'now' : 'next',
           },
           {
             label: failed ? 'Failed' : 'In their bank',
             hint: failed ? 'money back in wallet' : 'bank confirms',
-            state: d.status === 'success' ? 'done' : failed ? 'bad' : d.status === 'pending' || d.status === 'processing' ? 'now' : 'next',
+            state:
+              d.status === 'success'
+                ? 'done'
+                : failed
+                  ? 'bad'
+                  : d.status === 'pending' || d.status === 'processing'
+                    ? 'now'
+                    : 'next',
           },
         ]}
       />
@@ -783,7 +827,10 @@ function PayoutBody({ d }: { d: PayoutDetail }) {
         <h4>Automatic checks</h4>
         <ul className="lv-rp-checks">
           {d.checks.map((c) => (
-            <li key={c.key} data-ok={c.ok || c.key === 'bank_used' ? 'yes' : 'no'}>
+            <li
+              key={c.key}
+              data-ok={c.ok || c.key === 'bank_used' ? 'yes' : 'no'}
+            >
               <span className="lv-rp-check-icon" aria-hidden="true">
                 {c.ok ? <Check size={14} /> : c.key === 'bank_used' ? 'i' : '!'}
               </span>
@@ -791,7 +838,9 @@ function PayoutBody({ d }: { d: PayoutDetail }) {
                 <b>{c.title}</b>
                 <small>{c.detail}</small>
               </span>
-              <span className="sr-only">{c.ok ? 'Passed' : 'Needs a look'}</span>
+              <span className="sr-only">
+                {c.ok ? 'Passed' : 'Needs a look'}
+              </span>
             </li>
           ))}
         </ul>
@@ -819,9 +868,20 @@ function Actions({
 }) {
   const needsNote = note.trim().length < 3;
   const off = busy || !online;
-  const buttons: { action: QueueAction; label: string; variant: 'primary' | 'secondary' | 'danger'; note: boolean }[] = [];
+  const buttons: {
+    action: QueueAction;
+    label: string;
+    variant: 'primary' | 'secondary' | 'danger';
+    note: boolean;
+  }[] = [];
   if (d.kind === 'refund') {
-    if (d.can.reject) buttons.push({ action: 'reject', label: 'Reject', variant: 'danger', note: true });
+    if (d.can.reject)
+      buttons.push({
+        action: 'reject',
+        label: 'Reject',
+        variant: 'danger',
+        note: true,
+      });
     if (d.can.sendBack)
       buttons.push({
         action: 'send-back',
@@ -830,16 +890,55 @@ function Actions({
         note: true,
       });
     if (d.can.approve)
-      buttons.push({ action: 'approve', label: 'Approve ' + formatNaira(d.amountKobo), variant: 'primary', note: true });
+      buttons.push({
+        action: 'approve',
+        label: 'Approve ' + formatNaira(d.amountKobo),
+        variant: 'primary',
+        note: true,
+      });
     if (d.can.resubmit)
-      buttons.push({ action: 'resubmit', label: 'Resubmit with this note', variant: 'primary', note: true });
+      buttons.push({
+        action: 'resubmit',
+        label: 'Resubmit with this note',
+        variant: 'primary',
+        note: true,
+      });
   } else {
-    if (d.can.reject) buttons.push({ action: 'reject', label: 'Reject', variant: 'danger', note: true });
-    if (d.can.askForId) buttons.push({ action: 'ask-for-id', label: 'Ask for ID', variant: 'secondary', note: true });
+    if (d.can.reject)
+      buttons.push({
+        action: 'reject',
+        label: 'Reject',
+        variant: 'danger',
+        note: true,
+      });
+    if (d.can.askForId)
+      buttons.push({
+        action: 'ask-for-id',
+        label: 'Ask for ID',
+        variant: 'secondary',
+        note: true,
+      });
     if (d.can.approve)
-      buttons.push({ action: 'approve', label: 'Approve and pay ' + formatNaira(d.amountKobo), variant: 'primary', note: true });
-    if (d.can.retry) buttons.push({ action: 'retry', label: 'Retry transfer', variant: 'primary', note: true });
-    if (d.can.sendNow) buttons.push({ action: 'send-now', label: 'Send now', variant: 'secondary', note: false });
+      buttons.push({
+        action: 'approve',
+        label: 'Approve and pay ' + formatNaira(d.amountKobo),
+        variant: 'primary',
+        note: true,
+      });
+    if (d.can.retry)
+      buttons.push({
+        action: 'retry',
+        label: 'Retry transfer',
+        variant: 'primary',
+        note: true,
+      });
+    if (d.can.sendNow)
+      buttons.push({
+        action: 'send-now',
+        label: 'Send now',
+        variant: 'secondary',
+        note: false,
+      });
   }
   const blocked = d.kind === 'refund' ? d.blockedReason : null;
   if (!buttons.length)
@@ -894,8 +993,8 @@ function Actions({
       )}
       {d.kind === 'payout' && d.can.retry && (
         <p className="lv-rp-fine">
-          A retry sets the money aside again and sends a new transfer, once.
-          It needs enough in the buyer’s wallet and counts towards their daily
+          A retry sets the money aside again and sends a new transfer, once. It
+          needs enough in the buyer’s wallet and counts towards their daily
           limit.
         </p>
       )}
@@ -925,7 +1024,11 @@ function Records({ d }: { d: RefundDetail | PayoutDetail }) {
           {d.ledgerEntries.map((e) => (
             <li key={e.entryNumber}>
               {walletHref ? (
-                <a href={walletHref + '?entry=' + encodeURIComponent(e.entryNumber)}>
+                <a
+                  href={
+                    walletHref + '?entry=' + encodeURIComponent(e.entryNumber)
+                  }
+                >
                   {e.entryNumber}
                 </a>
               ) : (

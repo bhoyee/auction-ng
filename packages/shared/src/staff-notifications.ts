@@ -16,8 +16,8 @@ export function staffNotificationPermissions(
             : p === 'refunds.manage'
               ? permissions.includes('invoices.read')
               : p === 'auctions.manage'
-              ? permissions.includes('inventory.read')
-              : true,
+                ? permissions.includes('inventory.read')
+                : true,
   );
 }
 export function staffNotificationHref(

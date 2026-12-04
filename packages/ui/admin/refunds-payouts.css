@@ -203,11 +203,19 @@
   font-weight: 600;
 }
 .lv-rp-kind[data-kind='refund'] {
-  background: color-mix(in srgb, var(--color-chart-amber) 16%, var(--color-surface));
+  background: color-mix(
+    in srgb,
+    var(--color-chart-amber) 16%,
+    var(--color-surface)
+  );
   color: color-mix(in srgb, var(--color-chart-amber) 65%, var(--color-ink));
 }
 .lv-rp-kind[data-kind='payout'] {
-  background: color-mix(in srgb, var(--color-win-600) 12%, var(--color-surface));
+  background: color-mix(
+    in srgb,
+    var(--color-win-600) 12%,
+    var(--color-surface)
+  );
   color: var(--color-win-600);
 }
 .lv-rp-row-main,
@@ -415,9 +423,14 @@
   align-items: flex-start;
   margin: 0 0 16px;
   padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--color-chart-amber) 45%, var(--color-line));
+  border: 1px solid
+    color-mix(in srgb, var(--color-chart-amber) 45%, var(--color-line));
   border-radius: var(--radius-control, 8px);
-  background: color-mix(in srgb, var(--color-chart-amber) 10%, var(--color-surface));
+  background: color-mix(
+    in srgb,
+    var(--color-chart-amber) 10%,
+    var(--color-surface)
+  );
   font-size: 14px;
   line-height: 19px;
 }
@@ -427,8 +440,16 @@
   color: color-mix(in srgb, var(--color-chart-amber) 70%, var(--color-ink));
 }
 .lv-rp-warning.is-bad {
-  border-color: color-mix(in srgb, var(--color-outbid-600) 35%, var(--color-line));
-  background: color-mix(in srgb, var(--color-outbid-600) 7%, var(--color-surface));
+  border-color: color-mix(
+    in srgb,
+    var(--color-outbid-600) 35%,
+    var(--color-line)
+  );
+  background: color-mix(
+    in srgb,
+    var(--color-outbid-600) 7%,
+    var(--color-surface)
+  );
 }
 .lv-rp-warning.is-bad svg {
   color: var(--color-outbid-600);
@@ -488,13 +509,21 @@
   margin-top: 1px;
   place-items: center;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--color-win-600) 12%, var(--color-surface));
+  background: color-mix(
+    in srgb,
+    var(--color-win-600) 12%,
+    var(--color-surface)
+  );
   color: var(--color-win-600);
   font-size: 12px;
   font-weight: 700;
 }
 .lv-rp-checks [data-ok='no'] .lv-rp-check-icon {
-  background: color-mix(in srgb, var(--color-chart-amber) 18%, var(--color-surface));
+  background: color-mix(
+    in srgb,
+    var(--color-chart-amber) 18%,
+    var(--color-surface)
+  );
   color: color-mix(in srgb, var(--color-chart-amber) 70%, var(--color-ink));
 }
 .lv-rp-actions {

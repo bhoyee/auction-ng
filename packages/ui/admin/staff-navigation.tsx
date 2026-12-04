@@ -132,7 +132,11 @@ const groups: { label: string; items: Entry[] }[] = [
         tab: 'withdrawals',
         permission: 'finance.read',
         // Refund requesters (support) follow their own requests here.
-        alsoPermission: ['refunds.manage', 'withdrawals.manage', 'refunds.request'],
+        alsoPermission: [
+          'refunds.manage',
+          'withdrawals.manage',
+          'refunds.request',
+        ],
         icon: Undo2,
       },
       {

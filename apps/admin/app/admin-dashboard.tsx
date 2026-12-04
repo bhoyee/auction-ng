@@ -672,7 +672,9 @@ export function AdminDashboard({
     else if (window.location.pathname.startsWith('/finance/wallets/')) {
       setSection('finance');
       setTab('wallet');
-    } else if (window.location.pathname.startsWith('/finance/refunds-payouts')) {
+    } else if (
+      window.location.pathname.startsWith('/finance/refunds-payouts')
+    ) {
       setSection('finance');
       setTab('withdrawals');
     } else if (s === 'buyers') {

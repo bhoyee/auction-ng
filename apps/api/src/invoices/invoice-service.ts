@@ -1374,89 +1374,86 @@ export class InvoiceService extends LotSetupBase {
    */
   async sendBackRefund(who: AuthIdentity, input: unknown) {
     const v = parseInput(refundSendBackSchema, input);
-    return this.act(
-      who,
-      v,
-      'refund_sent_back',
-      'invoices.read',
-      async (tx) => {
-        const found = await tx.refundRequest.findUnique({
-          where: { id: v.requestId },
-          select: { invoiceId: true },
-        });
-        if (!found) throw new NotFoundException('Refund request not found.');
-        const row = await this.locked(tx, found.invoiceId);
-        await tx.$queryRaw`SELECT id FROM refund_requests WHERE id = ${v.requestId}::uuid FOR UPDATE`;
-        const request = await tx.refundRequest.findUniqueOrThrow({
-          where: { id: v.requestId },
-        });
-        if (request.status !== 'requested')
-          throw blocked('This refund was already decided.');
-        const { admin, can } = await this.access(tx, who);
-        const rule = refundRule(request, {
-          userId: who.user.id,
-          admin,
-          first: can('refunds.manage'),
-        });
-        if (!rule.canReject)
-          throw new ForbiddenException(
-            rule.waiting || 'Someone else must decide this refund.',
-          );
-        await tx.refundRequest.update({
-          where: { id: request.id },
-          data: {
-            status: 'sent_back',
-            decidedById: who.user.id,
-            decidedAt: new Date(),
-            decisionCiphertext: encryptPii(v.note, notePurpose),
-          },
-        });
-        // Only the person who asked hears about it, in their bell and email.
-        const requester = await tx.user.findUniqueOrThrow({
-          where: { id: request.requestedById },
-          select: { emailCiphertext: true },
-        });
-        const ref = formatRefundRef(Number(request.number));
-        await tx.notification.upsert({
-          where: { reference: 'staff:refund-sent-back:' + request.id },
-          update: {},
-          create: {
-            reference: 'staff:refund-sent-back:' + request.id,
-            userId: request.requestedById,
-            channel: 'email',
-            template: 'staff-activity-v1',
-            staffPermission: 'refunds.request',
-            payloadCiphertext: encryptPii(
-              JSON.stringify({
-                emailCiphertext: requester.emailCiphertext
-                  ? Buffer.from(requester.emailCiphertext).toString('base64')
-                  : null,
-                message: {
-                  title: 'Refund sent back to you',
-                  description: (
-                    ref +
-                    ' for ' +
-                    row.number +
-                    ' needs changes: ' +
-                    v.note
-                  ).slice(0, 300),
-                  href:
-                    '/?section=finance&tab=withdrawals&ref=' +
-                    encodeURIComponent(ref),
-                },
-                deliveryMode: staffEmailMode(),
-              }),
-              'notification',
-            ),
-          },
-        });
-        return {
-          result: { id: row.id, message: 'Sent back to ' + ref + '’s requester.' },
-          before: { status: 'requested' },
-          after: { requestId: request.id, status: 'sent_back' },
-        };
-      },
-    );
+    return this.act(who, v, 'refund_sent_back', 'invoices.read', async (tx) => {
+      const found = await tx.refundRequest.findUnique({
+        where: { id: v.requestId },
+        select: { invoiceId: true },
+      });
+      if (!found) throw new NotFoundException('Refund request not found.');
+      const row = await this.locked(tx, found.invoiceId);
+      await tx.$queryRaw`SELECT id FROM refund_requests WHERE id = ${v.requestId}::uuid FOR UPDATE`;
+      const request = await tx.refundRequest.findUniqueOrThrow({
+        where: { id: v.requestId },
+      });
+      if (request.status !== 'requested')
+        throw blocked('This refund was already decided.');
+      const { admin, can } = await this.access(tx, who);
+      const rule = refundRule(request, {
+        userId: who.user.id,
+        admin,
+        first: can('refunds.manage'),
+      });
+      if (!rule.canReject)
+        throw new ForbiddenException(
+          rule.waiting || 'Someone else must decide this refund.',
+        );
+      await tx.refundRequest.update({
+        where: { id: request.id },
+        data: {
+          status: 'sent_back',
+          decidedById: who.user.id,
+          decidedAt: new Date(),
+          decisionCiphertext: encryptPii(v.note, notePurpose),
+        },
+      });
+      // Only the person who asked hears about it, in their bell and email.
+      const requester = await tx.user.findUniqueOrThrow({
+        where: { id: request.requestedById },
+        select: { emailCiphertext: true },
+      });
+      const ref = formatRefundRef(Number(request.number));
+      await tx.notification.upsert({
+        where: { reference: 'staff:refund-sent-back:' + request.id },
+        update: {},
+        create: {
+          reference: 'staff:refund-sent-back:' + request.id,
+          userId: request.requestedById,
+          channel: 'email',
+          template: 'staff-activity-v1',
+          staffPermission: 'refunds.request',
+          payloadCiphertext: encryptPii(
+            JSON.stringify({
+              emailCiphertext: requester.emailCiphertext
+                ? Buffer.from(requester.emailCiphertext).toString('base64')
+                : null,
+              message: {
+                title: 'Refund sent back to you',
+                description: (
+                  ref +
+                  ' for ' +
+                  row.number +
+                  ' needs changes: ' +
+                  v.note
+                ).slice(0, 300),
+                href:
+                  '/?section=finance&tab=withdrawals&ref=' +
+                  encodeURIComponent(ref),
+              },
+              deliveryMode: staffEmailMode(),
+            }),
+            'notification',
+          ),
+        },
+      });
+      return {
+        result: {
+          id: row.id,
+          message: 'Sent back to ' + ref + '’s requester.',
+        },
+        before: { status: 'requested' },
+        after: { requestId: request.id, status: 'sent_back' },
+      };
+    });
   }
 
   private async pay(

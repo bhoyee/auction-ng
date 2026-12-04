@@ -1456,12 +1456,16 @@ export class WithdrawalService {
   async retry(actorId: string, id: string, note: string) {
     return this.ledger.db.$transaction(async (tx) => {
       await requireStaffPermission(tx, actorId, 'withdrawals.manage');
+      // A retry is a new withdrawal: the marketplace-wide pause applies.
+      await new WalletControlsService(this.ledger).assertNew(tx, 'withdrawals');
       const initial = await tx.withdrawal.findUniqueOrThrow({ where: { id } });
       await tx.$queryRaw`SELECT id FROM users WHERE id=${initial.userId}::uuid FOR UPDATE`;
       const balance = await this.ledger.lockedBalances(tx, initial.walletId);
       await tx.$queryRaw`SELECT id FROM withdrawals WHERE id=${id}::uuid FOR UPDATE`;
       const row = await tx.withdrawal.findUniqueOrThrow({ where: { id } });
-      const prior = await tx.withdrawal.findUnique({ where: { retryOfId: id } });
+      const prior = await tx.withdrawal.findUnique({
+        where: { retryOfId: id },
+      });
       if (prior) return prior;
       if (
         !['failed', 'reversed'].includes(row.status) ||
@@ -1473,6 +1477,12 @@ export class WithdrawalService {
         );
       if (row.userId === actorId)
         throw new ForbiddenException('You can’t retry your own withdrawal.');
+      // At most one retry per withdrawal, retries included (owner rule).
+      if (row.retryOfId)
+        throw new ConflictException(
+          'This was already a retry. Ask the buyer to start a new withdrawal.',
+        );
+      await this.bankChanges.noVerification(tx, row.userId);
       const [owner, risk, bank] = await Promise.all([
         tx.user.findUniqueOrThrow({
           where: { id: row.userId },
@@ -1504,6 +1514,15 @@ export class WithdrawalService {
       if (balance.availableKobo < row.totalKobo)
         throw new ConflictException(
           'The buyer no longer has enough available in their wallet for this withdrawal and fees.',
+        );
+      // Money that didn't come from a bank top-up is never paid out without
+      // review; a retry skips review, so it needs enough bank-funded money.
+      if (
+        (await this.ledger.bankFunds(row.walletId, tx)).availableKobo <
+        row.totalKobo
+      )
+        throw new ConflictException(
+          'Part of this money didn’t come from a bank top-up now. Ask the buyer to start a new withdrawal so it can be reviewed.',
         );
       const day = new Date(
         Math.floor((Date.now() + 3600000) / 86400000) * 86400000 - 3600000,
@@ -1603,7 +1622,9 @@ export class WithdrawalService {
       where: { id },
     });
     if (row.status !== 'queued')
-      throw new ConflictException('Only an approved payout waiting to be sent can be sent now.');
+      throw new ConflictException(
+        'Only an approved payout waiting to be sent can be sent now.',
+      );
     this.balanceCache = undefined;
     await this.process(id);
     return this.ledger.db.withdrawal.findUniqueOrThrow({ where: { id } });

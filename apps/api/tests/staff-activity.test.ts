@@ -279,16 +279,19 @@ it('alerts withdrawal reviewers without moving or releasing reserved wallet fund
   });
   const before = await ledger.balances(wallet.id);
   await activity.flush();
+  // Named by its PAY- number and opening it in Refunds and payouts (2026-12-04).
+  const ref = 'PAY-' + String(request.number).padStart(4, '0');
   expect(
     (await activity.inbox(finance.who, {})).items.some(
       (r) =>
         r.title === 'Withdrawal awaiting approval' &&
-        r.description.includes(request.reference),
+        r.description.includes(ref) &&
+        r.href.endsWith('&ref=' + ref),
     ),
   ).toBe(true);
   expect(
     (await activity.inbox(manager.who, {})).items.some((r) =>
-      r.description.includes(request.reference),
+      r.description.includes(ref),
     ),
   ).toBe(false);
   expect(await ledger.balances(wallet.id)).toEqual(before);

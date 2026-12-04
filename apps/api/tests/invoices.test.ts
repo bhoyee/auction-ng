@@ -679,7 +679,8 @@ describe('Finance › Refunds and payouts queue (2026-12-04)', () => {
   const ticket = (buyerId: string) =>
     ledger.db.supportConversation.create({
       data: {
-        number: 'SUP-' + randomBytes(6).toString('hex').slice(0, 8).toUpperCase(),
+        number:
+          'SUP-' + randomBytes(6).toString('hex').slice(0, 8).toUpperCase(),
         buyerId,
         createdById: buyerId,
         createKey: randomUUID(),
@@ -704,7 +705,10 @@ describe('Finance › Refunds and payouts queue (2026-12-04)', () => {
         })
       ).status,
     ).toBe(400);
-    const body = { ...refundBody(inv, 2_000), ticketNumber: sup.number.toLowerCase() };
+    const body = {
+      ...refundBody(inv, 2_000),
+      ticketNumber: sup.number.toLowerCase(),
+    };
     await ok(invoiceResultSchema, people.support, '/refunds', body);
     const row = await ledger.db.refundRequest.findUniqueOrThrow({
       where: { id: body.idempotencyKey },
@@ -746,7 +750,15 @@ describe('Finance › Refunds and payouts queue (2026-12-04)', () => {
         )
       ).status,
     ).toBe(404);
-    expect((await act(people.admin, 'REF-' + String(managerRow.number).padStart(4, '0'), 'reject')).status).toBe(200);
+    expect(
+      (
+        await act(
+          people.admin,
+          'REF-' + String(managerRow.number).padStart(4, '0'),
+          'reject',
+        )
+      ).status,
+    ).toBe(200);
     const theirs = await queue(people.manager, '/' + ref);
     expect(theirs.json).toMatchObject({
       ref,
@@ -755,10 +767,16 @@ describe('Finance › Refunds and payouts queue (2026-12-04)', () => {
     });
     expect((await act(people.finance, ref, 'approve')).status).toBe(403);
     // Send back closes it and tells only the requester.
-    expect((await act(people.manager, ref, 'send-back', 'Use the full price')).status).toBe(200);
     expect(
-      (await ledger.db.refundRequest.findUniqueOrThrow({ where: { id: row.id } }))
+      (await act(people.manager, ref, 'send-back', 'Use the full price'))
         .status,
+    ).toBe(200);
+    expect(
+      (
+        await ledger.db.refundRequest.findUniqueOrThrow({
+          where: { id: row.id },
+        })
+      ).status,
     ).toBe('sent_back');
     expect(
       await ledger.db.notification.count({
@@ -823,7 +841,12 @@ describe('Finance › Refunds and payouts queue (2026-12-04)', () => {
     const inv = await invoice();
     for (const amount of [1_000, 1_100, 1_200]) {
       const id = await request(people.support, inv, amount);
-      await ok(invoiceResultSchema, people.manager, '/refunds/decide', decision(id));
+      await ok(
+        invoiceResultSchema,
+        people.manager,
+        '/refunds/decide',
+        decision(id),
+      );
     }
     const first = await queue(
       people.finance,
@@ -843,7 +866,9 @@ describe('Finance › Refunds and payouts queue (2026-12-04)', () => {
       people.finance,
       `?tab=paid&type=refund&requestedBy=${people.support.userId}&limit=2&cursor=${page.nextCursor}`,
     );
-    const refs = (second.json as { items: { ref: string }[] }).items.map((i) => i.ref);
+    const refs = (second.json as { items: { ref: string }[] }).items.map(
+      (i) => i.ref,
+    );
     expect(refs.some((r) => page.items.some((i) => i.ref === r))).toBe(false);
     // Unknown filters are refused; pages stop at 50.
     expect((await queue(people.finance, '?bogus=1')).status).toBe(400);

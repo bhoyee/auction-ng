@@ -89,12 +89,7 @@ export function PayoutRulesSettings({
         >
           <p>
             Now: above <strong>{formatNaira(current.approvalAboveKobo)}</strong>
-            {current.updatedBy && (
-              <>
-                {' '}
-                · last changed by {current.updatedBy}
-              </>
-            )}
+            {current.updatedBy && <> · last changed by {current.updatedBy}</>}
           </p>
           <Input
             label="New amount (₦)"

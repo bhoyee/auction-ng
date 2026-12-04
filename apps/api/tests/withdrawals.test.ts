@@ -11,6 +11,7 @@ import { createApi } from '../src/app';
 import { WalletControlsService } from '../src/payments/wallet-controls-service';
 import { PaymentService } from '../src/payments/payment-service';
 import { withdrawalAttempt } from '../../mobile/lib/withdrawal-attempt';
+import { holdQueuedWithdrawals } from '../src/risk/risk-engine';
 let ledger: LedgerService, auth: AuthService, service: WithdrawalService;
 const codes = new Map<string, string>();
 const transfers = new Map<
@@ -1882,7 +1883,9 @@ describe('Refunds and payouts: withdrawal approval (owner 2026-12-04)', () => {
     const row = await confirmed(f);
     expect(row.status).toBe('review');
     const finance = await financeUser();
-    await expect(service.askForId(f.user.id, row.id, 'Send ID')).rejects.toThrow();
+    await expect(
+      service.askForId(f.user.id, row.id, 'Send ID'),
+    ).rejects.toThrow();
     const [a, b] = await Promise.all([
       service.askForId(finance.id, row.id, 'Send a photo of your ID'),
       service.askForId(finance.id, row.id, 'Send a photo of your ID'),
@@ -1891,7 +1894,10 @@ describe('Refunds and payouts: withdrawal approval (owner 2026-12-04)', () => {
     expect(b.status).toBe('id_requested');
     expect(
       await ledger.db.notification.count({
-        where: { userId: f.user.id, reference: `withdrawal:${row.id}:id_requested` },
+        where: {
+          userId: f.user.id,
+          reference: `withdrawal:${row.id}:id_requested`,
+        },
       }),
     ).toBe(1);
     // Installed apps only know "review".
@@ -1904,13 +1910,33 @@ describe('Refunds and payouts: withdrawal approval (owner 2026-12-04)', () => {
         data: { decidedById: f.user.id, decidedAt: new Date() },
       }),
     ).rejects.toThrow();
-    const approved = await service.review(finance.id, row.id, true, 'ID checked');
+    const approved = await service.review(
+      finance.id,
+      row.id,
+      true,
+      'ID checked',
+    );
     expect(approved.status).toBe('queued');
     const after = await ledger.db.withdrawal.findUniqueOrThrow({
       where: { id: row.id },
     });
     expect(after.decidedById).toBe(finance.id);
     expect(after.decisionNoteCiphertext).not.toBeNull();
+    // Held again before it was sent (a risk flag or staff hold): finance can
+    // decide it again, and rejecting puts the money back.
+    await ledger.db.$transaction((tx) => holdQueuedWithdrawals(tx, f.user.id));
+    const other = await financeUser();
+    const rejected = await service.review(
+      other.id,
+      row.id,
+      false,
+      'Not this time',
+    );
+    expect(rejected.status).toBe('rejected');
+    expect(await ledger.balances(f.wallet.id)).toMatchObject({
+      availableKobo: 1000000n,
+      heldKobo: 0n,
+    });
   });
   it('retries a failed transfer once, with a new reservation and a new reference', async () => {
     const f = await fixture();
@@ -1963,13 +1989,17 @@ describe('Refunds and payouts: withdrawal approval (owner 2026-12-04)', () => {
       availableKobo: 899000n,
       heldKobo: 101000n,
     });
-    const before = sends;
-    await settle(retry.id);
-    expect(sends - before).toBe(1);
-    expect(await ledger.balances(f.wallet.id)).toMatchObject({
-      availableKobo: 899000n,
-      heldKobo: 0n,
-    });
+    // A retry that fails can't be retried again.
+    await service.process(retry.id);
+    const t3 = transfers.get(retry.reference);
+    if (!t3) throw Error('Missing transfer');
+    t3.status = 'failed';
+    t3.feeKobo = 0;
+    await service.process(retry.id);
+    await expect(service.retry(finance.id, retry.id, 'Again')).rejects.toThrow(
+      'already a retry',
+    );
+    expect((await ledger.balances(f.wallet.id)).heldKobo).toBe(0n);
     // A failure where Paystack kept a fee can't be retried here.
     const g = await fixture();
     const kept = await confirmed(g);

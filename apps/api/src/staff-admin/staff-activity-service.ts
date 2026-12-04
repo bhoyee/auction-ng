@@ -293,7 +293,9 @@ export class StaffActivityService {
           title: 'Paystack balance too low for payouts',
           description: (
             waiting._count +
-            (waiting._count === 1 ? ' approved payout is' : ' approved payouts are') +
+            (waiting._count === 1
+              ? ' approved payout is'
+              : ' approved payouts are') +
             ' waiting (' +
             formatNaira(
               Number(

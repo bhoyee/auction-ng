@@ -141,8 +141,7 @@ export function WalletWithdrawalHeading({
           a finance approval; the amount is set by admins, so no figure here. */}
       {minimum && daily && (
         <p className="agn-wallet-limits-note">
-          Larger withdrawals are checked by our team first and may take
-          longer.
+          Larger withdrawals are checked by our team first and may take longer.
         </p>
       )}
     </div>

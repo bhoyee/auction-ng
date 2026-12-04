@@ -186,7 +186,9 @@ export class RefundsPayoutsService {
       refundWhere.push(
         sql`(b.name ILIKE ${term} OR i.number ILIKE ${term} OR rq.name ILIKE ${term})`,
       );
-      payoutWhere.push(sql`(u.name ILIKE ${term} OR w.reference ILIKE ${term})`);
+      payoutWhere.push(
+        sql`(u.name ILIKE ${term} OR w.reference ILIKE ${term})`,
+      );
     }
     const refundFrom = sql`FROM refund_requests r
       JOIN invoices i ON i.id = r.invoice_id
@@ -204,7 +206,12 @@ export class RefundsPayoutsService {
         .toString('utf8')
         .split('|');
       const when = at ? new Date(at) : undefined;
-      if (!when || Number.isNaN(when.getTime()) || !id || !/^[0-9a-f-]{36}$/i.test(id))
+      if (
+        !when ||
+        Number.isNaN(when.getTime()) ||
+        !id ||
+        !/^[0-9a-f-]{36}$/i.test(id)
+      )
         throw new BadRequestException('Reload the list.');
       after = oldest
         ? sql`(created_at, id) > (${when}, ${id}::uuid)`
@@ -302,14 +309,15 @@ export class RefundsPayoutsService {
           processingIssue: r.processing_issue,
         }),
         title:
-          r.buyer_name +
-          ' · withdrawal' +
-          (bank ? ' to ' + bank.bankName : ''),
+          r.buyer_name + ' · withdrawal' + (bank ? ' to ' + bank.bankName : ''),
         summary:
           (first
             ? withdrawalReviewReasonLabels[first]
             : bank &&
-                namesMatch(bank.accountName, bank.firstName + ' ' + bank.lastName)
+                namesMatch(
+                  bank.accountName,
+                  bank.firstName + ' ' + bank.lastName,
+                )
               ? 'Account name matched'
               : 'Checks passed') + ' · by buyer',
         amountKobo: kobo(r.amount_kobo),
@@ -327,9 +335,9 @@ export class RefundsPayoutsService {
       items,
       nextCursor:
         rows.length > q.limit && last
-          ? Buffer.from(
-              last.created_at.toISOString() + '|' + last.id,
-            ).toString('base64url')
+          ? Buffer.from(last.created_at.toISOString() + '|' + last.id).toString(
+              'base64url',
+            )
           : null,
       counts: tabCounts,
       approvalAboveKobo: kobo(rules.approvalAboveKobo),
@@ -340,7 +348,8 @@ export class RefundsPayoutsService {
   // ---------------------------------------------------------- detail ----
   private async find(ref: string) {
     const parsed = parseQueueRef(ref);
-    if (!parsed) throw new NotFoundException('No refund or payout has that reference.');
+    if (!parsed)
+      throw new NotFoundException('No refund or payout has that reference.');
     if (parsed.kind === 'refund') {
       const row = await this.db.refundRequest.findUnique({
         where: { number: BigInt(parsed.number) },
@@ -367,14 +376,18 @@ export class RefundsPayoutsService {
         (await this.db.refundRequest.count({
           where: { id: found.id, requestedById: me.user.id },
         }));
-      if (!own) throw new NotFoundException('No refund of yours has that reference.');
+      if (!own)
+        throw new NotFoundException('No refund of yours has that reference.');
     }
     return found.kind === 'refund'
       ? this.refundDetail(me, found.id)
       : this.payoutDetail(me, found.id);
   }
 
-  private async ledgerEntries(references: string[], labels: (ref: string) => string) {
+  private async ledgerEntries(
+    references: string[],
+    labels: (ref: string) => string,
+  ) {
     if (!references.length) return [];
     const rows = await this.db.$queryRaw<{ reference: string; seq: bigint }[]>`
       SELECT lt.reference, j.seq FROM ledger_transactions lt
@@ -616,12 +629,18 @@ export class RefundsPayoutsService {
         take: 3,
       }),
       this.db.payment.findFirst({
-        where: { userId: w.userId, status: 'credited', verifiedAt: { not: null } },
+        where: {
+          userId: w.userId,
+          status: 'credited',
+          verifiedAt: { not: null },
+        },
         orderBy: { verifiedAt: 'desc' },
         select: { creditKobo: true, verifiedAt: true },
       }),
       // The balance the buyer had before this payout set money aside.
-      this.db.$queryRaw<{ available_after_kobo: bigint | null; amount_kobo: bigint }[]>`
+      this.db.$queryRaw<
+        { available_after_kobo: bigint | null; amount_kobo: bigint }[]
+      >`
         SELECT j.available_after_kobo, j.amount_kobo FROM ledger_transactions lt
           JOIN ledger_journals j ON j.transaction_id = lt.id
          WHERE lt.reference = ${'withdraw:hold:' + w.id} LIMIT 1`,
@@ -636,7 +655,8 @@ export class RefundsPayoutsService {
       : 0;
     const hold = journal[0];
     const availableBefore =
-      hold?.available_after_kobo !== null && hold?.available_after_kobo !== undefined
+      hold?.available_after_kobo !== null &&
+      hold?.available_after_kobo !== undefined
         ? kobo(hold.available_after_kobo) + total
         : null;
     const bvnName = bank ? bank.firstName + ' ' + bank.lastName : '';
@@ -649,7 +669,11 @@ export class RefundsPayoutsService {
             ? 'Account name matches the buyer'
             : 'Account name doesn’t match the buyer',
         detail: bank
-          ? bank.bankName + ' says ' + bank.accountName + ' · BVN name ' + bvnName
+          ? bank.bankName +
+            ' says ' +
+            bank.accountName +
+            ' · BVN name ' +
+            bvnName
           : 'Bank details could not be read.',
       },
       // Information only (owner 2026-12-04): never blocks a payout.
@@ -662,18 +686,20 @@ export class RefundsPayoutsService {
         detail: usedBefore
           ? formatPayoutRef(usedBefore.number) +
             ' paid to this account on ' +
-            shortDate(usedBefore.checkedAt ?? usedBefore.confirmedAt ?? new Date())
+            shortDate(
+              usedBefore.checkedAt ?? usedBefore.confirmedAt ?? new Date(),
+            )
           : 'For information only. It doesn’t stop the payout.',
       },
       {
         key: 'fraud',
         ok: !openFlags && !frozen && !reasons.includes('account_held'),
-        title:
-          frozen
-            ? 'Wallet is frozen'
-            : openFlags
-              ? openFlags + (openFlags === 1 ? ' open fraud flag' : ' open fraud flags')
-              : 'No fraud flags, wallet not frozen',
+        title: frozen
+          ? 'Wallet is frozen'
+          : openFlags
+            ? openFlags +
+              (openFlags === 1 ? ' open fraud flag' : ' open fraud flags')
+            : 'No fraud flags, wallet not frozen',
         detail: strikes.length
           ? strikes.length +
             (strikes.length === 1 ? ' strike' : ' strikes') +
@@ -733,7 +759,7 @@ export class RefundsPayoutsService {
     ].map((k) => 'withdraw:' + k + ':' + w.id);
     const ledgerLabel = (reference: string) =>
       (
-        {
+        ({
           hold: 'Set aside for this payout',
           cancel: 'Released: cancelled by the buyer',
           freeze: 'Released: wallet frozen',
@@ -742,7 +768,7 @@ export class RefundsPayoutsService {
           reverse: 'Returned: reversed by the bank',
           fee: 'Transfer fee',
           reject: 'Released: rejected',
-        } as Record<string, string>
+        }) as Record<string, string>
       )[reference.split(':')[1] ?? ''] ?? reference;
     const decision = decrypt(w.decisionNoteCiphertext, 'withdrawal-decision');
     const history = [
@@ -835,14 +861,17 @@ export class RefundsPayoutsService {
       ledgerEntries: await this.ledgerEntries(ledgerRefs, ledgerLabel),
       history,
       can: {
-        approve: manage && notOwn && ['review', 'id_requested'].includes(w.status),
-        reject: manage && notOwn && ['review', 'id_requested'].includes(w.status),
+        approve:
+          manage && notOwn && ['review', 'id_requested'].includes(w.status),
+        reject:
+          manage && notOwn && ['review', 'id_requested'].includes(w.status),
         askForId: manage && notOwn && w.status === 'review',
         retry:
           manage &&
           notOwn &&
           ['failed', 'reversed'].includes(w.status) &&
           !w.payoutId &&
+          !w.retryOfId &&
           w.returnedKobo === w.totalKobo &&
           !w.retriedAs,
         sendNow: manage && w.status === 'queued',
@@ -965,7 +994,9 @@ export class RefundsPayoutsService {
         );
       }
       default:
-        throw new BadRequestException('That action isn’t available for payouts.');
+        throw new BadRequestException(
+          'That action isn’t available for payouts.',
+        );
     }
   }
 }
