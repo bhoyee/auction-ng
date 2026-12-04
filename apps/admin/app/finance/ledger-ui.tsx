@@ -129,9 +129,12 @@ export function ReferenceLink({ row }: { row: LedgerRow }) {
   );
 }
 
-/** Opens a buyer's wallet page. */
-export function openWallet(id: string) {
-  openStaffPage('finance', `/finance/wallets/${id}`);
+/** Opens a buyer's wallet page, optionally with one entry selected. */
+export function openWallet(id: string, entry?: string) {
+  openStaffPage(
+    'finance',
+    `/finance/wallets/${id}${entry ? `?entry=${encodeURIComponent(entry)}` : ''}`,
+  );
 }
 
 /** Type chips: "All" plus each type; several can be on at once. */
@@ -261,7 +264,14 @@ export function LedgerPager({
 }
 
 /** One entry: when, amount, who, references and both sides. */
-export function EntryDetail({ entry }: { entry: LedgerEntry }) {
+export function EntryDetail({
+  entry,
+  showWallet = true,
+}: {
+  entry: LedgerEntry;
+  /** Off on the wallet page, where the wallet is the page itself. */
+  showWallet?: boolean;
+}) {
   const { row } = entry;
   const balanced = entry.totals.debitKobo === entry.totals.creditKobo;
   return (
@@ -279,7 +289,7 @@ export function EntryDetail({ entry }: { entry: LedgerEntry }) {
           <dt>Made by</dt>
           <dd>{row.madeBy.label}</dd>
         </div>
-        {row.wallet && (
+        {showWallet && row.wallet && (
           <div>
             <dt>Wallet</dt>
             <dd>
@@ -294,12 +304,23 @@ export function EntryDetail({ entry }: { entry: LedgerEntry }) {
             </dd>
           </div>
         )}
-        <div>
-          <dt>Reference</dt>
-          <dd>
-            <ReferenceLink row={row} />
-          </dd>
-        </div>
+        {entry.providerRef ? (
+          <div>
+            <dt>
+              {row.kind === 'withdrawal' ? 'Transfer ref' : 'Paystack ref'}
+            </dt>
+            <dd>
+              <ReferenceLink row={row} />
+            </dd>
+          </div>
+        ) : (
+          <div>
+            <dt>Reference</dt>
+            <dd>
+              <ReferenceLink row={row} />
+            </dd>
+          </div>
+        )}
         {entry.from && (
           <div>
             <dt>{row.kind === 'withdrawal' ? 'To' : 'From'}</dt>

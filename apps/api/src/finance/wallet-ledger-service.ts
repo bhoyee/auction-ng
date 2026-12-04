@@ -515,11 +515,9 @@ export class WalletLedgerService extends LotSetupBase {
         const p = payment.get(r.reference);
         if (p) {
           text = p.provider_ref;
-          note = p.funding_method?.includes('transfer')
-            ? 'bank transfer'
-            : p.funding_method
-              ? 'card'
-              : null;
+          // No funding method means the buyer's dedicated virtual account,
+          // which is always a bank transfer.
+          note = p.funding_method === 'card' ? 'card' : 'bank transfer';
           link = { kind: 'payment', id: p.id };
         } else text = 'Paystack top-up';
       } else if (withdrawal.has(sub)) {

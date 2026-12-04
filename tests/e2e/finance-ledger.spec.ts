@@ -189,50 +189,54 @@ test('finance filters the ledger, opens an entry and the buyer’s wallet', asyn
     .toEqual(['Hold', 'Release']);
 
   await page.getByLabel('Search entries').fill('Kelechi');
-  await expect(rows(page)).toHaveCount(4);
+  await expect(rows(page)).toHaveCount(5);
   await expect(page.locator('.lv-led-pager')).toContainText(
-    'Showing 4 of 4 entries',
+    'Showing 5 of 5 entries',
   );
 
-  // The entry drawer shows both sides, and they balance.
-  await rows(page).first().click();
-  const drawer = page.getByRole('dialog');
-  await expect(drawer.getByText('Both sides of the entry')).toBeVisible();
-  const total = drawer.locator('.lv-led-sides tfoot td');
+  // A row opens the buyer's wallet with that entry picked, as in the mockup.
+  await rows(page).first().locator('.lv-led-entry').click();
+  await expect(page.getByRole('heading', { name: 'Kelechi Uba' })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(page).toHaveURL(
+    new RegExp(`/finance/wallets/${walletId}[?]entry=`),
+  );
+  const side = page.locator('.lv-wal-side');
+  await expect(side.getByText('Both sides of the entry')).toBeVisible();
+  const total = side.locator('.lv-led-sides tfoot td');
   await expect(total.first()).toHaveText(/₦/);
   expect(await total.nth(0).textContent()).toBe(
     await total.nth(1).textContent(),
   );
-  await expect(drawer).toContainText('Kelechi Uba wallet, held for bids');
-  await shot(page, 'admin-ledger-entry-1440');
-  await page.keyboard.press('Escape');
-  await expect(drawer).toHaveCount(0);
-
-  // The wallet link opens Kelechi Uba's wallet page.
-  await rows(page).first().locator('.lv-led-wallet').click();
-  await expect(page.getByRole('heading', { name: 'Kelechi Uba' })).toBeVisible({
-    timeout: 30_000,
-  });
-  await expect(page).toHaveURL(new RegExp(`/finance/wallets/${walletId}`));
+  await expect(side).toContainText('Kelechi Uba wallet, held for bids');
+  await expect(side).toContainText('Release');
+  await expect(
+    page.locator('.lv-led-table tbody tr[aria-selected="true"]'),
+  ).toContainText('Release');
   await expect(card(page, 'Available')).toContainText('₦262,400.00');
   await expect(card(page, 'Held for bids')).toContainText('₦110,499.25');
   await expect(card(page, 'Total balance')).toContainText('₦372,899.25');
   const holds = page.locator('section[aria-labelledby="lv-wal-holds-title"]');
   await expect(holds.locator('.lv-wal-total')).toContainText('₦110,499.25');
   await expect(holds).toContainText('15% premium');
-  await expect(
-    page.locator('.lv-led-table tbody tr[aria-selected="true"]'),
-  ).toHaveCount(1);
-  // The newest entry is selected and its detail loads on the right.
-  await expect(
-    page.locator('.lv-wal-side').getByText('Both sides of the entry'),
-  ).toBeVisible();
+  await expect(holds).toContainText('Tecno Camon 30');
+  await expect(holds).toContainText(/leading/i);
   await expect(
     page
       .getByRole('link', { name: 'Wallets and ledger', exact: true })
       .or(page.getByRole('button', { name: 'Wallets and ledger', exact: true }))
       .first(),
   ).toHaveAttribute('aria-current', 'page');
+  await shot(page, 'admin-wallet-entry-1440');
+
+  // The newest entry is a Paystack top-up with how the money came in.
+  await page.goto(staffUrl + `/finance/wallets/${walletId}`);
+  await expect(
+    page.locator('.lv-led-table tbody tr[aria-selected="true"]'),
+  ).toContainText('PSK-7Y3A01', { timeout: 30_000 });
+  await expect(side).toContainText('Paystack ref');
+  await expect(side).toContainText('PSK-7Y3A01');
   await shot(page, 'admin-wallet-1440');
   expect(problems).toEqual([]);
 });
@@ -287,11 +291,7 @@ for (const width of [360, 768]) {
     await expect(rows(page).first()).toBeVisible();
     expect(await wide(page)).toEqual([]);
     await shot(page, `admin-ledger-${width}`);
-    await rows(page).first().click();
-    await expect(page.getByRole('dialog')).toBeVisible();
-    expect(await wide(page)).toEqual([]);
-    await page.keyboard.press('Escape');
-    await rows(page).first().locator('.lv-led-wallet').click();
+    await rows(page).first().locator('.lv-led-entry').click();
     await expect(page.locator('.lv-wal-title')).toBeVisible({
       timeout: 30_000,
     });

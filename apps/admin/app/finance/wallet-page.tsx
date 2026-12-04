@@ -80,6 +80,7 @@ export function walletFromPath(path: string) {
 
 export function WalletPage({
   walletId,
+  entryId = null,
   apiUrl,
   accessToken,
   deviceId,
@@ -87,6 +88,8 @@ export function WalletPage({
   canOpenLedger,
 }: Credentials & {
   walletId: string;
+  /** Entry opened from Wallets and ledger (?entry=…). */
+  entryId?: string | null;
   online: boolean;
   canOpenLedger: boolean;
 }) {
@@ -142,7 +145,7 @@ export function WalletPage({
             </p>
           )}
           <Cards wallet={w} />
-          <Body wallet={w} client={client} />
+          <Body wallet={w} client={client} entryId={entryId} />
         </>
       )}
     </section>
@@ -236,7 +239,15 @@ function Cards({ wallet: w }: { wallet: Wallet }) {
   );
 }
 
-function Body({ wallet: w, client }: { wallet: Wallet; client: Client }) {
+function Body({
+  wallet: w,
+  client,
+  entryId,
+}: {
+  wallet: Wallet;
+  client: Client;
+  entryId: string | null;
+}) {
   const [types, setTypes] = useState<LedgerKind[]>([]);
   const [when, setWhen] = useState<PeriodValue>({
     period: '30d',
@@ -247,7 +258,7 @@ function Body({ wallet: w, client }: { wallet: Wallet; client: Client }) {
     cursor?: string;
     dir: 'older' | 'newer';
   }>({ dir: 'older' });
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(entryId);
   const ready = when.period !== 'custom' || (!!when.from && !!when.to);
   const query: WalletEntriesQuery = {
     types,
@@ -262,9 +273,11 @@ function Body({ wallet: w, client }: { wallet: Wallet; client: Client }) {
     [client, w.id, JSON.stringify(query)],
   );
   const d = entries.data;
-  // The newest entry is selected until staff pick another.
+  // The entry opened from the ledger (even if it's older than this page),
+  // else the newest one, until staff pick another.
   const current =
-    selected && d?.items.some((r) => r.id === selected)
+    selected &&
+    (selected === entryId || d?.items.some((r) => r.id === selected))
       ? selected
       : (d?.items[0]?.id ?? null);
   const reset = () => setPage({ dir: 'older' });
@@ -422,7 +435,7 @@ function SelectedEntry({ id, client }: { id: string; client: Client }) {
       {!entry ? (
         <LoadState error={read.error} onRetry={read.reload} />
       ) : (
-        <EntryDetail entry={entry} />
+        <EntryDetail entry={entry} showWallet={false} />
       )}
     </section>
   );
@@ -506,11 +519,16 @@ function Holds({ wallet: w }: { wallet: Wallet }) {
 export function WalletRoute(
   props: Credentials & { online: boolean; canOpenLedger: boolean },
 ) {
-  const [path, setPath] = useState(() =>
-    typeof window === 'undefined' ? '' : window.location.pathname,
-  );
+  const read = () =>
+    typeof window === 'undefined'
+      ? { path: '', entry: null }
+      : {
+          path: window.location.pathname,
+          entry: new URLSearchParams(window.location.search).get('entry'),
+        };
+  const [{ path, entry }, setPath] = useState(read);
   useEffect(() => {
-    const update = () => setPath(window.location.pathname);
+    const update = () => setPath(read());
     window.addEventListener('popstate', update);
     return () => window.removeEventListener('popstate', update);
   }, []);
@@ -523,5 +541,13 @@ export function WalletRoute(
         </p>
       </div>
     );
-  return <WalletPage key={id} walletId={id} {...props} />;
+  const entryId = entry && /^[0-9a-f-]{36}$/i.test(entry) ? entry : null;
+  return (
+    <WalletPage
+      key={`${id}:${entryId ?? ''}`}
+      walletId={id}
+      entryId={entryId}
+      {...props}
+    />
+  );
 }

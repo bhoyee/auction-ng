@@ -546,6 +546,21 @@ describe('wallet demo seed', () => {
     expect(w.holds.map((h) => h.amountKobo).sort()).toEqual(
       [10_483_500, 566_425].sort(),
     );
+    // The detail panel needs real links: the lot and standing on each hold,
+    // and the Paystack reference with how the money came in.
+    expect(w.holds.map((h) => [h.lot?.title, h.standing]).sort()).toEqual(
+      [
+        ['Binatone blender 1.5L', 'leading'],
+        ['Tecno Camon 30, 256GB', 'leading'],
+      ].sort(),
+    );
+    const page = ledgerPageSchema.parse(
+      (await call(finance, `wallets/${id}/entries`)).json,
+    );
+    expect(page.items[0]?.reference).toMatchObject({
+      text: 'PSK-7Y3A01',
+      note: 'bank transfer',
+    });
     expect((await runChecks()).ok).toBe(true);
   });
 });

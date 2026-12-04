@@ -6,6 +6,7 @@ import {
   type LedgerKind,
   type LedgerMaker,
   type LedgerQuery,
+  type LedgerRow,
   type LedgerSummary,
 } from '@auction-ng/shared';
 import { createLedgerExplorerClient } from '@auction-ng/api-client/ledger-explorer';
@@ -94,6 +95,8 @@ export function LedgerArea({
     dir: 'older' | 'newer';
   }>({ dir: 'older' });
   const [open, setOpen] = useState<string | null>(null);
+  const show = (row: LedgerRow) =>
+    row.wallet ? openWallet(row.wallet.id, row.id) : setOpen(row.id);
   const customReady =
     filters.when.period !== 'custom' ||
     (!!filters.when.from && !!filters.when.to);
@@ -266,7 +269,10 @@ export function LedgerArea({
                     <tr
                       key={row.id}
                       aria-selected={open === row.id}
-                      onClick={() => setOpen(row.id)}
+                      // A buyer's entry opens their wallet with it selected
+                      // (owner mockup admin-wallet.png); entries with no
+                      // wallet (storage paid direct) open the side panel.
+                      onClick={() => show(row)}
                     >
                       <td>
                         <button
@@ -274,7 +280,7 @@ export function LedgerArea({
                           className="lv-led-entry"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setOpen(row.id);
+                            show(row);
                           }}
                         >
                           {row.number}
