@@ -66,6 +66,13 @@
   .agn-wallet-limits strong {
     color: var(--color-ink);
   }
+  .agn-wallet-limits-note {
+    flex-basis: 100%;
+    margin: 0;
+    color: var(--color-slate-600);
+    font-size: var(--text-fine);
+    line-height: 16px;
+  }
   .agn-wallet-summary-heading {
     display: flex;
     justify-content: space-between;

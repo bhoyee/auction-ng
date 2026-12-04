@@ -33,6 +33,8 @@ import {
   refundDecisionSchema,
   refundReasonLabels,
   refundRequestSchema,
+  refundSendBackSchema,
+  formatRefundRef,
   splitRefund,
   type InvoiceListFilters,
   type InvoicePaymentState,
@@ -53,6 +55,7 @@ import { decryptPii, encryptPii, hashPii } from '../security/pii';
 import type { SupportService } from '../support/support-service';
 import { stopStorage } from '../pickup/storage-collection';
 import { invoicePdf, receiptPdf } from './invoice-pdf';
+import { staffEmailMode } from '../staff-admin/staff-activity-service';
 
 const sql = Prisma.sql;
 const join = Prisma.join;
@@ -1212,6 +1215,43 @@ export class InvoiceService extends LotSetupBase {
             );
           total += part.amountKobo;
         }
+        // The support ticket behind it (2026-12-04), typed as on the ticket.
+        let ticketId: string | undefined;
+        if (v.ticketNumber) {
+          const ticket = await tx.supportConversation.findUnique({
+            where: { number: v.ticketNumber.trim().toUpperCase() },
+            select: { id: true, buyerId: true },
+          });
+          if (!ticket || ticket.buyerId !== row.userId)
+            throw fieldError(
+              'ticketNumber',
+              'No support ticket from this buyer has that number. Check it, e.g. SUP-7K2M9QXA.',
+              400,
+            );
+          ticketId = ticket.id;
+        }
+        // Resubmitting a request finance sent back: a new request linked to
+        // the old one, by the same person, once.
+        if (v.resubmitsId) {
+          const old = await tx.refundRequest.findUnique({
+            where: { id: v.resubmitsId },
+            select: {
+              status: true,
+              invoiceId: true,
+              requestedById: true,
+              resubmittedAs: { select: { id: true } },
+            },
+          });
+          if (
+            !old ||
+            old.status !== 'sent_back' ||
+            old.invoiceId !== row.id ||
+            old.requestedById !== who.user.id
+          )
+            throw blocked('Only a refund sent back to you can be resubmitted.');
+          if (old.resubmittedAs)
+            throw blocked('This refund was already resubmitted.');
+        }
         await tx.refundRequest.create({
           data: {
             id: v.idempotencyKey,
@@ -1220,6 +1260,8 @@ export class InvoiceService extends LotSetupBase {
             reason: v.reason,
             noteCiphertext: encryptPii(v.note, notePurpose),
             amountKobo: BigInt(total),
+            ...(ticketId ? { ticketId } : {}),
+            ...(v.resubmitsId ? { resubmitsId: v.resubmitsId } : {}),
             lines: {
               create: v.lines.map((l) => ({
                 lineId: l.lineId,
@@ -1227,6 +1269,17 @@ export class InvoiceService extends LotSetupBase {
               })),
             },
           },
+        });
+        // Staff bell: everyone who can approve refunds hears it is waiting.
+        await tx.staffActivityEvent.createMany({
+          skipDuplicates: true,
+          data: [
+            {
+              sourceKey: 'refund.review:' + v.idempotencyKey,
+              kind: 'refund.review',
+              entityId: v.idempotencyKey,
+            },
+          ],
         });
         return {
           result: {
@@ -1236,7 +1289,12 @@ export class InvoiceService extends LotSetupBase {
               'Refund requested. Someone who can approve refunds (not you) approves it next.',
           },
           before: null,
-          after: { reason: refundReasonLabels[v.reason], amountKobo: total },
+          after: {
+            reason: refundReasonLabels[v.reason],
+            amountKobo: total,
+            ...(v.ticketNumber ? { ticket: v.ticketNumber.toUpperCase() } : {}),
+            ...(v.resubmitsId ? { resubmits: v.resubmitsId } : {}),
+          },
         };
       },
     );
@@ -1307,6 +1365,95 @@ export class InvoiceService extends LotSetupBase {
         };
       },
     );
+  }
+
+  /**
+   * Send back (2026-12-04): the approver returns the request to the person
+   * who asked, with a note. It closes; they edit and resubmit it as a new
+   * request. Same permission as rejecting.
+   */
+  async sendBackRefund(who: AuthIdentity, input: unknown) {
+    const v = parseInput(refundSendBackSchema, input);
+    return this.act(who, v, 'refund_sent_back', 'invoices.read', async (tx) => {
+      const found = await tx.refundRequest.findUnique({
+        where: { id: v.requestId },
+        select: { invoiceId: true },
+      });
+      if (!found) throw new NotFoundException('Refund request not found.');
+      const row = await this.locked(tx, found.invoiceId);
+      await tx.$queryRaw`SELECT id FROM refund_requests WHERE id = ${v.requestId}::uuid FOR UPDATE`;
+      const request = await tx.refundRequest.findUniqueOrThrow({
+        where: { id: v.requestId },
+      });
+      if (request.status !== 'requested')
+        throw blocked('This refund was already decided.');
+      const { admin, can } = await this.access(tx, who);
+      const rule = refundRule(request, {
+        userId: who.user.id,
+        admin,
+        first: can('refunds.manage'),
+      });
+      if (!rule.canReject)
+        throw new ForbiddenException(
+          rule.waiting || 'Someone else must decide this refund.',
+        );
+      await tx.refundRequest.update({
+        where: { id: request.id },
+        data: {
+          status: 'sent_back',
+          decidedById: who.user.id,
+          decidedAt: new Date(),
+          decisionCiphertext: encryptPii(v.note, notePurpose),
+        },
+      });
+      // Only the person who asked hears about it, in their bell and email.
+      const requester = await tx.user.findUniqueOrThrow({
+        where: { id: request.requestedById },
+        select: { emailCiphertext: true },
+      });
+      const ref = formatRefundRef(Number(request.number));
+      await tx.notification.upsert({
+        where: { reference: 'staff:refund-sent-back:' + request.id },
+        update: {},
+        create: {
+          reference: 'staff:refund-sent-back:' + request.id,
+          userId: request.requestedById,
+          channel: 'email',
+          template: 'staff-activity-v1',
+          staffPermission: 'refunds.request',
+          payloadCiphertext: encryptPii(
+            JSON.stringify({
+              emailCiphertext: requester.emailCiphertext
+                ? Buffer.from(requester.emailCiphertext).toString('base64')
+                : null,
+              message: {
+                title: 'Refund sent back to you',
+                description: (
+                  ref +
+                  ' for ' +
+                  row.number +
+                  ' needs changes: ' +
+                  v.note
+                ).slice(0, 300),
+                href:
+                  '/?section=finance&tab=withdrawals&ref=' +
+                  encodeURIComponent(ref),
+              },
+              deliveryMode: staffEmailMode(),
+            }),
+            'notification',
+          ),
+        },
+      });
+      return {
+        result: {
+          id: row.id,
+          message: 'Sent back to ' + ref + '’s requester.',
+        },
+        before: { status: 'requested' },
+        after: { requestId: request.id, status: 'sent_back' },
+      };
+    });
   }
 
   private async pay(
@@ -1442,6 +1589,10 @@ export class InvoiceService extends LotSetupBase {
             message: {
               reference: row.number,
               amountKobo: kobo(total),
+              // What the buyer can spend now (2026-12-04).
+              balanceKobo: kobo(
+                (await this.ledger.lockedBalances(tx, wallet.id)).availableKobo,
+              ),
               walletUrl: `${webOrigin()}/wallet`,
             },
           }),

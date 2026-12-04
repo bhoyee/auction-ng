@@ -29,6 +29,8 @@ import {
   WITHDRAWAL_BUYER_SUSPENDED,
   withdrawalConflictMessages,
   withdrawalInProgressMessage,
+  payoutNeedsApproval,
+  type WithdrawalReviewReason,
 } from '@auction-ng/shared';
 import type { Withdrawal, Prisma } from '../generated/prisma/client';
 import { LedgerService } from '../ledger/ledger-service';
@@ -42,8 +44,11 @@ import { paymentReturnUrl } from '../payments/payment-return-url';
 const safe = (row: Withdrawal) =>
   withdrawalSchema.parse({
     id: row.id,
-    status: row.status,
-    processingIssue: row.processingIssue,
+    // Buyers' apps only know "review" and "provider_account"; asking for ID
+    // and a low Paystack balance are finance details (2026-12-04).
+    status: row.status === 'id_requested' ? 'review' : row.status,
+    processingIssue:
+      row.processingIssue === 'provider_account' ? row.processingIssue : null,
     amountKobo: fromLedgerKobo(row.amountKobo),
     feeKobo: fromLedgerKobo(row.feeKobo),
     levyKobo: fromLedgerKobo(row.levyKobo),
@@ -108,8 +113,17 @@ export class WithdrawalService {
     tx: Prisma.TransactionClient,
     row: Withdrawal,
     status:
-      'review' | 'success' | 'failed' | 'reversed' | 'rejected' | 'cancelled',
+      | 'review'
+      | 'received'
+      | 'id_requested'
+      | 'success'
+      | 'failed'
+      | 'reversed'
+      | 'rejected'
+      | 'cancelled',
     feeKobo: bigint,
+    /** Finance's reason when declining, shown to the buyer. */
+    reason?: string,
   ) {
     const user = await tx.user.findUniqueOrThrow({
         where: { id: row.userId },
@@ -140,9 +154,12 @@ export class WithdrawalService {
                 returnedKobo:
                   status === 'success' ||
                   status === 'review' ||
+                  status === 'received' ||
+                  status === 'id_requested' ||
                   (status === 'cancelled' && !row.holdId)
                     ? 0
                     : fromLedgerKobo(row.totalKobo - feeKobo),
+                ...(reason ? { reason } : {}),
                 walletUrl: new URL(
                   '/wallet',
                   paymentReturnUrl('wallet', row.id),
@@ -728,7 +745,14 @@ export class WithdrawalService {
           userId,
           confirmedAt: { gte: day },
           status: {
-            in: ['review', 'queued', 'processing', 'pending', 'success'],
+            in: [
+              'review',
+              'id_requested',
+              'queued',
+              'processing',
+              'pending',
+              'success',
+            ],
           },
         },
         _sum: { amountKobo: true },
@@ -743,7 +767,11 @@ export class WithdrawalService {
       const bankFunds = await this.ledger.bankFunds(row.walletId, tx);
       // Fraud and risk (2026-11-30): checked the moment the buyer confirms.
       // A failed check never lets money out unreviewed: it holds instead.
-      let risk = { hold: false, signOut: false };
+      let risk: Awaited<ReturnType<typeof checkWithdrawal>> = {
+        hold: false,
+        signOut: false,
+        reasons: [],
+      };
       await tx.$executeRaw`SAVEPOINT withdrawal_risk`;
       try {
         risk = await checkWithdrawal(tx, { row, session });
@@ -754,10 +782,26 @@ export class WithdrawalService {
           withdrawalId: row.id,
           error: error instanceof Error ? error.message : 'unknown',
         });
-        risk = { hold: true, signOut: false };
+        risk = { hold: true, signOut: false, reasons: [] };
       }
-      const reviewRequired =
-        bankFunds.availableKobo < row.totalKobo || risk.hold;
+      // Refunds and payouts (owner 2026-12-04): above the admin-set amount a
+      // withdrawal always waits for one finance approval, on top of the
+      // existing checks.
+      const rules = await tx.payoutRules.findUniqueOrThrow({
+        where: { id: 1 },
+      });
+      const reasons: WithdrawalReviewReason[] = [];
+      if (
+        payoutNeedsApproval(
+          fromLedgerKobo(row.amountKobo),
+          fromLedgerKobo(rules.approvalAboveKobo),
+        )
+      )
+        reasons.push('over_limit');
+      if (bankFunds.availableKobo < row.totalKobo) reasons.push('bank_funds');
+      reasons.push(...risk.reasons);
+      if (risk.hold && !risk.reasons.length) reasons.push('risk_check');
+      const reviewRequired = reasons.length > 0;
       const holdId = randomUUID();
       await this.ledger.holdInTransaction(tx, {
         walletId: row.walletId,
@@ -771,11 +815,17 @@ export class WithdrawalService {
         data: {
           holdId,
           reviewRequired,
+          reviewReasons: [...new Set(reasons)],
           confirmedAt: new Date(),
           status: reviewRequired ? 'review' : 'queued',
         },
       });
-      if (reviewRequired) await this.notify(tx, updated, 'review', 0n);
+      await this.notify(
+        tx,
+        updated,
+        reviewRequired ? 'review' : 'received',
+        0n,
+      );
       // Account takeover: sign the account out everywhere, so whoever holds
       // this session has to prove the password and email code again.
       if (risk.signOut) {
@@ -816,7 +866,7 @@ export class WithdrawalService {
         throw new ConflictException(
           'This withdrawal is already approved or closed and cannot be cancelled.',
         );
-      if (row.status === 'review') {
+      if (row.status === 'review' || row.status === 'id_requested') {
         if (!row.holdId)
           throw new ConflictException(
             'The withdrawal reservation needs review.',
@@ -856,7 +906,7 @@ export class WithdrawalService {
   ) {
     const rows = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM withdrawals
-      WHERE wallet_id = ${walletId}::uuid AND status IN ('review', 'queued')
+      WHERE wallet_id = ${walletId}::uuid AND status IN ('review', 'id_requested', 'queued')
         AND attempted_at IS NULL AND payout_id IS NULL
         -- No reservation means no money held: leave it for finance review
         -- rather than block the freeze.
@@ -986,9 +1036,36 @@ export class WithdrawalService {
           data: { recipientCode },
         });
       }
+      // Refunds and payouts (2026-12-04): an approved payout waits while our
+      // Paystack balance can't cover it, tells finance once a day, and goes
+      // by itself when the balance allows.
+      if (!(await this.balanceCovers(row.amountKobo + row.feeKobo))) {
+        await this.ledger.db.$transaction(async (tx) => {
+          const waiting = await tx.withdrawal.updateMany({
+            where: { id, status: 'queued', attemptedAt: null },
+            data: { processingIssue: 'low_balance', checkedAt: new Date() },
+          });
+          if (waiting.count)
+            await tx.staffActivityEvent.createMany({
+              skipDuplicates: true,
+              data: [
+                {
+                  sourceKey: 'payouts.low_balance:' + lagosDay(new Date()),
+                  kind: 'payouts.low_balance',
+                  entityId: id,
+                },
+              ],
+            });
+        });
+        return;
+      }
       const claimed = await this.ledger.db.withdrawal.updateMany({
         where: { id, status: 'queued', attemptedAt: null },
-        data: { status: 'processing', attemptedAt: new Date() },
+        data: {
+          status: 'processing',
+          attemptedAt: new Date(),
+          processingIssue: null,
+        },
       });
       if (claimed.count) {
         try {
@@ -1150,7 +1227,23 @@ export class WithdrawalService {
             checkedAt: new Date(),
             settledFeeKobo: retained,
             returnedKobo: row.totalKobo - retained,
+            failureReason: (
+              remote.failureReason ||
+              (remote.status === 'reversed'
+                ? 'The bank sent the transfer back.'
+                : 'Paystack reported the transfer as failed.')
+            ).slice(0, 200),
           },
+        });
+        await tx.staffActivityEvent.createMany({
+          skipDuplicates: true,
+          data: [
+            {
+              sourceKey: 'withdrawal.failed:' + id,
+              kind: 'withdrawal.failed',
+              entityId: id,
+            },
+          ],
         });
         await this.notify(
           tx,
@@ -1211,8 +1304,10 @@ export class WithdrawalService {
       )
         return safe(row);
       if (!approve && row.status === 'rejected') return safe(row);
-      if (row.status !== 'review')
+      if (row.status !== 'review' && row.status !== 'id_requested')
         throw new ConflictException('This withdrawal is not awaiting review.');
+      if (row.userId === actorId)
+        throw new ForbiddenException('You can’t approve your own withdrawal.');
       if (approve) {
         // Fraud and risk (2026-11-30): never send money for a suspended or
         // held account; rejecting (money back to the wallet) stays allowed.
@@ -1245,7 +1340,7 @@ export class WithdrawalService {
           idempotencyKey: `withdraw:reject:${id}`,
           reference: `withdraw:reject:${id}`,
         });
-        await this.notify(tx, row, 'rejected', 0n);
+        await this.notify(tx, row, 'rejected', 0n, reason);
       }
       await tx.auditLog.create({
         data: {
@@ -1268,6 +1363,9 @@ export class WithdrawalService {
           where: { id },
           data: {
             status: approve ? 'queued' : 'rejected',
+            decidedById: actorId,
+            decidedAt: new Date(),
+            decisionNoteCiphertext: encryptPii(reason, 'withdrawal-decision'),
             ...(!approve
               ? { settledFeeKobo: 0n, returnedKobo: row.totalKobo }
               : {}),
@@ -1276,4 +1374,264 @@ export class WithdrawalService {
       );
     });
   }
+  private balanceCache?: { at: number; kobo: number };
+  /** Our Paystack balance covers this; unknown counts as yes (Paystack refuses). */
+  private async balanceCovers(kobo: bigint) {
+    const provider = this.provider;
+    if (!provider?.payoutBalance) return true;
+    if (!this.balanceCache || Date.now() - this.balanceCache.at > 60_000) {
+      try {
+        this.balanceCache = {
+          at: Date.now(),
+          kobo: await provider.payoutBalance(),
+        };
+      } catch {
+        return true;
+      }
+    }
+    return BigInt(this.balanceCache.kobo) >= kobo;
+  }
+  /** For the payout checks: our balance, or null when Paystack can't say. */
+  async paystackBalance(): Promise<number | null> {
+    if (!this.provider?.payoutBalance) return null;
+    try {
+      if (!this.balanceCache || Date.now() - this.balanceCache.at > 60_000)
+        this.balanceCache = {
+          at: Date.now(),
+          kobo: await this.provider.payoutBalance(),
+        };
+      return this.balanceCache.kobo;
+    } catch {
+      return null;
+    }
+  }
+  /**
+   * Ask for ID (2026-12-04): the buyer is emailed how to send it; the money
+   * stays set aside until finance approves or rejects.
+   */
+  async askForId(actorId: string, id: string, note: string) {
+    return this.ledger.db.$transaction(async (tx) => {
+      await requireStaffPermission(tx, actorId, 'withdrawals.manage');
+      const initial = await tx.withdrawal.findUniqueOrThrow({ where: { id } });
+      await this.ledger.lockedBalances(tx, initial.walletId);
+      await tx.$queryRaw`SELECT id FROM withdrawals WHERE id=${id}::uuid FOR UPDATE`;
+      const row = await tx.withdrawal.findUniqueOrThrow({ where: { id } });
+      if (row.status === 'id_requested') return row;
+      if (row.status !== 'review')
+        throw new ConflictException('This withdrawal is not awaiting review.');
+      const updated = await tx.withdrawal.update({
+        where: { id },
+        data: {
+          status: 'id_requested',
+          idRequestedAt: new Date(),
+          idRequestedById: actorId,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId,
+          action: 'withdrawal.id_requested',
+          entityType: 'withdrawal',
+          entityId: id,
+          beforeCiphertext: encryptPii(
+            JSON.stringify({ status: row.status }),
+            'audit',
+          ),
+          afterCiphertext: encryptPii(
+            JSON.stringify({ status: 'id_requested', note }),
+            'audit',
+          ),
+        },
+      });
+      await this.notify(tx, updated, 'id_requested', 0n);
+      return updated;
+    });
+  }
+  /**
+   * Retry a failed transfer (2026-12-04). The failed one is closed and its
+   * money already back in the wallet, so the retry is a new reservation and
+   * a new transfer, at most one per failed withdrawal (unique retry_of_id):
+   * pressing Retry twice can never send twice.
+   */
+  async retry(actorId: string, id: string, note: string) {
+    return this.ledger.db.$transaction(async (tx) => {
+      await requireStaffPermission(tx, actorId, 'withdrawals.manage');
+      // A retry is a new withdrawal: the marketplace-wide pause applies.
+      await new WalletControlsService(this.ledger).assertNew(tx, 'withdrawals');
+      const initial = await tx.withdrawal.findUniqueOrThrow({ where: { id } });
+      await tx.$queryRaw`SELECT id FROM users WHERE id=${initial.userId}::uuid FOR UPDATE`;
+      const balance = await this.ledger.lockedBalances(tx, initial.walletId);
+      await tx.$queryRaw`SELECT id FROM withdrawals WHERE id=${id}::uuid FOR UPDATE`;
+      const row = await tx.withdrawal.findUniqueOrThrow({ where: { id } });
+      const prior = await tx.withdrawal.findUnique({
+        where: { retryOfId: id },
+      });
+      if (prior) return prior;
+      if (
+        !['failed', 'reversed'].includes(row.status) ||
+        row.payoutId ||
+        row.returnedKobo !== row.totalKobo
+      )
+        throw new ConflictException(
+          'Only a failed transfer whose money is back in the wallet can be retried.',
+        );
+      if (row.userId === actorId)
+        throw new ForbiddenException('You can’t retry your own withdrawal.');
+      // At most one retry per withdrawal, retries included (owner rule).
+      if (row.retryOfId)
+        throw new ConflictException(
+          'This was already a retry. Ask the buyer to start a new withdrawal.',
+        );
+      await this.bankChanges.noVerification(tx, row.userId);
+      const [owner, risk, bank] = await Promise.all([
+        tx.user.findUniqueOrThrow({
+          where: { id: row.userId },
+          select: { status: true },
+        }),
+        tx.riskAccountState.findUnique({
+          where: { userId: row.userId },
+          select: { withdrawalsHeldAt: true },
+        }),
+        tx.withdrawalBank.findFirst({
+          where: { id: row.bankId, isCurrent: true, status: 'verified' },
+        }),
+      ]);
+      if (owner.status !== 'active')
+        throw new ConflictException({
+          code: WITHDRAWAL_BUYER_SUSPENDED,
+          message: withdrawalConflictMessages[WITHDRAWAL_BUYER_SUSPENDED],
+        });
+      if (risk?.withdrawalsHeldAt)
+        throw new ConflictException({
+          code: WITHDRAWAL_ACCOUNT_HELD,
+          message: withdrawalConflictMessages[WITHDRAWAL_ACCOUNT_HELD],
+        });
+      if (!bank)
+        throw new ConflictException(
+          'The buyer’s bank account changed. They need to start a new withdrawal.',
+        );
+      await this.onlyOne(tx, row.userId, id);
+      if (balance.availableKobo < row.totalKobo)
+        throw new ConflictException(
+          'The buyer no longer has enough available in their wallet for this withdrawal and fees.',
+        );
+      // Money that didn't come from a bank top-up is never paid out without
+      // review; a retry skips review, so it needs enough bank-funded money.
+      if (
+        (await this.ledger.bankFunds(row.walletId, tx)).availableKobo <
+        row.totalKobo
+      )
+        throw new ConflictException(
+          'Part of this money didn’t come from a bank top-up now. Ask the buyer to start a new withdrawal so it can be reviewed.',
+        );
+      const day = new Date(
+        Math.floor((Date.now() + 3600000) / 86400000) * 86400000 - 3600000,
+      );
+      const used = await tx.withdrawal.aggregate({
+        where: {
+          userId: row.userId,
+          confirmedAt: { gte: day },
+          status: {
+            in: [
+              'review',
+              'id_requested',
+              'queued',
+              'processing',
+              'pending',
+              'success',
+            ],
+          },
+        },
+        _sum: { amountKobo: true },
+      });
+      if (
+        (used._sum.amountKobo ?? 0n) + row.amountKobo >
+        BigInt(this.rules.dailyLimitKobo)
+      )
+        throw new ConflictException(
+          'This would pass the buyer’s daily withdrawal limit. Retry tomorrow.',
+        );
+      const retryId = randomUUID(),
+        holdId = randomUUID(),
+        code = randomInt(0, 1000000).toString().padStart(6, '0');
+      await this.ledger.holdInTransaction(tx, {
+        walletId: row.walletId,
+        holdId,
+        amountKobo: row.totalKobo,
+        idempotencyKey: `withdraw:hold:${retryId}`,
+        reference: `withdraw:hold:${retryId}`,
+      });
+      const now = new Date();
+      const created = await tx.withdrawal.create({
+        data: {
+          id: retryId,
+          userId: row.userId,
+          walletId: row.walletId,
+          bankId: row.bankId,
+          sessionId: row.sessionId,
+          requestKey: randomUUID(),
+          requestHash: hashPii(
+            JSON.stringify(['retry', id]),
+            'withdrawal-request',
+          ),
+          reference: 'wd_' + retryId.replaceAll('-', ''),
+          amountKobo: row.amountKobo,
+          feeKobo: row.feeKobo,
+          levyKobo: row.levyKobo,
+          totalKobo: row.totalKobo,
+          passwordSnapshot: row.passwordSnapshot,
+          codeHash: hashPii(retryId + ':' + code, 'withdrawal-code'),
+          codeCiphertext: encryptPii(code, 'withdrawal-code'),
+          expiresAt: now,
+          status: 'queued',
+          holdId,
+          confirmedAt: now,
+          reviewRequired: true,
+          reviewReasons: row.reviewReasons,
+          decidedById: actorId,
+          decidedAt: now,
+          decisionNoteCiphertext: encryptPii(note, 'withdrawal-decision'),
+          retryOfId: id,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId,
+          action: 'withdrawal.retried',
+          entityType: 'withdrawal',
+          entityId: id,
+          beforeCiphertext: encryptPii(
+            JSON.stringify({ status: row.status }),
+            'audit',
+          ),
+          afterCiphertext: encryptPii(
+            JSON.stringify({ retryId, note }),
+            'audit',
+          ),
+        },
+      });
+      return created;
+    });
+  }
+  /** "Send now": try an approved payout straight away (e.g. after a top-up of our balance). */
+  async sendNow(actorId: string, id: string) {
+    await this.ledger.db.$transaction((tx) =>
+      requireStaffPermission(tx, actorId, 'withdrawals.manage'),
+    );
+    const row = await this.ledger.db.withdrawal.findUniqueOrThrow({
+      where: { id },
+    });
+    if (row.status !== 'queued')
+      throw new ConflictException(
+        'Only an approved payout waiting to be sent can be sent now.',
+      );
+    this.balanceCache = undefined;
+    await this.process(id);
+    return this.ledger.db.withdrawal.findUniqueOrThrow({ where: { id } });
+  }
+}
+
+/** The Lagos calendar day, for once-a-day alerts. */
+function lagosDay(at: Date) {
+  return new Date(at.getTime() + 3_600_000).toISOString().slice(0, 10);
 }

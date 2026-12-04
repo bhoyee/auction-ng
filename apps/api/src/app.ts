@@ -131,6 +131,9 @@ import {
   InvoiceMaintenanceController,
 } from './invoices/invoice-controller';
 import { InvoiceService } from './invoices/invoice-service';
+import { RefundsPayoutsController } from './refunds-payouts/queue-controller';
+import { RefundsPayoutsService } from './refunds-payouts/queue-service';
+import { PayoutRulesService } from './refunds-payouts/payout-rules-service';
 import { BatchController } from './batches/batch-controller';
 import { BatchMaintenanceController } from './batches/batch-maintenance-controller';
 import { BatchService } from './batches/batch-service';
@@ -299,6 +302,7 @@ export async function createApi(
       BatchMaintenanceController,
       InvoiceController,
       BuyerInvoiceController,
+      RefundsPayoutsController,
       InvoiceMaintenanceController,
       SearchController,
       BidController,
@@ -389,6 +393,16 @@ export async function createApi(
         provide: InvoiceService,
         useFactory: (s: StaffAdminService) => new InvoiceService(s, support),
         inject: [StaffAdminService],
+      },
+      {
+        provide: RefundsPayoutsService,
+        useFactory: (s: StaffAdminService, i: InvoiceService) =>
+          new RefundsPayoutsService(s, i, withdrawals),
+        inject: [StaffAdminService, InvoiceService],
+      },
+      {
+        provide: PayoutRulesService,
+        useValue: new PayoutRulesService(ledger),
       },
       {
         provide: CatalogService,

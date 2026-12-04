@@ -333,7 +333,11 @@ export default function WithdrawScreen() {
           </Body>
           <Body tone="fine">
             Minimum {formatNaira(overview.data?.minimumKobo ?? 0)} - daily limit{' '}
-            {formatNaira(overview.data?.dailyLimitKobo ?? 0)}
+            {formatNaira(overview.data?.dailyLimitKobo ?? 0)} in total
+          </Body>
+          <Body tone="fine">
+            Larger withdrawals are checked by our team first and may take
+            longer.
           </Body>
           {overview.data?.bank ? (
             <>

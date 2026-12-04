@@ -128,6 +128,22 @@ export class InvoiceController {
   ) {
     return this.invoices.decideRefund(await this.who(r, s, true), b);
   }
+  @Post('refunds/send-back')
+  @HttpCode(200)
+  @Capabilities('invoices.read')
+  @ApiOperation({
+    summary:
+      'Send a refund request back to the person who asked, with a note. They edit and resubmit it.',
+  })
+  @ApiBody({ schema: schema(shapes.refundSendBackSchema) })
+  @ApiOkResponse({ schema: schema(shapes.invoiceResultSchema) })
+  async sendBack(
+    @Body() b: unknown,
+    @Req() r: AuthRequest,
+    @Res({ passthrough: true }) s: ServerResponse,
+  ) {
+    return this.invoices.sendBackRefund(await this.who(r, s, true), b);
+  }
   @Post('notes')
   @HttpCode(200)
   @Capabilities('invoices.manage')

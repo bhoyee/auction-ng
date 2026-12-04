@@ -254,13 +254,14 @@ test('unified navigation keeps finance tabs distinct and preserves their links a
   const nav = page
     .locator('.lv-staff-shell > .lv-staff-sidebar')
     .getByRole('navigation', { name: 'Staff navigation', exact: true });
-  for (const [label, tab] of [
-    ['Refunds and payouts', 'withdrawals'],
-    ['Fees and rules', 'settings'],
-    ['Company details', 'company'],
-  ]) {
+  // Refunds and payouts has its own address (2026-12-04).
+  for (const [label, address] of [
+    ['Refunds and payouts', /\/finance\/refunds-payouts/],
+    ['Fees and rules', /tab=settings/],
+    ['Company details', /tab=company/],
+  ] as const) {
     await nav.getByRole('button', { name: label, exact: true }).click();
-    await expect(page).toHaveURL(new RegExp('tab=' + tab));
+    await expect(page).toHaveURL(address);
     await expect(nav.locator('[aria-current="page"]')).toHaveCount(1);
     await expect(
       nav.getByRole('button', { name: label, exact: true }),

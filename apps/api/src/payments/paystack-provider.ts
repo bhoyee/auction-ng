@@ -138,6 +138,7 @@ export class PaystackProvider implements PaymentProvider {
         domain: z.string(),
         status: z.string(),
         recipient: z.object({ recipient_code: z.string() }),
+        gateway_response: z.string().max(200).nullish(),
       })
       .parse(raw);
     return {
@@ -148,7 +149,14 @@ export class PaystackProvider implements PaymentProvider {
       domain: value.domain,
       status: value.status,
       recipientCode: value.recipient.recipient_code,
+      failureReason: value.gateway_response ?? null,
     };
+  }
+  async payoutBalance() {
+    const value = z
+      .array(z.object({ currency: z.string(), balance: kobo }))
+      .parse(await this.request('/balance'));
+    return value.find((row) => row.currency === 'NGN')?.balance ?? 0;
   }
   constructor(
     private readonly secret: string,

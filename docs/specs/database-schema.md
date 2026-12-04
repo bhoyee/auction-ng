@@ -2481,6 +2481,29 @@ Indexes (including those backing primary/unique keys):
 - `payments_user_id_created_at_id_idx`: `CREATE INDEX payments_user_id_created_at_id_idx ON public.payments USING btree (user_id, created_at, id)`
 - `payments_wallet_id_created_at_id_idx`: `CREATE INDEX payments_wallet_id_created_at_id_idx ON public.payments USING btree (wallet_id, created_at, id)`
 
+## payout_rules
+
+| Column              | PostgreSQL type             | Nullable | Default           |
+| ------------------- | --------------------------- | -------- | ----------------- |
+| id                  | smallint                    | No       | —                 |
+| approval_above_kobo | bigint                      | No       | —                 |
+| revision            | integer                     | No       | 1                 |
+| updated_at          | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
+| updated_by_id       | uuid                        | Yes      | —                 |
+
+Relations and constraints:
+
+- `payout_rules_approval_above_kobo_check`: `CHECK (approval_above_kobo >= 0 AND approval_above_kobo <= '9007199254740991'::bigint)`
+- `payout_rules_id_check`: `CHECK (id = 1)`
+- `payout_rules_pkey`: `PRIMARY KEY (id)`
+- `payout_rules_revision_check`: `CHECK (revision > 0)`
+- `payout_rules_updated_by_id_fkey`: `FOREIGN KEY (updated_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `payout_rules_pkey`: `CREATE UNIQUE INDEX payout_rules_pkey ON public.payout_rules USING btree (id)`
+- `payout_rules_updated_by_idx`: `CREATE INDEX payout_rules_updated_by_idx ON public.payout_rules USING btree (updated_by_id)`
+
 ## phone_reveals
 
 | Column     | PostgreSQL type             | Nullable | Default           |
@@ -3057,22 +3080,25 @@ Indexes (including those backing primary/unique keys):
 
 ## refund_requests
 
-| Column                | PostgreSQL type             | Nullable | Default                        |
-| --------------------- | --------------------------- | -------- | ------------------------------ |
-| id                    | uuid                        | No       | —                              |
-| invoice_id            | uuid                        | No       | —                              |
-| requested_by_id       | uuid                        | No       | —                              |
-| reason                | character varying(24)       | No       | —                              |
-| note_ciphertext       | bytea                       | Yes      | —                              |
-| amount_kobo           | bigint                      | No       | —                              |
-| status                | character varying(12)       | No       | 'requested'::character varying |
-| decided_by_id         | uuid                        | Yes      | —                              |
-| decided_at            | timestamp(3) with time zone | Yes      | —                              |
-| decision_ciphertext   | bytea                       | Yes      | —                              |
-| created_at            | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP              |
-| first_approved_by_id  | uuid                        | Yes      | —                              |
-| first_approved_at     | timestamp(3) with time zone | Yes      | —                              |
-| first_note_ciphertext | bytea                       | Yes      | —                              |
+| Column                | PostgreSQL type             | Nullable | Default                                        |
+| --------------------- | --------------------------- | -------- | ---------------------------------------------- |
+| id                    | uuid                        | No       | —                                              |
+| invoice_id            | uuid                        | No       | —                                              |
+| requested_by_id       | uuid                        | No       | —                                              |
+| reason                | character varying(24)       | No       | —                                              |
+| note_ciphertext       | bytea                       | Yes      | —                                              |
+| amount_kobo           | bigint                      | No       | —                                              |
+| status                | character varying(12)       | No       | 'requested'::character varying                 |
+| decided_by_id         | uuid                        | Yes      | —                                              |
+| decided_at            | timestamp(3) with time zone | Yes      | —                                              |
+| decision_ciphertext   | bytea                       | Yes      | —                                              |
+| created_at            | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP                              |
+| first_approved_by_id  | uuid                        | Yes      | —                                              |
+| first_approved_at     | timestamp(3) with time zone | Yes      | —                                              |
+| first_note_ciphertext | bytea                       | Yes      | —                                              |
+| number                | bigint                      | No       | nextval('refund_request_number_seq'::regclass) |
+| ticket_id             | uuid                        | Yes      | —                                              |
+| resubmits_id          | uuid                        | Yes      | —                                              |
 
 Relations and constraints:
 
@@ -3083,10 +3109,14 @@ Relations and constraints:
 - `refund_requests_first_pair`: `CHECK ((first_approved_by_id IS NULL) = (first_approved_at IS NULL))`
 - `refund_requests_invoice_id_fkey`: `FOREIGN KEY (invoice_id) REFERENCES invoices(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `refund_requests_not_own`: `CHECK (status::text <> 'approved'::text OR decided_by_id IS NULL OR decided_by_id <> requested_by_id) NOT VALID`
+- `refund_requests_number_key`: `UNIQUE (number)`
 - `refund_requests_pkey`: `PRIMARY KEY (id)`
 - `refund_requests_reason_check`: `CHECK (reason::text = ANY (ARRAY['not_as_described'::character varying, 'damaged'::character varying, 'missing_item'::character varying, 'duplicate_charge'::character varying, 'goodwill'::character varying, 'other'::character varying]::text[]))`
 - `refund_requests_requested_by_id_fkey`: `FOREIGN KEY (requested_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
-- `refund_requests_status_check`: `CHECK (status::text = ANY (ARRAY['requested'::character varying, 'approved'::character varying, 'rejected'::character varying]::text[]))`
+- `refund_requests_resubmits_id_fkey`: `FOREIGN KEY (resubmits_id) REFERENCES refund_requests(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `refund_requests_resubmits_key`: `UNIQUE (resubmits_id)`
+- `refund_requests_status_check`: `CHECK (status::text = ANY (ARRAY['requested'::character varying, 'approved'::character varying, 'rejected'::character varying, 'sent_back'::character varying]::text[]))`
+- `refund_requests_ticket_id_fkey`: `FOREIGN KEY (ticket_id) REFERENCES support_conversations(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `refund_requests_two_people`: `CHECK (first_approved_by_id IS NULL OR decided_by_id IS NULL OR decided_by_id <> first_approved_by_id)`
 
 Indexes (including those backing primary/unique keys):
@@ -3095,10 +3125,14 @@ Indexes (including those backing primary/unique keys):
 - `refund_requests_decided_by_idx`: `CREATE INDEX refund_requests_decided_by_idx ON public.refund_requests USING btree (decided_by_id)`
 - `refund_requests_first_approved_by_idx`: `CREATE INDEX refund_requests_first_approved_by_idx ON public.refund_requests USING btree (first_approved_by_id)`
 - `refund_requests_invoice_idx`: `CREATE INDEX refund_requests_invoice_idx ON public.refund_requests USING btree (invoice_id, created_at)`
+- `refund_requests_number_key`: `CREATE UNIQUE INDEX refund_requests_number_key ON public.refund_requests USING btree (number)`
 - `refund_requests_one_open`: `CREATE UNIQUE INDEX refund_requests_one_open ON public.refund_requests USING btree (invoice_id) WHERE ((status)::text = 'requested'::text)`
 - `refund_requests_pkey`: `CREATE UNIQUE INDEX refund_requests_pkey ON public.refund_requests USING btree (id)`
 - `refund_requests_queue_idx`: `CREATE INDEX refund_requests_queue_idx ON public.refund_requests USING btree (status, created_at, id)`
+- `refund_requests_queue_recent_idx`: `CREATE INDEX refund_requests_queue_recent_idx ON public.refund_requests USING btree (created_at DESC, id DESC)`
 - `refund_requests_requested_by_idx`: `CREATE INDEX refund_requests_requested_by_idx ON public.refund_requests USING btree (requested_by_id)`
+- `refund_requests_resubmits_key`: `CREATE UNIQUE INDEX refund_requests_resubmits_key ON public.refund_requests USING btree (resubmits_id)`
+- `refund_requests_ticket_idx`: `CREATE INDEX refund_requests_ticket_idx ON public.refund_requests USING btree (ticket_id)`
 
 ## relist_settings
 
@@ -3352,7 +3386,7 @@ Indexes (including those backing primary/unique keys):
 
 Relations and constraints:
 
-- `staff_activity_events_kind_check`: `CHECK (kind::text = ANY (ARRAY['withdrawal.review'::character varying, 'bid-cancellation.review'::character varying, 'support.open'::character varying, 'support.reply'::character varying, 'sale.completed'::character varying, 'workspace.changed'::character varying, 'bidding.paused'::character varying, 'bidding.resumed'::character varying, 'risk.flag'::character varying, 'email-group.review'::character varying, 'system.disk'::character varying, 'expense.review'::character varying, 'reconciliation.exceptions'::character varying, 'ledger.integrity'::character varying]::text[]))`
+- `staff_activity_events_kind_check`: `CHECK (kind::text = ANY (ARRAY['withdrawal.review'::character varying, 'bid-cancellation.review'::character varying, 'support.open'::character varying, 'support.reply'::character varying, 'sale.completed'::character varying, 'workspace.changed'::character varying, 'bidding.paused'::character varying, 'bidding.resumed'::character varying, 'risk.flag'::character varying, 'email-group.review'::character varying, 'system.disk'::character varying, 'expense.review'::character varying, 'reconciliation.exceptions'::character varying, 'ledger.integrity'::character varying, 'refund.review'::character varying, 'withdrawal.failed'::character varying, 'payouts.low_balance'::character varying]::text[]))`
 - `staff_activity_events_pkey`: `PRIMARY KEY (id)`
 - `staff_activity_events_source_key_key`: `UNIQUE (source_key)`
 
@@ -4090,37 +4124,46 @@ Indexes (including those backing primary/unique keys):
 
 ## withdrawals
 
-| Column            | PostgreSQL type             | Nullable | Default                    |
-| ----------------- | --------------------------- | -------- | -------------------------- |
-| id                | uuid                        | No       | —                          |
-| user_id           | uuid                        | No       | —                          |
-| wallet_id         | uuid                        | No       | —                          |
-| bank_id           | uuid                        | No       | —                          |
-| session_id        | uuid                        | No       | —                          |
-| request_key       | uuid                        | No       | —                          |
-| request_hash      | character varying(64)       | No       | —                          |
-| reference         | character varying(160)      | No       | —                          |
-| amount_kobo       | bigint                      | No       | —                          |
-| fee_kobo          | bigint                      | No       | —                          |
-| levy_kobo         | bigint                      | No       | —                          |
-| total_kobo        | bigint                      | No       | —                          |
-| hold_id           | uuid                        | Yes      | —                          |
-| payout_id         | uuid                        | Yes      | —                          |
-| status            | character varying(24)       | No       | 'draft'::character varying |
-| review_required   | boolean                     | No       | false                      |
-| password_snapshot | text                        | No       | —                          |
-| code_hash         | character varying(64)       | No       | —                          |
-| code_ciphertext   | bytea                       | No       | —                          |
-| emailed_at        | timestamp(3) with time zone | Yes      | —                          |
-| attempts          | integer                     | No       | 0                          |
-| expires_at        | timestamp(3) with time zone | No       | —                          |
-| created_at        | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP          |
-| confirmed_at      | timestamp(3) with time zone | Yes      | —                          |
-| attempted_at      | timestamp(3) with time zone | Yes      | —                          |
-| checked_at        | timestamp(3) with time zone | Yes      | —                          |
-| settled_fee_kobo  | bigint                      | Yes      | —                          |
-| returned_kobo     | bigint                      | Yes      | —                          |
-| processing_issue  | character varying(32)       | Yes      | —                          |
+| Column                   | PostgreSQL type             | Nullable | Default                                    |
+| ------------------------ | --------------------------- | -------- | ------------------------------------------ |
+| id                       | uuid                        | No       | —                                          |
+| user_id                  | uuid                        | No       | —                                          |
+| wallet_id                | uuid                        | No       | —                                          |
+| bank_id                  | uuid                        | No       | —                                          |
+| session_id               | uuid                        | No       | —                                          |
+| request_key              | uuid                        | No       | —                                          |
+| request_hash             | character varying(64)       | No       | —                                          |
+| reference                | character varying(160)      | No       | —                                          |
+| amount_kobo              | bigint                      | No       | —                                          |
+| fee_kobo                 | bigint                      | No       | —                                          |
+| levy_kobo                | bigint                      | No       | —                                          |
+| total_kobo               | bigint                      | No       | —                                          |
+| hold_id                  | uuid                        | Yes      | —                                          |
+| payout_id                | uuid                        | Yes      | —                                          |
+| status                   | character varying(24)       | No       | 'draft'::character varying                 |
+| review_required          | boolean                     | No       | false                                      |
+| password_snapshot        | text                        | No       | —                                          |
+| code_hash                | character varying(64)       | No       | —                                          |
+| code_ciphertext          | bytea                       | No       | —                                          |
+| emailed_at               | timestamp(3) with time zone | Yes      | —                                          |
+| attempts                 | integer                     | No       | 0                                          |
+| expires_at               | timestamp(3) with time zone | No       | —                                          |
+| created_at               | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP                          |
+| confirmed_at             | timestamp(3) with time zone | Yes      | —                                          |
+| attempted_at             | timestamp(3) with time zone | Yes      | —                                          |
+| checked_at               | timestamp(3) with time zone | Yes      | —                                          |
+| settled_fee_kobo         | bigint                      | Yes      | —                                          |
+| returned_kobo            | bigint                      | Yes      | —                                          |
+| processing_issue         | character varying(32)       | Yes      | —                                          |
+| number                   | bigint                      | No       | nextval('withdrawal_number_seq'::regclass) |
+| review_reasons           | text[]                      | No       | '{}'::text[]                               |
+| decided_by_id            | uuid                        | Yes      | —                                          |
+| decided_at               | timestamp(3) with time zone | Yes      | —                                          |
+| decision_note_ciphertext | bytea                       | Yes      | —                                          |
+| id_requested_at          | timestamp(3) with time zone | Yes      | —                                          |
+| id_requested_by_id       | uuid                        | Yes      | —                                          |
+| failure_reason           | character varying(200)      | Yes      | —                                          |
+| retry_of_id              | uuid                        | Yes      | —                                          |
 
 Relations and constraints:
 
@@ -4133,19 +4176,26 @@ Relations and constraints:
 - `withdrawals_attempts_check`: `CHECK (attempts >= 0 AND attempts <= 5)`
 - `withdrawals_bank_id_fkey`: `FOREIGN KEY (bank_id) REFERENCES withdrawal_banks(id) ON DELETE RESTRICT`
 - `withdrawals_check`: `CHECK (total_kobo::numeric = (amount_kobo::numeric + fee_kobo::numeric + levy_kobo::numeric))`
+- `withdrawals_decided_by_id_fkey`: `FOREIGN KEY (decided_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `withdrawals_fee_kobo_check`: `CHECK (fee_kobo >= 0)`
 - `withdrawals_hold_id_fkey`: `FOREIGN KEY (hold_id) REFERENCES wallet_holds(id) ON DELETE RESTRICT`
 - `withdrawals_hold_id_key`: `UNIQUE (hold_id)`
 - `withdrawals_hold_id_wallet_id_key`: `UNIQUE (hold_id, wallet_id)`
+- `withdrawals_id_requested_by_id_fkey`: `FOREIGN KEY (id_requested_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `withdrawals_levy_kobo_check`: `CHECK (levy_kobo >= 0)`
+- `withdrawals_not_own_decision`: `CHECK (decided_by_id IS NULL OR decided_by_id <> user_id)`
+- `withdrawals_number_key`: `UNIQUE (number)`
 - `withdrawals_payout_id_fkey`: `FOREIGN KEY (payout_id) REFERENCES ledger_transactions(id) ON DELETE RESTRICT`
 - `withdrawals_pkey`: `PRIMARY KEY (id)`
-- `withdrawals_processing_issue_check`: `CHECK (processing_issue IS NULL OR processing_issue::text = 'provider_account'::text)`
+- `withdrawals_processing_issue_check`: `CHECK (processing_issue IS NULL OR (processing_issue::text = ANY (ARRAY['provider_account'::character varying, 'low_balance'::character varying]::text[])))`
 - `withdrawals_reference_key`: `UNIQUE (reference)`
 - `withdrawals_reservation_state`: `CHECK ((status::text = ANY (ARRAY['draft'::character varying, 'cancelled'::character varying]::text[])) OR hold_id IS NOT NULL AND confirmed_at IS NOT NULL)`
+- `withdrawals_retry_of_id_fkey`: `FOREIGN KEY (retry_of_id) REFERENCES withdrawals(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `withdrawals_retry_of_key`: `UNIQUE (retry_of_id)`
+- `withdrawals_review_reasons_check`: `CHECK (review_reasons <@ ARRAY['over_limit'::text, 'unspent_topup'::text, 'account_held'::text, 'bank_funds'::text, 'risk_check'::text])`
 - `withdrawals_session_id_fkey`: `FOREIGN KEY (session_id) REFERENCES auth_sessions(id) ON DELETE RESTRICT`
 - `withdrawals_session_id_user_id_fkey`: `FOREIGN KEY (session_id, user_id) REFERENCES auth_sessions(id, user_id) ON DELETE RESTRICT`
-- `withdrawals_status_check`: `CHECK (status::text = ANY (ARRAY['draft'::character varying, 'review'::character varying, 'queued'::character varying, 'processing'::character varying, 'pending'::character varying, 'success'::character varying, 'failed'::character varying, 'reversed'::character varying, 'rejected'::character varying, 'cancelled'::character varying]::text[]))`
+- `withdrawals_status_check`: `CHECK (status::text = ANY (ARRAY['draft'::character varying, 'review'::character varying, 'id_requested'::character varying, 'queued'::character varying, 'processing'::character varying, 'pending'::character varying, 'success'::character varying, 'failed'::character varying, 'reversed'::character varying, 'rejected'::character varying, 'cancelled'::character varying]::text[]))`
 - `withdrawals_total_kobo_check`: `CHECK (total_kobo >= 1 AND total_kobo <= '9007199254740991'::bigint)`
 - `withdrawals_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT`
 - `withdrawals_user_id_request_key_key`: `UNIQUE (user_id, request_key)`
@@ -4155,10 +4205,15 @@ Relations and constraints:
 Indexes (including those backing primary/unique keys):
 
 - `withdrawals_attempted_idx`: `CREATE INDEX withdrawals_attempted_idx ON public.withdrawals USING btree (attempted_at) WHERE (attempted_at IS NOT NULL)`
+- `withdrawals_decided_by_idx`: `CREATE INDEX withdrawals_decided_by_idx ON public.withdrawals USING btree (decided_by_id)`
 - `withdrawals_hold_id_key`: `CREATE UNIQUE INDEX withdrawals_hold_id_key ON public.withdrawals USING btree (hold_id)`
 - `withdrawals_hold_id_wallet_id_key`: `CREATE UNIQUE INDEX withdrawals_hold_id_wallet_id_key ON public.withdrawals USING btree (hold_id, wallet_id)`
+- `withdrawals_id_requested_by_idx`: `CREATE INDEX withdrawals_id_requested_by_idx ON public.withdrawals USING btree (id_requested_by_id)`
+- `withdrawals_number_key`: `CREATE UNIQUE INDEX withdrawals_number_key ON public.withdrawals USING btree (number)`
 - `withdrawals_pkey`: `CREATE UNIQUE INDEX withdrawals_pkey ON public.withdrawals USING btree (id)`
+- `withdrawals_queue_idx`: `CREATE INDEX withdrawals_queue_idx ON public.withdrawals USING btree (status, confirmed_at, id) WHERE (confirmed_at IS NOT NULL)`
 - `withdrawals_reference_key`: `CREATE UNIQUE INDEX withdrawals_reference_key ON public.withdrawals USING btree (reference)`
+- `withdrawals_retry_of_key`: `CREATE UNIQUE INDEX withdrawals_retry_of_key ON public.withdrawals USING btree (retry_of_id)`
 - `withdrawals_status_checked_at_id_idx`: `CREATE INDEX withdrawals_status_checked_at_id_idx ON public.withdrawals USING btree (status, checked_at, id)`
 - `withdrawals_user_id_confirmed_at_status_id_idx`: `CREATE INDEX withdrawals_user_id_confirmed_at_status_id_idx ON public.withdrawals USING btree (user_id, confirmed_at, status, id)`
 - `withdrawals_user_id_created_at_id_idx`: `CREATE INDEX withdrawals_user_id_created_at_id_idx ON public.withdrawals USING btree (user_id, created_at, id)`

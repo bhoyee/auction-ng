@@ -60,6 +60,8 @@ export function createInvoicesClient(
         note: string;
       }>,
     ) => change('/refunds/decide', body),
+    sendBackRefund: (body: Keyed<{ requestId: string; note: string }>) =>
+      change('/refunds/send-back', body),
     addNote: (body: Keyed<{ invoiceId: string; body: string }>) =>
       change('/notes', body),
     resend: (body: Keyed<{ invoiceId: string }>) => change('/resend', body),

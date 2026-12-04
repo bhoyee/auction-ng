@@ -440,6 +440,17 @@ export const refundRequestSchema = z
         (v) => new Set(v.map((l) => l.lineId)).size === v.length,
         'Each item can be listed once.',
       ),
+    /** The support ticket behind it, e.g. SUP-7K2M9QXA (2026-12-04). */
+    ticketNumber: text(12).optional(),
+    /** Editing a request finance sent back: the request it replaces. */
+    resubmitsId: z.uuid().optional(),
+  })
+  .strict();
+export const refundSendBackSchema = z
+  .object({
+    ...key,
+    requestId: z.uuid(),
+    note: text(500).min(3, 'Add a short note.'),
   })
   .strict();
 export type RefundRequestInput = z.input<typeof refundRequestSchema>;

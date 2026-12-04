@@ -39,6 +39,7 @@ import { FinanceOverview } from './finance/finance-overview';
 import { ReconciliationArea } from './finance/reconciliation';
 import { LedgerArea } from './finance/ledger';
 import { WalletRoute } from './finance/wallet-page';
+import { RefundsPayoutsArea } from './finance/refunds-payouts';
 import { StrikeReasonsSettings } from './buyers/strike-reasons-settings';
 import { CompanySettings } from './invoices/company-details';
 import { BatchesArea } from './batches/batches-area';
@@ -67,6 +68,7 @@ import { SupportDesk } from './support-desk';
 import { StaffNotificationBell } from '@auction-ng/ui/web/staff-notification-bell';
 import { connectStaffActivity } from '@auction-ng/api-client/staff-admin';
 import { WalletControlsSettings } from './wallet-controls';
+import { PayoutRulesSettings } from './finance/payout-rules-settings';
 import { AuctionFeeSettings } from './auction-fees';
 import { LotSetupWorkspace } from './lot-setup/workspace';
 import { lotSetupTabs, type LotSetupTab } from '@auction-ng/shared';
@@ -484,6 +486,8 @@ export function AdminDashboard({
       const linked = new URLSearchParams(window.location.search).get('tab');
       if (window.location.pathname.startsWith('/finance/wallets/'))
         setTab('wallet');
+      else if (window.location.pathname.startsWith('/finance/refunds-payouts'))
+        setTab('withdrawals');
       else if (linked) setTab(linked);
     };
     window.addEventListener('giddydeal:open-section', open);
@@ -613,7 +617,7 @@ export function AdminDashboard({
           tab: 'overview',
         },
         {
-          label: 'Withdrawals',
+          label: 'Refunds and payouts',
           permission: 'finance.read',
           section: 'finance',
           tab: 'withdrawals',
@@ -668,6 +672,11 @@ export function AdminDashboard({
     else if (window.location.pathname.startsWith('/finance/wallets/')) {
       setSection('finance');
       setTab('wallet');
+    } else if (
+      window.location.pathname.startsWith('/finance/refunds-payouts')
+    ) {
+      setSection('finance');
+      setTab('withdrawals');
     } else if (s === 'buyers') {
       // Older links open the Buyers list (2026-12-01), keeping a search;
       // bell notices (note mentions) open one buyer's page and tab.
@@ -759,9 +768,8 @@ export function AdminDashboard({
             : section === 'trash'
               ? trashKind
               : 'withdrawals';
-  const isTable =
-    ['staff', 'audit', 'trash'].includes(section) ||
-    (section === 'finance' && tab === 'withdrawals');
+  // Finance › Refunds and payouts has its own page (2026-12-04).
+  const isTable = ['staff', 'audit', 'trash'].includes(section);
   const records = useStaffRead(
     () =>
       client.records({
@@ -1018,6 +1026,9 @@ export function AdminDashboard({
                 setTab(noticeTab);
               setConversationId(params.get('conversation') ?? '');
               history.replaceState(null, '', href);
+              // An open Refunds and payouts page picks up the linked item.
+              if (noticeTab === 'withdrawals')
+                window.dispatchEvent(new PopStateEvent('popstate'));
             }
           }}
           onRetry={() => {
@@ -1045,8 +1056,12 @@ export function AdminDashboard({
         section !== 'batches' &&
         section !== 'buyers' &&
         section !== 'invoices' &&
-        // Wallets and ledger and the wallet page have their own headings.
-        !(section === 'finance' && (tab === 'ledger' || tab === 'wallet')) && (
+        // Wallets and ledger, the wallet page and Refunds and payouts have
+        // their own headings.
+        !(
+          section === 'finance' &&
+          (tab === 'ledger' || tab === 'wallet' || tab === 'withdrawals')
+        ) && (
           <StaffHeading title={title} description={descriptions[section]}>
             {section === 'pickup' && can('pickup.manage') && (
               <StaffPickupDeskAction
@@ -1379,6 +1394,20 @@ export function AdminDashboard({
             online={online}
           />
         )}
+      {section === 'finance' &&
+        tab === 'withdrawals' &&
+        (can('finance.read') ||
+          can('refunds.manage') ||
+          can('refunds.request') ||
+          can('withdrawals.manage')) && (
+          <RefundsPayoutsArea
+            key={owner}
+            apiUrl={apiUrl}
+            accessToken={session.accessToken}
+            deviceId={deviceId}
+            online={online}
+          />
+        )}
       {section === 'finance' && tab === 'ledger' && can('finance.read') && (
         <LedgerArea
           key={owner}
@@ -1456,6 +1485,13 @@ export function AdminDashboard({
           )}{' '}
           {can('wallet.manage') && (
             <WalletControlsSettings
+              accessToken={session.accessToken}
+              deviceId={deviceId}
+              online={online}
+            />
+          )}
+          {can('wallet.manage') && (
+            <PayoutRulesSettings
               accessToken={session.accessToken}
               deviceId={deviceId}
               online={online}

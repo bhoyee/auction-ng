@@ -578,8 +578,8 @@ test('global search checks permitted record types and opens the matching finance
     .locator('#staff-global-results')
     .getByRole('button', { name: /Ada withdrawal/ })
     .click();
-  await expect(page).toHaveURL(/section=finance/);
-  await expect(page).toHaveURL(/tab=withdrawals/);
+  // Refunds and payouts has its own address (2026-12-04).
+  await expect(page).toHaveURL(/\/finance\/refunds-payouts/);
   expect(kinds).toEqual(
     expect.arrayContaining([
       'lots',

@@ -133,6 +133,9 @@ model User {
   withdrawalBanks WithdrawalBank[]
   withdrawalBankChanges WithdrawalBankChange[]
   withdrawals Withdrawal[]
+  withdrawalsDecided Withdrawal[] @relation("WithdrawalDecider")
+  withdrawalsIdRequested Withdrawal[] @relation("WithdrawalIdRequester")
+  payoutRulesUpdated PayoutRules[] @relation("PayoutRulesUpdater")
   buyerPasswordHash String? @map("buyer_password_hash") @db.Text
   addressCiphertext Bytes? @map("address_ciphertext")
   purchases Purchase[]
@@ -232,6 +235,7 @@ model SupportConversation {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
   messages SupportMessage[]
+  refundRequests RefundRequest[]
   @@unique([createdById, createKey])
   @@index([buyerId, status, updatedAt, id])
   @@index([buyerId, updatedAt, id])
@@ -1556,6 +1560,19 @@ model Withdrawal {
  confirmedAt DateTime? @map("confirmed_at") @db.Timestamptz(3)
  attemptedAt DateTime? @map("attempted_at") @db.Timestamptz(3)
  checkedAt DateTime? @map("checked_at") @db.Timestamptz(3)
+ number BigInt @unique @default(dbgenerated("nextval('withdrawal_number_seq'::regclass)"))
+ reviewReasons String[] @default([]) @map("review_reasons")
+ decidedById String? @map("decided_by_id") @db.Uuid
+ decidedBy User? @relation("WithdrawalDecider",fields:[decidedById],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ decidedAt DateTime? @map("decided_at") @db.Timestamptz(3)
+ decisionNoteCiphertext Bytes? @map("decision_note_ciphertext")
+ idRequestedAt DateTime? @map("id_requested_at") @db.Timestamptz(3)
+ idRequestedById String? @map("id_requested_by_id") @db.Uuid
+ idRequestedBy User? @relation("WithdrawalIdRequester",fields:[idRequestedById],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ failureReason String? @map("failure_reason") @db.VarChar(200)
+ retryOfId String? @unique @map("retry_of_id") @db.Uuid
+ retryOf Withdrawal? @relation("WithdrawalRetry",fields:[retryOfId],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ retriedAs Withdrawal? @relation("WithdrawalRetry")
  user User @relation(fields:[userId],references:[id],onDelete:Restrict,onUpdate:Restrict)
  wallet Wallet @relation(fields:[walletId,userId],references:[id,userId],onDelete:Restrict,onUpdate:Restrict)
  bank WithdrawalBank @relation(fields:[bankId,userId],references:[id,userId],onDelete:Restrict,onUpdate:Restrict)
@@ -1567,6 +1584,8 @@ model Withdrawal {
  @@index([userId,createdAt,id])
  @@index([userId,confirmedAt,status,id])
  @@index([status,checkedAt,id])
+ @@index([decidedById],map:"withdrawals_decided_by_idx")
+ @@index([idRequestedById],map:"withdrawals_id_requested_by_idx")
  riskFlags RiskFlag[]
  @@map("withdrawals")
 }
@@ -2016,6 +2035,12 @@ model RefundRequest {
   firstApprovedAt DateTime? @map("first_approved_at") @db.Timestamptz(3)
   firstNoteCiphertext Bytes? @map("first_note_ciphertext")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  number BigInt @unique @default(dbgenerated("nextval('refund_request_number_seq'::regclass)"))
+  ticketId String? @map("ticket_id") @db.Uuid
+  ticket SupportConversation? @relation(fields: [ticketId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  resubmitsId String? @unique @map("resubmits_id") @db.Uuid
+  resubmits RefundRequest? @relation("RefundResubmission", fields: [resubmitsId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  resubmittedAs RefundRequest? @relation("RefundResubmission")
   lines RefundRequestLine[]
   refund StaffRefund?
   @@index([invoiceId, createdAt], map: "refund_requests_invoice_idx")
@@ -2023,6 +2048,8 @@ model RefundRequest {
   @@index([requestedById], map: "refund_requests_requested_by_idx")
   @@index([decidedById], map: "refund_requests_decided_by_idx")
   @@index([firstApprovedById], map: "refund_requests_first_approved_by_idx")
+  @@index([ticketId], map: "refund_requests_ticket_idx")
+  @@index([createdAt(sort: Desc), id(sort: Desc)], map: "refund_requests_queue_recent_idx")
   @@map("refund_requests")
 }
 model RefundRequestLine {
@@ -2556,4 +2583,17 @@ model LedgerIntegrityRun {
 
   @@index([finishedAt(sort: Desc)], map: "ledger_integrity_runs_recent_idx")
   @@map("ledger_integrity_runs")
+}
+
+// Fees and rules: withdrawals above this amount wait for one finance
+// approval (owner, 2026-12-04). Admins (wallet.manage) change it.
+model PayoutRules {
+  id Int @id @db.SmallInt
+  approvalAboveKobo BigInt @map("approval_above_kobo")
+  revision Int @default(1)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  updatedById String? @map("updated_by_id") @db.Uuid
+  updatedBy User? @relation("PayoutRulesUpdater", fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([updatedById], map: "payout_rules_updated_by_idx")
+  @@map("payout_rules")
 }

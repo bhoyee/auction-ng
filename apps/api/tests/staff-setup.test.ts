@@ -314,8 +314,17 @@ it('denies buyer/intake setup changes, lets ops managers change setup and isolat
     idempotencyKey: randomUUID(),
     page: 'support',
   });
+  // Support may ask for refunds, so it opens Finance › Refunds and payouts.
+  await setup.visit(other.who, {
+    idempotencyKey: randomUUID(),
+    page: 'finance',
+  });
+  const warehouse = await actor('warehouse');
   await expect(
-    setup.visit(other.who, { idempotencyKey: randomUUID(), page: 'finance' }),
+    setup.visit(warehouse.who, {
+      idempotencyKey: randomUUID(),
+      page: 'finance',
+    }),
   ).rejects.toMatchObject({ status: 403 });
   await expect(setup.audit(other.who, randomUUID())).rejects.toMatchObject({
     status: 403,

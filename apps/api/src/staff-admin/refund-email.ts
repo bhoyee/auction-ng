@@ -5,6 +5,8 @@ const schema = z
   .object({
     reference: z.string().min(1).max(40),
     amountKobo: koboSchema,
+    /** The wallet's available balance after the refund (2026-12-04). */
+    balanceKobo: koboSchema.optional(),
     walletUrl: z.url().refine((value) => {
       const url = new URL(value);
       return (
@@ -22,7 +24,10 @@ export function refundEmail(input: unknown) {
     values: Record<string, string> = {
       heading: 'Your refund is in your wallet',
       message:
-        'Your purchase refund has been credited to your GiddyDeal wallet. You can view the credit in Wallet activity.',
+        'Your purchase refund has been credited to your GiddyDeal wallet. You can view the credit in Wallet activity.' +
+        (value.balanceKobo === undefined
+          ? ''
+          : ` Your available wallet balance is now ${formatNaira(value.balanceKobo)}.`),
       reference: value.reference,
       amountLabel: 'Refunded to wallet',
       amount: formatNaira(value.amountKobo),
