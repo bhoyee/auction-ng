@@ -289,6 +289,37 @@ export class StaffActivityService {
         },
       };
     }
+    // Ledger integrity (2026-12-03): admins and finance hear when an hourly
+    // check fails, at most once a Lagos day (the event's source key).
+    if (kind === 'ledger.integrity') {
+      const run = await tx.ledgerIntegrityRun.findUnique({
+        where: { id },
+        select: { ok: true, checks: true },
+      });
+      if (!run || run.ok) return;
+      const failed = Array.isArray(run.checks)
+        ? run.checks.flatMap((c) =>
+            c &&
+            typeof c === 'object' &&
+            'ok' in c &&
+            c.ok === false &&
+            'title' in c
+              ? [String(c.title)]
+              : [],
+          )
+        : [];
+      return {
+        permission: 'finance.read',
+        message: {
+          title: 'Ledger check failed',
+          description: (
+            (failed.length ? failed.join('; ') + '. ' : '') +
+            'Open Wallets and ledger to see which wallets or entries need checking.'
+          ).slice(0, 300),
+          href: '/?section=finance&tab=ledger#integrity',
+        },
+      };
+    }
     // Server disk (2026-12-02): every admin, with the disk as it is now.
     if (kind === 'system.disk')
       return {

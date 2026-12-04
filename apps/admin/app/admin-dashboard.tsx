@@ -38,6 +38,7 @@ import { ExpensesArea } from './expenses/expenses-area';
 import { FinanceOverview } from './finance/finance-overview';
 import { ReconciliationArea } from './finance/reconciliation';
 import { LedgerArea } from './finance/ledger';
+import { WalletRoute } from './finance/wallet-page';
 import { StrikeReasonsSettings } from './buyers/strike-reasons-settings';
 import { CompanySettings } from './invoices/company-details';
 import { BatchesArea } from './batches/batches-area';
@@ -402,6 +403,7 @@ export function AdminDashboard({
       'expenses',
       'reconciliation',
       'ledger',
+      'wallet',
       'company',
       'email-templates',
     ].includes(chosenTab)
@@ -480,7 +482,9 @@ export function AdminDashboard({
       setSection(next);
       // A link can name the tab too, e.g. Finance › Expenses.
       const linked = new URLSearchParams(window.location.search).get('tab');
-      if (linked) setTab(linked);
+      if (window.location.pathname.startsWith('/finance/wallets/'))
+        setTab('wallet');
+      else if (linked) setTab(linked);
     };
     window.addEventListener('giddydeal:open-section', open);
     return () => window.removeEventListener('giddydeal:open-section', open);
@@ -661,7 +665,10 @@ export function AdminDashboard({
       setSection('batches');
     else if (window.location.pathname.startsWith('/buyers'))
       setSection('buyers');
-    else if (s === 'buyers') {
+    else if (window.location.pathname.startsWith('/finance/wallets/')) {
+      setSection('finance');
+      setTab('wallet');
+    } else if (s === 'buyers') {
       // Older links open the Buyers list (2026-12-01), keeping a search;
       // bell notices (note mentions) open one buyer's page and tab.
       const params = new URLSearchParams(window.location.search);
@@ -707,6 +714,7 @@ export function AdminDashboard({
         'expenses',
         'reconciliation',
         'ledger',
+        'wallet',
         'company',
         'email-templates',
         'roles',
@@ -915,7 +923,8 @@ export function AdminDashboard({
     staffNavigation.find((n) => n.id === section)?.label ?? 'Workspace';
   return (
     <StaffShell
-      currentTab={tab}
+      // A buyer's wallet sits under Wallets and ledger in the sidebar.
+      currentTab={tab === 'wallet' ? 'ledger' : tab}
       overviewStatus={
         can('auctions.manage') ? (
           <StaffLiveStatus
@@ -1035,7 +1044,9 @@ export function AdminDashboard({
         section !== 'inventory' &&
         section !== 'batches' &&
         section !== 'buyers' &&
-        section !== 'invoices' && (
+        section !== 'invoices' &&
+        // Wallets and ledger and the wallet page have their own headings.
+        !(section === 'finance' && (tab === 'ledger' || tab === 'wallet')) && (
           <StaffHeading title={title} description={descriptions[section]}>
             {section === 'pickup' && can('pickup.manage') && (
               <StaffPickupDeskAction
@@ -1377,6 +1388,18 @@ export function AdminDashboard({
           online={online}
         />
       )}
+      {section === 'finance' &&
+        tab === 'wallet' &&
+        (can('finance.read') || can('wallets.read')) && (
+          <WalletRoute
+            key={owner}
+            apiUrl={apiUrl}
+            accessToken={session.accessToken}
+            deviceId={deviceId}
+            online={online}
+            canOpenLedger={can('finance.read')}
+          />
+        )}
       {section === 'finance' && tab === 'expenses' && can('expenses.read') && (
         <ExpensesArea
           key={owner}

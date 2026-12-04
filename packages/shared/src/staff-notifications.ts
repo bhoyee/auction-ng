@@ -43,6 +43,7 @@ export const staffActivityKinds = [
   'system.disk',
   'expense.review',
   'reconciliation.exceptions',
+  'ledger.integrity',
 ] as const;
 export const staffActivityKindSchema = z.enum(staffActivityKinds);
 export const staffInboxItemSchema = z

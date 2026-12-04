@@ -4,7 +4,7 @@ Generated from the migrated PostgreSQL catalog with `pnpm db:docs`. All applicat
 
 Entity IDs are UUIDs; the authentication rate-limit primary key is a keyed hash. Times use `timestamp(3) with time zone` (UTC storage; WAT formatting belongs at the UI edge). Every foreign key uses RESTRICT on deletion and updates. PostgreSQL primary keys and unique constraints include backing unique indexes. Nullable unique columns allow multiple NULLs.
 
-Money is integer kobo in bigint columns; non-ledger amounts and total wallet funds are constrained to JavaScript safe integers. Ledger postings use bigint without conversion to number. Wallet balances are derived from ledger accounts; there is no balance column to edit. Ledger journals have an operation-level unique idempotency key and postings have their own unique keys. Only `apps/api/src/ledger` may write ledger tables. T05 owns money operations and available-funds checks; see [wallet contracts](wallet-ledger.md).
+Money is integer kobo in bigint columns; non-ledger amounts and total wallet funds are constrained to JavaScript safe integers. Ledger postings use bigint without conversion to number. Wallet balances are derived from ledger accounts; `wallet_balances` is a cache written only by the ledger service in the same transaction as each journal, and checked against the entries every hour. Ledger journals have an operation-level unique idempotency key and postings have their own unique keys. Only `apps/api/src/ledger` may write ledger tables. T05 owns money operations and available-funds checks; see [wallet contracts](wallet-ledger.md).
 
 Sensitive values use versioned AES-256-GCM envelopes in bytea columns. Keyed SHA-256 hashes support equality lookup and uniqueness without storing plaintext phone/BVN/email values. Pickup passes have a lookup hash and an authenticated encrypted token for buyer retrieval. Notification payloads are encrypted.
 
@@ -1822,6 +1822,100 @@ Indexes (including those backing primary/unique keys):
 - `ledger_entries_pkey`: `CREATE UNIQUE INDEX ledger_entries_pkey ON public.ledger_entries USING btree (id)`
 - `ledger_entries_transaction_id_idx`: `CREATE INDEX ledger_entries_transaction_id_idx ON public.ledger_entries USING btree (transaction_id)`
 
+## ledger_float
+
+| Column             | PostgreSQL type             | Nullable | Default |
+| ------------------ | --------------------------- | -------- | ------- |
+| id                 | smallint                    | No       | —       |
+| available_kobo     | bigint                      | No       | —       |
+| held_kobo          | bigint                      | No       | —       |
+| wallets_total      | integer                     | No       | —       |
+| wallets_with_money | integer                     | No       | —       |
+| refreshed_at       | timestamp(3) with time zone | No       | —       |
+
+Relations and constraints:
+
+- `ledger_float_id_check`: `CHECK (id = 1)`
+- `ledger_float_pkey`: `PRIMARY KEY (id)`
+
+Indexes (including those backing primary/unique keys):
+
+- `ledger_float_pkey`: `CREATE UNIQUE INDEX ledger_float_pkey ON public.ledger_float USING btree (id)`
+
+## ledger_integrity_runs
+
+| Column          | PostgreSQL type             | Nullable | Default           |
+| --------------- | --------------------------- | -------- | ----------------- |
+| id              | uuid                        | No       | gen_random_uuid() |
+| ok              | boolean                     | No       | —                 |
+| checks          | jsonb                       | No       | —                 |
+| trigger         | character varying(8)        | No       | —                 |
+| requested_by_id | uuid                        | Yes      | —                 |
+| started_at      | timestamp(3) with time zone | No       | —                 |
+| finished_at     | timestamp(3) with time zone | No       | now()             |
+
+Relations and constraints:
+
+- `ledger_integrity_runs_pkey`: `PRIMARY KEY (id)`
+- `ledger_integrity_runs_requested_by_id_fkey`: `FOREIGN KEY (requested_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `ledger_integrity_runs_trigger_check`: `CHECK (trigger::text = ANY (ARRAY['schedule'::character varying, 'manual'::character varying]::text[]))`
+
+Indexes (including those backing primary/unique keys):
+
+- `ledger_integrity_runs_pkey`: `CREATE UNIQUE INDEX ledger_integrity_runs_pkey ON public.ledger_integrity_runs USING btree (id)`
+- `ledger_integrity_runs_recent_idx`: `CREATE INDEX ledger_integrity_runs_recent_idx ON public.ledger_integrity_runs USING btree (finished_at DESC)`
+
+## ledger_journals
+
+| Column               | PostgreSQL type             | Nullable | Default                                 |
+| -------------------- | --------------------------- | -------- | --------------------------------------- |
+| transaction_id       | uuid                        | No       | —                                       |
+| seq                  | bigint                      | No       | nextval('ledger_journal_seq'::regclass) |
+| wallet_id            | uuid                        | Yes      | —                                       |
+| created_at           | timestamp(3) with time zone | No       | —                                       |
+| kind                 | character varying(12)       | No       | —                                       |
+| made_by              | character varying(12)       | No       | —                                       |
+| subject_id           | uuid                        | Yes      | —                                       |
+| amount_kobo          | bigint                      | No       | —                                       |
+| available_after_kobo | bigint                      | Yes      | —                                       |
+| held_after_kobo      | bigint                      | Yes      | —                                       |
+
+Relations and constraints:
+
+- `ledger_journals_after_check`: `CHECK (wallet_id IS NULL AND available_after_kobo IS NULL AND held_after_kobo IS NULL OR wallet_id IS NOT NULL AND available_after_kobo >= 0 AND held_after_kobo >= 0 OR wallet_id IS NOT NULL AND available_after_kobo IS NULL AND held_after_kobo IS NULL)`
+- `ledger_journals_kind_check`: `CHECK (kind::text = ANY (ARRAY['topup'::character varying, 'hold'::character varying, 'release'::character varying, 'win'::character varying, 'refund'::character varying, 'withdrawal'::character varying, 'storage'::character varying, 'correction'::character varying]::text[]))`
+- `ledger_journals_made_by_check`: `CHECK (made_by::text = ANY (ARRAY['paystack'::character varying, 'bid_engine'::character varying, 'lot_close'::character varying, 'storage_job'::character varying, 'staff'::character varying, 'buyer'::character varying, 'system'::character varying]::text[]))`
+- `ledger_journals_pkey`: `PRIMARY KEY (transaction_id)`
+- `ledger_journals_seq_key`: `UNIQUE (seq)`
+- `ledger_journals_transaction_id_fkey`: `FOREIGN KEY (transaction_id) REFERENCES ledger_transactions(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `ledger_journals_wallet_id_fkey`: `FOREIGN KEY (wallet_id) REFERENCES wallets(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `ledger_journals_created_idx`: `CREATE INDEX ledger_journals_created_idx ON public.ledger_journals USING btree (created_at, seq)`
+- `ledger_journals_kind_idx`: `CREATE INDEX ledger_journals_kind_idx ON public.ledger_journals USING btree (kind, seq)`
+- `ledger_journals_made_by_idx`: `CREATE INDEX ledger_journals_made_by_idx ON public.ledger_journals USING btree (made_by, seq)`
+- `ledger_journals_pkey`: `CREATE UNIQUE INDEX ledger_journals_pkey ON public.ledger_journals USING btree (transaction_id)`
+- `ledger_journals_seq_key`: `CREATE UNIQUE INDEX ledger_journals_seq_key ON public.ledger_journals USING btree (seq)`
+- `ledger_journals_subject_idx`: `CREATE INDEX ledger_journals_subject_idx ON public.ledger_journals USING btree (subject_id) WHERE (subject_id IS NOT NULL)`
+- `ledger_journals_wallet_idx`: `CREATE INDEX ledger_journals_wallet_idx ON public.ledger_journals USING btree (wallet_id, seq)`
+
+## ledger_replays
+
+| Column | PostgreSQL type             | Nullable | Default                                    |
+| ------ | --------------------------- | -------- | ------------------------------------------ |
+| id     | bigint                      | No       | nextval('ledger_replays_id_seq'::regclass) |
+| at     | timestamp(3) with time zone | No       | now()                                      |
+
+Relations and constraints:
+
+- `ledger_replays_pkey`: `PRIMARY KEY (id)`
+
+Indexes (including those backing primary/unique keys):
+
+- `ledger_replays_at_idx`: `CREATE INDEX ledger_replays_at_idx ON public.ledger_replays USING btree (at)`
+- `ledger_replays_pkey`: `CREATE UNIQUE INDEX ledger_replays_pkey ON public.ledger_replays USING btree (id)`
+
 ## ledger_transactions
 
 | Column                    | PostgreSQL type             | Nullable | Default                  |
@@ -3258,7 +3352,7 @@ Indexes (including those backing primary/unique keys):
 
 Relations and constraints:
 
-- `staff_activity_events_kind_check`: `CHECK (kind::text = ANY (ARRAY['withdrawal.review'::character varying, 'bid-cancellation.review'::character varying, 'support.open'::character varying, 'support.reply'::character varying, 'sale.completed'::character varying, 'workspace.changed'::character varying, 'bidding.paused'::character varying, 'bidding.resumed'::character varying, 'risk.flag'::character varying, 'email-group.review'::character varying, 'system.disk'::character varying, 'expense.review'::character varying, 'reconciliation.exceptions'::character varying]::text[]))`
+- `staff_activity_events_kind_check`: `CHECK (kind::text = ANY (ARRAY['withdrawal.review'::character varying, 'bid-cancellation.review'::character varying, 'support.open'::character varying, 'support.reply'::character varying, 'sale.completed'::character varying, 'workspace.changed'::character varying, 'bidding.paused'::character varying, 'bidding.resumed'::character varying, 'risk.flag'::character varying, 'email-group.review'::character varying, 'system.disk'::character varying, 'expense.review'::character varying, 'reconciliation.exceptions'::character varying, 'ledger.integrity'::character varying]::text[]))`
 - `staff_activity_events_pkey`: `PRIMARY KEY (id)`
 - `staff_activity_events_source_key_key`: `UNIQUE (source_key)`
 
@@ -3406,7 +3500,7 @@ Indexes (including those backing primary/unique keys):
 
 Relations and constraints:
 
-- `staff_role_permissions`: `CHECK (permissions <@ ARRAY['dashboard.view'::text, 'inventory.read'::text, 'inventory.write'::text, 'auctions.manage'::text, 'pickup.manage'::text, 'buyers.read'::text, 'buyers.manage'::text, 'support.manage'::text, 'finance.read'::text, 'refunds.manage'::text, 'withdrawals.manage'::text, 'wallet.manage'::text, 'fees.manage'::text, 'bids.cancel'::text, 'audit.read'::text, 'records.archive'::text, 'staff.manage'::text, 'records.purge'::text, 'setup.manage'::text, 'setup.read'::text, 'bids.read'::text, 'storage.manage'::text, 'storage.adjust'::text, 'lots.relist'::text, 'lots.delete'::text, 'batches.read'::text, 'batches.receive'::text, 'batches.manage'::text, 'batches.costs'::text, 'suppliers.read'::text, 'suppliers.bank'::text, 'lots.cost'::text, 'invoices.read'::text, 'invoices.manage'::text, 'refunds.request'::text, 'company.manage'::text, 'risk.read'::text, 'risk.manage'::text, 'buyers.contact'::text, 'buyers.export'::text, 'buyers.email'::text, 'buyers.email_group'::text, 'buyers.email_approve'::text, 'email.templates'::text, 'expenses.read'::text, 'expenses.record'::text, 'expenses.approve'::text, 'expenses.budget'::text, 'reconciliation.manage'::text] AND revision > 0)`
+- `staff_role_permissions`: `CHECK (permissions <@ ARRAY['dashboard.view'::text, 'inventory.read'::text, 'inventory.write'::text, 'auctions.manage'::text, 'pickup.manage'::text, 'buyers.read'::text, 'buyers.manage'::text, 'support.manage'::text, 'finance.read'::text, 'refunds.manage'::text, 'withdrawals.manage'::text, 'wallet.manage'::text, 'fees.manage'::text, 'bids.cancel'::text, 'audit.read'::text, 'records.archive'::text, 'staff.manage'::text, 'records.purge'::text, 'setup.manage'::text, 'setup.read'::text, 'bids.read'::text, 'storage.manage'::text, 'storage.adjust'::text, 'lots.relist'::text, 'lots.delete'::text, 'batches.read'::text, 'batches.receive'::text, 'batches.manage'::text, 'batches.costs'::text, 'suppliers.read'::text, 'suppliers.bank'::text, 'lots.cost'::text, 'invoices.read'::text, 'invoices.manage'::text, 'refunds.request'::text, 'company.manage'::text, 'risk.read'::text, 'risk.manage'::text, 'buyers.contact'::text, 'buyers.export'::text, 'buyers.email'::text, 'buyers.email_group'::text, 'buyers.email_approve'::text, 'email.templates'::text, 'expenses.read'::text, 'expenses.record'::text, 'expenses.approve'::text, 'expenses.budget'::text, 'reconciliation.manage'::text, 'wallets.read'::text] AND revision > 0)`
 - `staff_role_root_permissions`: `CHECK (key::text = 'admin'::text AND built_in OR NOT permissions && ARRAY['staff.manage'::text, 'records.purge'::text])`
 - `staff_roles_created_by_id_fkey`: `FOREIGN KEY (created_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `staff_roles_pkey`: `PRIMARY KEY (id)`
@@ -3765,6 +3859,27 @@ Indexes (including those backing primary/unique keys):
 - `virtual_accounts_pkey`: `CREATE UNIQUE INDEX virtual_accounts_pkey ON public.virtual_accounts USING btree (id)`
 - `virtual_accounts_provider_provider_ref_key`: `CREATE UNIQUE INDEX virtual_accounts_provider_provider_ref_key ON public.virtual_accounts USING btree (provider, provider_ref)`
 - `virtual_accounts_user_id_id_idx`: `CREATE INDEX virtual_accounts_user_id_id_idx ON public.virtual_accounts USING btree (user_id, id)`
+
+## wallet_balances
+
+| Column         | PostgreSQL type             | Nullable | Default |
+| -------------- | --------------------------- | -------- | ------- |
+| wallet_id      | uuid                        | No       | —       |
+| available_kobo | bigint                      | No       | —       |
+| held_kobo      | bigint                      | No       | —       |
+| updated_at     | timestamp(3) with time zone | No       | now()   |
+
+Relations and constraints:
+
+- `wallet_balances_available_kobo_check`: `CHECK (available_kobo >= 0)`
+- `wallet_balances_held_kobo_check`: `CHECK (held_kobo >= 0)`
+- `wallet_balances_pkey`: `PRIMARY KEY (wallet_id)`
+- `wallet_balances_wallet_id_fkey`: `FOREIGN KEY (wallet_id) REFERENCES wallets(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `wallet_balances_funded_idx`: `CREATE INDEX wallet_balances_funded_idx ON public.wallet_balances USING btree (wallet_id) WHERE ((available_kobo + held_kobo) > 0)`
+- `wallet_balances_pkey`: `CREATE UNIQUE INDEX wallet_balances_pkey ON public.wallet_balances USING btree (wallet_id)`
 
 ## wallet_controls
 

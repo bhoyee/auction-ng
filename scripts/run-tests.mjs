@@ -42,6 +42,8 @@ const buyerDetailDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex'
 const emailGroupsDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const expensesDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const financeOverviewDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
+// Ledger integrity checks read every wallet, so they get a database of their own.
+const walletLedgerDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const staffAdminDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const staffIdleDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const buyerIdleDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
@@ -89,6 +91,7 @@ try {
   await pool.query(`CREATE DATABASE "${emailGroupsDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${expensesDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${financeOverviewDatabaseName}"`);
+  await pool.query(`CREATE DATABASE "${walletLedgerDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${staffAdminDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${staffIdleDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${buyerIdleDatabaseName}"`);
@@ -141,6 +144,7 @@ const buyerDetailUrl = new URL(adminUrl);
 const emailGroupsUrl = new URL(adminUrl);
 const expensesUrl = new URL(adminUrl);
 const financeOverviewUrl = new URL(adminUrl);
+const walletLedgerUrl = new URL(adminUrl);
 const staffAdminUrl = new URL(adminUrl);
 const staffIdleUrl = new URL(adminUrl);
 const buyerIdleUrl = new URL(adminUrl);
@@ -191,6 +195,7 @@ buyerDetailUrl.pathname = `/${buyerDetailDatabaseName}`;
 emailGroupsUrl.pathname = `/${emailGroupsDatabaseName}`;
 expensesUrl.pathname = `/${expensesDatabaseName}`;
 financeOverviewUrl.pathname = `/${financeOverviewDatabaseName}`;
+walletLedgerUrl.pathname = `/${walletLedgerDatabaseName}`;
 purchaseUrl.pathname = `/${purchaseDatabaseName}`;
 topDealsUrl.pathname = `/${topDealsDatabaseName}`;
 const env = {
@@ -217,6 +222,7 @@ const env = {
   EMAIL_GROUPS_TEST_DATABASE_URL: emailGroupsUrl.href,
   EXPENSES_TEST_DATABASE_URL: expensesUrl.href,
   FINANCE_OVERVIEW_TEST_DATABASE_URL: financeOverviewUrl.href,
+  WALLET_LEDGER_TEST_DATABASE_URL: walletLedgerUrl.href,
   STAFF_ADMIN_TEST_DATABASE_URL: staffAdminUrl.href,
   STAFF_IDLE_TEST_DATABASE_URL: staffIdleUrl.href,
   BUYER_IDLE_TEST_DATABASE_URL: buyerIdleUrl.href,
@@ -338,6 +344,7 @@ for (const url of [
   emailGroupsUrl,
   expensesUrl,
   financeOverviewUrl,
+  walletLedgerUrl,
   feesUrl,
   prebidUrl,
   cancellationUrl,
