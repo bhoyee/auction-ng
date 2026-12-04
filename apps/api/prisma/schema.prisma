@@ -2510,6 +2510,22 @@ model WalletBalance {
   @@map("wallet_balances")
 }
 
+model WalletFreeze {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  walletId       String    @map("wallet_id") @db.Uuid
+  reason         String
+  frozenById     String    @map("frozen_by") @db.Uuid
+  frozenAt       DateTime  @default(now()) @map("frozen_at") @db.Timestamptz(3)
+  freezeKey      String    @unique(map: "wallet_freezes_freeze_key_key") @map("freeze_key") @db.VarChar(160)
+  unfrozenById   String?   @map("unfrozen_by") @db.Uuid
+  unfrozenAt     DateTime? @map("unfrozen_at") @db.Timestamptz(3)
+  unfreezeReason String?   @map("unfreeze_reason")
+  unfreezeKey    String?   @unique(map: "wallet_freezes_unfreeze_key_key") @map("unfreeze_key") @db.VarChar(160)
+
+  @@index([walletId, frozenAt(sort: Desc)], map: "wallet_freezes_wallet_idx")
+  @@map("wallet_freezes")
+}
+
 model LedgerFloat {
   id               Int      @id @db.SmallInt
   availableKobo    BigInt   @map("available_kobo")

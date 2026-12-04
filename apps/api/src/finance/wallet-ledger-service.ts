@@ -167,6 +167,7 @@ export class WalletLedgerService extends LotSetupBase {
     await this.staff.actor(tx, who, finance ? 'finance.read' : 'wallets.read');
     return {
       finance,
+      freeze: permissions.includes('wallets.freeze'),
       admin: user.role === 'admin',
       buyers: permissions.includes('buyers.read'),
     };
@@ -782,6 +783,11 @@ export class WalletLedgerService extends LotSetupBase {
           WHERE h.wallet_id = ${w.id}::uuid AND h.status = 'active'
           ORDER BY l.end_at NULLS LAST, h.created_at LIMIT 100`;
         const holdsHeld = holdRows.reduce((a, h) => a + h.amount_kobo, 0n);
+        const [freeze] = await tx.$queryRaw<
+          { frozen_at: Date; reason: string; by: string }[]
+        >`SELECT f.frozen_at, f.reason, u.name AS by FROM wallet_freezes f
+          JOIN users u ON u.id = f.frozen_by
+          WHERE f.wallet_id = ${w.id}::uuid AND f.unfrozen_at IS NULL`;
         const integrity = await this.latestRun(tx);
         const failedWallets =
           integrity?.checks.find((c) => c.key === 'balances')?.failed ?? [];
@@ -795,7 +801,13 @@ export class WalletLedgerService extends LotSetupBase {
             number: formatBuyerNumber(w.num),
             segment: w.segment,
           },
-          frozen: null,
+          frozen: freeze
+            ? {
+                since: freeze.frozen_at.toISOString(),
+                by: freeze.by,
+                reason: freeze.reason,
+              }
+            : null,
           topupAccount,
           availableKobo: n(w.available ?? 0n),
           heldKobo: n(w.held ?? holdsHeld),
@@ -831,7 +843,8 @@ export class WalletLedgerService extends LotSetupBase {
           can: {
             openBuyer: me.buyers,
             export: me.finance,
-            freeze: false,
+            freeze: me.freeze && !freeze,
+            unfreeze: me.freeze && Boolean(freeze),
             correct: false,
           },
         });

@@ -73,6 +73,9 @@ export const STAFF_PERMISSIONS = [
   // support and ops managers answer wallet questions with it. The float,
   // the full ledger and exports still need finance.read.
   'wallets.read',
+  // Freeze and unfreeze a buyer's wallet (Wallets and ledger part 2,
+  // 2026-12-04): admins and finance by default.
+  'wallets.freeze',
 ] as const;
 export type StaffPermission = (typeof STAFF_PERMISSIONS)[number];
 const staff = ['admin', 'manager', 'intake', 'warehouse', 'finance', 'support'];
@@ -133,6 +136,7 @@ const defaults: Record<string, readonly StaffPermission[]> = {
     'expenses.read',
     'expenses.record',
     'wallets.read',
+    'wallets.freeze',
   ],
 };
 export function staffPermissionsFor(

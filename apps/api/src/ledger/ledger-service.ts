@@ -27,6 +27,7 @@ import {
   WalletNotFoundError,
   LedgerInvariantError,
   InvalidLedgerInputError,
+  WalletFrozenError,
 } from './ledger-errors';
 
 type Tx = Prisma.TransactionClient;
@@ -48,6 +49,23 @@ export type LedgerReceipt = {
   createdAt: Date;
 };
 const MAX = BigInt(Number.MAX_SAFE_INTEGER);
+/**
+ * What a frozen wallet may still post (Wallets and ledger part 2, 2026-12-04).
+ * New holds (bids, pre-bids, withdrawal requests, fee reserves) and wallet
+ * charges are refused. Money coming in, outbid releases, settling holds that
+ * already exist and recording a transfer that already left the bank still
+ * post. Storage paid from the wallet at collection is allowed pending the
+ * owner's answer; existing holds settling is the same open question.
+ */
+export function frozenWalletAllows(command: {
+  operation: Operation;
+  reference: string;
+}) {
+  if (command.operation === 'hold') return false;
+  if (command.operation === 'debit')
+    return command.reference.startsWith('storage:wallet:');
+  return true;
+}
 const SYSTEM = {
   topup: 'system:payments-clearing',
   sale: 'system:sales-settlement',
@@ -578,6 +596,16 @@ export class LedgerService {
         >`SELECT id FROM wallets WHERE id=${command.walletId}::uuid FOR UPDATE`;
         if (locked.length !== 1)
           throw new WalletNotFoundError('Wallet not found.');
+        // Read under the wallet lock the freeze endpoint also takes, so a
+        // freeze and a new hold on one wallet can never both commit unseen.
+        if (
+          !frozenWalletAllows(command) &&
+          (await tx.walletFreeze.findFirst({
+            where: { walletId: command.walletId, unfrozenAt: null },
+            select: { id: true },
+          }))
+        )
+          throw new WalletFrozenError('The wallet is frozen.');
         const account = await this.accounts(tx, command.walletId);
         const before = await this.readBalances(tx, command.walletId);
         const bank = await this.bankFunds(command.walletId, tx);

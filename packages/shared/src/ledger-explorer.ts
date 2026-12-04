@@ -477,12 +477,36 @@ export const walletPageSchema = z
         openBuyer: z.boolean(),
         export: z.boolean(),
         freeze: z.boolean(),
+        unfreeze: z.boolean(),
         correct: z.boolean(),
       })
       .strict(),
   })
   .strict();
 export type WalletPage = z.infer<typeof walletPageSchema>;
+
+/**
+ * Freeze or unfreeze one buyer's wallet (Wallets and ledger part 2,
+ * 2026-12-04). The reason is for staff and the audit log; the buyer's email
+ * never includes it.
+ */
+export const WALLET_FREEZE_REASON_MIN = 10;
+export const WALLET_FREEZE_REASON_MAX = 500;
+export const walletFreezeInputSchema = z
+  .object({
+    reason: z
+      .string()
+      .trim()
+      .min(WALLET_FREEZE_REASON_MIN, 'Give a reason of at least 10 characters.')
+      .max(WALLET_FREEZE_REASON_MAX, 'Keep the reason under 500 characters.'),
+    idempotencyKey: z.uuid(),
+  })
+  .strict();
+export type WalletFreezeInput = z.infer<typeof walletFreezeInputSchema>;
+export const walletFreezeResultSchema = z
+  .object({ id: z.uuid(), message: z.string() })
+  .strict();
+export type WalletFreezeResult = z.infer<typeof walletFreezeResultSchema>;
 
 /** Entries export: the current filters, as CSV, made in the background. */
 export const LEDGER_EXPORT_MAX_ROWS = 1_000_000;

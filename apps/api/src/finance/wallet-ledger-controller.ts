@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Get,
   Headers,
@@ -13,6 +14,7 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiBody,
   ApiHeader,
   ApiOkResponse,
   ApiOperation,
@@ -30,6 +32,7 @@ import {
   type AuthRequest,
 } from '../auth/auth-guard';
 import { LedgerIntegrityService } from './ledger-integrity-service';
+import { WalletFreezeService } from './wallet-freeze-service';
 import { WalletLedgerService } from './wallet-ledger-service';
 
 const doc = (schema: z.ZodType) => ({
@@ -40,8 +43,8 @@ const identity = (req: AuthRequest) => {
   return req.identity;
 };
 
-// Finance › Wallets and ledger (owner mockups, 2026-12-03). Read-only: no
-// endpoint here changes the ledger.
+// Finance › Wallets and ledger (owner mockups, 2026-12-03). No endpoint here
+// writes ledger entries; freezing only stops new holds and charges.
 @ApiTags('Finance')
 @ApiBearerAuth()
 @ApiHeader({ name: 'X-Device-Id', required: true })
@@ -123,7 +126,42 @@ export class WalletLedgerController {
 export class WalletPageController {
   constructor(
     @Inject(WalletLedgerService) private readonly ledger: WalletLedgerService,
+    @Inject(WalletFreezeService) private readonly freezes: WalletFreezeService,
   ) {}
+
+  @Post(':id/freeze')
+  @HttpCode(200)
+  @Capabilities('wallets.freeze')
+  @ApiBody(doc(shapes.walletFreezeInputSchema))
+  @ApiOperation({
+    summary:
+      'Freeze a buyer’s wallet (MONEY CHANGE): no new bids, pre-bids, Buy Now or withdrawals; withdrawals not yet sent to Paystack are stopped and returned. Top-ups, outbid releases, wins already held and storage still post. Audited; the buyer gets a service email without the reason. Idempotent on the request key.',
+  })
+  @ApiOkResponse(doc(shapes.walletFreezeResultSchema))
+  freeze(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.freezes.freeze(identity(req), id, body);
+  }
+
+  @Post(':id/unfreeze')
+  @HttpCode(200)
+  @Capabilities('wallets.freeze')
+  @ApiBody(doc(shapes.walletFreezeInputSchema))
+  @ApiOperation({
+    summary:
+      'Unfreeze a buyer’s wallet with a reason. Audited; the buyer gets a service email. Idempotent on the request key.',
+  })
+  @ApiOkResponse(doc(shapes.walletFreezeResultSchema))
+  unfreeze(
+    @Req() req: AuthRequest,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.freezes.unfreeze(identity(req), id, body);
+  }
 
   @Get(':id')
   @ApiOperation({

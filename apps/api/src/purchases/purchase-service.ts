@@ -20,6 +20,7 @@ import {
 } from '@auction-ng/shared';
 import type { Purchase, Prisma } from '../generated/prisma/client';
 import { LedgerService } from '../ledger/ledger-service';
+import { WalletFrozenError } from '../ledger/ledger-errors';
 import { BidService } from '../bids/bid-service';
 import type {
   PaymentProvider,
@@ -97,6 +98,17 @@ export class PurchaseService {
               );
             return previous;
           }
+          // A frozen wallet can't start Buy Now by any method: a card or
+          // transfer checkout is credited to the wallet and charged from it.
+          // A share lock on the wallet serialises this with a freeze.
+          await tx.$queryRaw`SELECT id FROM wallets WHERE id=${wallet.id}::uuid FOR SHARE`;
+          if (
+            await tx.walletFreeze.findFirst({
+              where: { walletId: wallet.id, unfrozenAt: null },
+              select: { id: true },
+            })
+          )
+            throw new WalletFrozenError('The wallet is frozen.');
           await requirePurchaseUnlock(tx, identity.sessionId);
           const lot = await tx.lot.findUnique({ where: { id: lotId } });
           if (

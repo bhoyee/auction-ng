@@ -840,6 +840,71 @@ export class WithdrawalService {
       return safe(updated);
     });
   }
+  /**
+   * Freezing a wallet (Wallets and ledger part 2) stops its withdrawals that
+   * haven't been sent to Paystack: awaiting review, or queued and not yet
+   * attempted. The money goes back to available and the buyer is told it was
+   * declined. Runs inside the freeze transaction, which already holds the
+   * wallet lock; the sender only claims a queued row whose attempt is unset,
+   * so it can never send one stopped here. Sent withdrawals settle normally.
+   */
+  async stopForFreezeInTransaction(
+    tx: Prisma.TransactionClient,
+    walletId: string,
+    freezeId: string,
+    actorId: string,
+  ) {
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM withdrawals
+      WHERE wallet_id = ${walletId}::uuid AND status IN ('review', 'queued')
+        AND attempted_at IS NULL AND payout_id IS NULL
+        -- No reservation means no money held: leave it for finance review
+        -- rather than block the freeze.
+        AND hold_id IS NOT NULL
+      ORDER BY id FOR UPDATE`;
+    let returnedKobo = 0n;
+    for (const { id } of rows) {
+      const row = await tx.withdrawal.findUniqueOrThrow({ where: { id } });
+      const holdId = row.holdId;
+      if (!holdId) continue;
+      await this.ledger.releaseInTransaction(tx, {
+        walletId,
+        holdId,
+        idempotencyKey: `withdraw:freeze:${id}`,
+        reference: `withdraw:freeze:${id}`,
+      });
+      const updated = await tx.withdrawal.update({
+        where: { id },
+        data: {
+          status: 'rejected',
+          settledFeeKobo: 0n,
+          returnedKobo: row.totalKobo,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId,
+          action: 'withdrawal.stopped_by_freeze',
+          entityType: 'withdrawal',
+          entityId: id,
+          beforeCiphertext: encryptPii(
+            JSON.stringify({
+              status: row.status,
+              totalKobo: String(row.totalKobo),
+            }),
+            'audit',
+          ),
+          afterCiphertext: encryptPii(
+            JSON.stringify({ status: 'rejected', freezeId }),
+            'audit',
+          ),
+        },
+      });
+      await this.notify(tx, updated, 'rejected', 0n);
+      returnedKobo += row.totalKobo;
+    }
+    return { count: rows.length, returnedKobo };
+  }
   async history(userId: string, limit: number, cursor?: string) {
     let anchor: { at: string; id: string; owner: string } | undefined;
     if (cursor) {

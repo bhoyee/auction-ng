@@ -6,6 +6,10 @@ export class InvalidRefundError extends LedgerError {}
 export class WalletNotFoundError extends LedgerError {}
 export class LedgerInvariantError extends LedgerError {}
 export class InvalidLedgerInputError extends LedgerError {}
+/** Finance froze the wallet: no new holds and no wallet charges but storage. */
+export class WalletFrozenError extends LedgerError {}
+export const WALLET_FROZEN_MESSAGE =
+  'Your wallet is on hold while our team reviews it. Contact support for help.';
 
 export function ledgerHttpError(
   error: unknown,
@@ -15,6 +19,12 @@ export function ledgerHttpError(
       status: 404,
       code: 'WALLET_NOT_FOUND',
       message: 'Open your wallet to view its balance and history.',
+    };
+  if (error instanceof WalletFrozenError)
+    return {
+      status: 423,
+      code: 'WALLET_FROZEN',
+      message: WALLET_FROZEN_MESSAGE,
     };
   if (error instanceof InsufficientFundsError)
     return {
