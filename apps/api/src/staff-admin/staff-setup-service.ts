@@ -465,14 +465,21 @@ export class StaffSetupService {
       audit: 'audit.read',
       trash: 'records.archive',
     };
-    // Some staff open part of a page: the pickup view of an invoice, or only
-    // the company details.
-    const partial: Partial<Record<typeof v.page, StaffPermission>> = {
-      invoices: 'pickup.manage',
-      finance: 'company.manage',
+    // Some staff open part of a page: the pickup view of an invoice, only
+    // the company details, or only Refunds and payouts.
+    const partial: Partial<Record<typeof v.page, StaffPermission[]>> = {
+      invoices: ['pickup.manage'],
+      finance: [
+        'company.manage',
+        'refunds.manage',
+        'withdrawals.manage',
+        'refunds.request',
+      ],
     };
     const wanted = mapping[v.page];
-    const other = partial[v.page];
+    const other =
+      partial[v.page]?.find((p) => access.permissions.includes(p)) ??
+      partial[v.page]?.[0];
     const permission =
       wanted && !access.permissions.includes(wanted) && other
         ? other

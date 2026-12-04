@@ -1056,8 +1056,12 @@ export function AdminDashboard({
         section !== 'batches' &&
         section !== 'buyers' &&
         section !== 'invoices' &&
-        // Wallets and ledger and the wallet page have their own headings.
-        !(section === 'finance' && (tab === 'ledger' || tab === 'wallet')) && (
+        // Wallets and ledger, the wallet page and Refunds and payouts have
+        // their own headings.
+        !(
+          section === 'finance' &&
+          (tab === 'ledger' || tab === 'wallet' || tab === 'withdrawals')
+        ) && (
           <StaffHeading title={title} description={descriptions[section]}>
             {section === 'pickup' && can('pickup.manage') && (
               <StaffPickupDeskAction

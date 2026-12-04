@@ -531,6 +531,15 @@
   gap: 10px;
   padding-bottom: 16px;
 }
+/* Desktop note box matches the panel's 14px text; phones keep 16px so iOS
+   doesn't zoom on focus. */
+@media (min-width: 768px) {
+  .lv-rp-actions textarea {
+    min-height: 64px;
+    font-size: 14px;
+    line-height: 20px;
+  }
+}
 .lv-rp-buttons {
   display: flex;
   flex-wrap: wrap;
