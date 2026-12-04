@@ -22,7 +22,9 @@ let sends = 0,
   timeout = false,
   setupBlocked = false,
   // Our Paystack balance for transfers (Refunds and payouts, 2026-12-04).
-  paystackBalance = 1_000_000_000_000;
+  paystackBalance = 1_000_000_000_000,
+  // Runs inside the fake transfer call, for tests that act mid-send.
+  onSend: ((reference: string) => Promise<void>) | null = null;
 beforeAll(async () => {
   const url =
     process.env.WITHDRAWALS_TEST_DATABASE_URL ??
@@ -71,7 +73,10 @@ beforeAll(async () => {
     },
     async sendPayout(input) {
       sends++;
+      await onSend?.(input.reference);
       if (setupBlocked) throw new PayoutSetupError();
+      // Paystack debits our balance when the transfer is created.
+      paystackBalance -= input.amountKobo + 1000;
       transfers.set(input.reference, {
         ...input,
         status: 'pending',
@@ -1186,7 +1191,10 @@ it('recovers a crash before provider submission using the original reference', a
   expect(sends - before).toBe(1);
   expect((await service.get(f.user.id, draft.id)).status).toBe('pending');
 });
-it('does not guess stamp-duty refunds when the provider fee breakdown is ambiguous', async () => {
+// Owner rule (2026-12-04): a failed ₦10,000+ transfer gives back what
+// Paystack returned at once; the ₦50 stamp duty waits apart until finance
+// confirms what Paystack did with it. GiddyDeal never pays it.
+async function failedLevyWithdrawal(feeKept: number, status = 'reversed') {
   const f = await fixture();
   await ledger.topup(
     {
@@ -1214,12 +1222,233 @@ it('does not guess stamp-duty refunds when the provider fee breakdown is ambiguo
     }),
     transfer = transfers.get(row.reference);
   if (!transfer) throw Error('Missing transfer');
+  transfer.status = status;
+  transfer.feeKobo = feeKept;
+  await service.process(draft.id);
+  return { f, id: draft.id };
+}
+async function levyFinance() {
+  const email = randomUUID() + '@example.test';
+  return ledger.db.user.create({
+    data: {
+      name: 'Synthetic finance',
+      role: 'finance',
+      emailHash: hashPii(email, 'email'),
+      emailCiphertext: encryptPii(email, 'email'),
+    },
+  });
+}
+it('returns a failed ₦10,000 transfer at once and sets only the ₦50 stamp duty apart', async () => {
+  const { f, id } = await failedLevyWithdrawal(0);
+  // ₦20,000 funded; ₦10,000 + ₦25 fee + ₦50 duty set aside, then failed.
+  expect(await ledger.balances(f.wallet.id)).toMatchObject({
+    availableKobo: 1995000n,
+    heldKobo: 5000n,
+  });
+  const row = await ledger.db.withdrawal.findUniqueOrThrow({ where: { id } });
+  expect(row).toMatchObject({
+    status: 'reversed',
+    levyStatus: 'waiting',
+    settledFeeKobo: 0n,
+    returnedKobo: 1002500n,
+  });
+  expect(row.levyHoldId).not.toBeNull();
+  // The buyer is told about the ₦50.
+  const notice = await ledger.db.notification.findFirstOrThrow({
+    where: { reference: `withdrawal:${id}:reversed` },
+  });
+  expect(notice).toBeTruthy();
+  // Processing the same failure again moves nothing.
+  await service.process(id);
+  expect((await ledger.balances(f.wallet.id)).heldKobo).toBe(5000n);
+  const finance = await levyFinance();
+  await expect(
+    service.settleLevy(f.user.id, id, 'returned', 'Mine'),
+  ).rejects.toThrow();
+  // Five clicks at once return the ₦50 exactly once.
+  await Promise.allSettled(
+    Array.from({ length: 5 }, () =>
+      service.settleLevy(finance.id, id, 'returned', 'Credited back 5 Dec'),
+    ),
+  );
+  expect(await ledger.balances(f.wallet.id)).toMatchObject({
+    availableKobo: 2000000n,
+    heldKobo: 0n,
+  });
+  expect(
+    await ledger.db.withdrawal.findUniqueOrThrow({ where: { id } }),
+  ).toMatchObject({ levyStatus: 'returned', returnedKobo: 1007500n });
+  expect(
+    await ledger.db.auditLog.count({
+      where: { entityId: id, action: 'withdrawal.levy_returned' },
+    }),
+  ).toBe(1);
+  expect(
+    await ledger.db.notification.count({
+      where: { reference: `withdrawal:${id}:levy_returned` },
+    }),
+  ).toBe(1);
+  // Settled once: the other answer is refused and nothing moves.
+  await expect(
+    service.settleLevy(finance.id, id, 'kept', 'Changed mind'),
+  ).rejects.toThrow('no stamp duty waiting');
+  expect((await ledger.balances(f.wallet.id)).availableKobo).toBe(2000000n);
+  // The database refuses to move it backwards too.
+  await expect(
+    ledger.db.withdrawal.update({
+      where: { id },
+      data: { levyStatus: 'waiting' },
+    }),
+  ).rejects.toThrow();
+});
+it('lets the buyer bear the ₦50 when Paystack kept it, and only Paystack’s own fee blocks a retry', async () => {
+  // Paystack reports ₦75 kept: ₦25 fee + ₦50 duty. The fee is settled now;
+  // the ₦50 still waits for finance.
+  const { f, id } = await failedLevyWithdrawal(7500, 'failed');
+  expect(await ledger.balances(f.wallet.id)).toMatchObject({
+    availableKobo: 1992500n,
+    heldKobo: 5000n,
+  });
+  const finance = await levyFinance();
+  await expect(service.retry(finance.id, id, 'Again')).rejects.toThrow(
+    'money is back',
+  );
+  await service.settleLevy(finance.id, id, 'kept', 'Not in balance history');
+  await service.settleLevy(finance.id, id, 'kept', 'Not in balance history');
+  expect(await ledger.balances(f.wallet.id)).toMatchObject({
+    availableKobo: 1992500n,
+    heldKobo: 0n,
+  });
+  expect(
+    await ledger.db.withdrawal.findUniqueOrThrow({ where: { id } }),
+  ).toMatchObject({
+    levyStatus: 'kept',
+    settledFeeKobo: 7500n,
+    returnedKobo: 1000000n,
+  });
+  // With Paystack keeping none of its fee, a retry is allowed while the ₦50
+  // is still being settled.
+  const other = await failedLevyWithdrawal(0);
+  const retry = await service.retry(finance.id, other.id, 'Bank was down');
+  expect(retry).toMatchObject({ status: 'queued', retryOfId: other.id });
+  expect(await ledger.balances(other.f.wallet.id)).toMatchObject({
+    availableKobo: 1995000n - 1007500n,
+    heldKobo: 1007500n + 5000n,
+  });
+});
+it('keeps the ₦50 with a reversed sent transfer until finance settles it', async () => {
+  const f = await fixture();
+  await ledger.topup(
+    {
+      walletId: f.wallet.id,
+      amountKobo: 1000000n,
+      idempotencyKey: randomUUID(),
+      reference: randomUUID(),
+    },
+    'bank',
+  );
+  const draft = await service.start(f.user.id, f.session.id, {
+    bankId: f.account.id,
+    amountKobo: 1000000,
+    acceptedTotalKobo: 1007500,
+    password: 'Example-password-384!',
+    idempotencyKey: randomUUID(),
+  });
+  await service.confirm(f.user.id, f.session.id, {
+    id: draft.id,
+    code: await codeFor(draft.id),
+  });
+  await service.process(draft.id);
+  const row = await ledger.db.withdrawal.findUniqueOrThrow({
+      where: { id: draft.id },
+    }),
+    transfer = transfers.get(row.reference);
+  if (!transfer) throw Error('Missing transfer');
+  transfer.status = 'success';
+  transfer.feeKobo = 7500;
+  await service.process(draft.id);
+  expect((await ledger.balances(f.wallet.id)).availableKobo).toBe(992500n);
   transfer.status = 'reversed';
   transfer.feeKobo = 0;
-  await expect(service.process(draft.id)).rejects.toThrow();
-  expect((await ledger.balances(f.wallet.id)).heldKobo).toBe(1007500n);
+  await service.process(draft.id);
+  expect(await ledger.balances(f.wallet.id)).toMatchObject({
+    availableKobo: 1995000n,
+    heldKobo: 0n,
+  });
+  expect(
+    await ledger.db.withdrawal.findUniqueOrThrow({ where: { id: draft.id } }),
+  ).toMatchObject({ levyStatus: 'waiting', levyHoldId: null });
+  const finance = await levyFinance();
+  await Promise.allSettled([
+    service.settleLevy(finance.id, draft.id, 'returned', 'Credited back'),
+    service.settleLevy(finance.id, draft.id, 'returned', 'Credited back'),
+  ]);
+  expect((await ledger.balances(f.wallet.id)).availableKobo).toBe(2000000n);
 });
 
+it('settles a failed ₦10,000 transfer on a wallet frozen after it was sent', async () => {
+  const f = await fixture();
+  await ledger.topup(
+    {
+      walletId: f.wallet.id,
+      amountKobo: 1000000n,
+      idempotencyKey: randomUUID(),
+      reference: randomUUID(),
+    },
+    'bank',
+  );
+  const draft = await service.start(f.user.id, f.session.id, {
+    bankId: f.account.id,
+    amountKobo: 1000000,
+    acceptedTotalKobo: 1007500,
+    password: 'Example-password-384!',
+    idempotencyKey: randomUUID(),
+  });
+  await service.confirm(f.user.id, f.session.id, {
+    id: draft.id,
+    code: await codeFor(draft.id),
+  });
+  await service.process(draft.id);
+  const finance = await levyFinance();
+  await ledger.db.walletFreeze.create({
+    data: {
+      walletId: f.wallet.id,
+      reason: 'Synthetic freeze after the transfer left',
+      frozenById: finance.id,
+      freezeKey: randomUUID(),
+    },
+  });
+  const row = await ledger.db.withdrawal.findUniqueOrThrow({
+      where: { id: draft.id },
+    }),
+    transfer = transfers.get(row.reference);
+  if (!transfer) throw Error('Missing transfer');
+  transfer.status = 'failed';
+  transfer.feeKobo = 0;
+  await service.process(draft.id);
+  expect(
+    await ledger.db.withdrawal.findUniqueOrThrow({ where: { id: draft.id } }),
+  ).toMatchObject({ status: 'failed', levyStatus: 'waiting' });
+  expect(await ledger.balances(f.wallet.id)).toMatchObject({
+    availableKobo: 1995000n,
+    heldKobo: 5000n,
+  });
+  // A frozen wallet still refuses new holds of any other kind.
+  await expect(
+    ledger.hold({
+      walletId: f.wallet.id,
+      amountKobo: 100n,
+      holdId: randomUUID(),
+      idempotencyKey: randomUUID(),
+      reference: 'bid:' + randomUUID(),
+    }),
+  ).rejects.toThrow('frozen');
+  await service.settleLevy(finance.id, draft.id, 'kept', 'Paystack kept it');
+  expect(await ledger.balances(f.wallet.id)).toMatchObject({
+    availableKobo: 1995000n,
+    heldKobo: 0n,
+  });
+});
 it('requires an enrolled authenticator after withdrawal email verification and preserves exactly-once holds under concurrent retries', async () => {
   const { newTotpSecret, totpCode } = await import('../src/auth/staff-crypto');
   const f = await fixture(),
@@ -2044,6 +2273,92 @@ describe('Refunds and payouts: withdrawal approval (owner 2026-12-04)', () => {
       paystackBalance = 1_000_000_000_000;
       (service as unknown as { balanceCache?: unknown }).balanceCache =
         undefined;
+    }
+  });
+  it('never lets two payouts pass a balance that covers only one', async () => {
+    const a = await fixture(),
+      b = await fixture();
+    const [ra, rb] = [await confirmed(a), await confirmed(b)];
+    // Each needs ₦1,010; ₦1,500 covers one. Paystack debits on send.
+    paystackBalance = 150_000;
+    try {
+      const before = sends;
+      await Promise.all([service.process(ra.id), service.process(rb.id)]);
+      expect(sends - before).toBe(1);
+      const rows = await ledger.db.withdrawal.findMany({
+        where: { id: { in: [ra.id, rb.id] } },
+      });
+      expect(
+        rows.filter((r) => r.processingIssue === 'low_balance'),
+      ).toHaveLength(1);
+      expect(rows.filter((r) => r.attemptedAt !== null)).toHaveLength(1);
+    } finally {
+      paystackBalance = 1_000_000_000_000;
+    }
+  });
+  it('commits the claim before calling Paystack, so a sent payout never looks unsent', async () => {
+    const f = await fixture(),
+      row = await confirmed(f);
+    let seen: { status: string; attemptedAt: Date | null } | null = null;
+    onSend = async (reference) => {
+      // While the send is in flight, another connection already sees the
+      // payout as attempted: a rollback of the send transaction can't undo it.
+      seen = await ledger.db.withdrawal.findFirst({
+        where: { reference },
+        select: { status: true, attemptedAt: true },
+      });
+    };
+    try {
+      const before = sends;
+      await service.process(row.id);
+      expect(seen).toMatchObject({ status: 'processing' });
+      expect(seen?.attemptedAt).not.toBeNull();
+      const after = await ledger.db.withdrawal.findUniqueOrThrow({
+        where: { id: row.id },
+      });
+      expect(after.status).not.toBe('queued');
+      expect(after.attemptedAt).not.toBeNull();
+      // Processing again verifies by reference; it never sends twice.
+      onSend = null;
+      await service.process(row.id);
+      expect(sends - before).toBe(1);
+    } finally {
+      onSend = null;
+    }
+  });
+  it('counts the ₦50 stamp duty when checking our Paystack balance', async () => {
+    const f = await fixture();
+    await ledger.topup(
+      {
+        walletId: f.wallet.id,
+        amountKobo: 1000000n,
+        idempotencyKey: randomUUID(),
+        reference: randomUUID(),
+      },
+      'bank',
+    );
+    const draft = await service.start(f.user.id, f.session.id, {
+      bankId: f.account.id,
+      amountKobo: 1000000,
+      acceptedTotalKobo: 1007500,
+      password: 'Example-password-384!',
+      idempotencyKey: randomUUID(),
+    });
+    await service.confirm(f.user.id, f.session.id, {
+      id: draft.id,
+      code: await codeFor(draft.id),
+    });
+    // ₦10,025 covers amount and fee but not the ₦50.
+    paystackBalance = 1002500;
+    try {
+      await service.process(draft.id);
+      expect(
+        await ledger.db.withdrawal.findUniqueOrThrow({
+          where: { id: draft.id },
+        }),
+      ).toMatchObject({ status: 'queued', processingIssue: 'low_balance' });
+    } finally {
+      paystackBalance = 1_000_000_000_000;
     }
   });
   it('caps a buyer at the daily limit across several withdrawals', async () => {

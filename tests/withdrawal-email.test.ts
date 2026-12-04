@@ -45,3 +45,31 @@ it('explains cancellation without claiming a bank transfer or charging a fee', (
   expect(mail.Text).toContain('No withdrawal fees were charged');
   expect(mail.Text).not.toContain('has been sent');
 });
+it('explains the ₦50 stamp duty set apart after a failed transfer, and how it settled', () => {
+  const failed = withdrawalEmail({
+    ...input,
+    status: 'failed',
+    amountKobo: 2000000,
+    feeKobo: 0,
+    returnedKobo: 2002500,
+    levyHeldKobo: 5000,
+  });
+  expect(failed.Text).toContain('₦20,025');
+  expect(failed.Text).toContain('₦50 government stamp duty is set aside');
+  const back = withdrawalEmail({
+    ...input,
+    status: 'levy_returned',
+    feeKobo: 0,
+    returnedKobo: 5000,
+  });
+  expect(back.Subject).toContain('stamp duty is back in your wallet');
+  expect(back.Text).toContain('Paystack returned the ₦50');
+  const kept = withdrawalEmail({
+    ...input,
+    status: 'levy_kept',
+    feeKobo: 5000,
+    returnedKobo: 0,
+  });
+  expect(kept.Text).toContain('Paystack kept the ₦50');
+  expect(kept.Text).toContain('can’t be refunded');
+});

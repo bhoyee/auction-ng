@@ -19,7 +19,7 @@ const names: Record<Role, string> = {
 let backend: ChildProcess;
 let api = '';
 let sessions: Record<Role, Session>;
-let refs: { phone: string; payout: string };
+let refs: { phone: string; payout: string; levy: string };
 
 test.beforeAll(async () => {
   test.setTimeout(240_000);
@@ -229,6 +229,51 @@ test('finance can’t approve refunds; an admin sees the warning and approves on
   await expect(page.locator('.lv-rp-notice')).toContainText('Refund approved');
   await expect(detail).toContainText('Paid to wallet');
   await expect(detail.getByRole('button', { name: /Approve/ })).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
+test('finance settles the ₦50 stamp duty of a failed transfer once, with a note', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  const problems = await open(page, '/finance/refunds-payouts', 'finance');
+  await page.getByRole('tab', { name: /Failed/ }).click({ timeout: 60_000 });
+  const row = page.locator('.lv-rp-row').filter({ hasText: 'Bola Ade' });
+  await expect(row).toContainText('₦50 stamp duty to settle');
+  await row.click();
+  await expect(page).toHaveURL(
+    new RegExp('/finance/refunds-payouts/' + refs.levy),
+  );
+  const detail = page.locator('.lv-rp-detail');
+  const card = detail.locator('.lv-rp-levy');
+  await expect(card).toContainText('₦50 stamp duty to settle');
+  await expect(card).toContainText('set aside in their wallet');
+  await expect(detail).toContainText('₦20,025 is back in the buyer’s wallet');
+  const give = detail.getByRole('button', {
+    name: '₦50 came back: give it to the buyer',
+  });
+  await expect(give).toBeDisabled();
+  await expect(
+    detail.getByRole('button', { name: 'Paystack kept the ₦50' }),
+  ).toBeVisible();
+  await shot(page, 'admin-levy-1440');
+  await page.setViewportSize({ width: 360, height: 800 });
+  await shot(page, 'admin-levy-360');
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await detail
+    .getByLabel('Note (required)')
+    .fill('Paystack balance history shows the ₦50 credited back');
+  await give.click();
+  await expect(page.locator('.lv-rp-notice')).toContainText(
+    'The ₦50 is back in the buyer’s wallet',
+  );
+  await expect(card).toContainText('₦50 stamp duty returned to the buyer');
+  await expect(card).toContainText('Recorded by Ngozi Eze');
+  await expect(
+    detail.getByRole('button', { name: /came back|kept the/ }),
+  ).toHaveCount(0);
+  await expect(row).not.toContainText('to settle');
   expect(problems).toEqual([]);
 });
 
