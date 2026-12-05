@@ -32,10 +32,42 @@ export function createReconciliationClient(
   return {
     days: async (query: { cursor?: string; limit?: number } = {}) =>
       s.reconciliationDaysPageSchema.parse(await json('/days', query)),
-    day: async (day: string, query: { cursor?: string } = {}) =>
+    day: async (
+      day: string,
+      query: { cursor?: string; tab?: 'open' | 'resolved' } = {},
+    ) =>
       s.reconciliationDayDetailSchema.parse(
         await json('/days/' + encodeURIComponent(day), query),
       ),
+    month: async (month: string) =>
+      s.reconciliationMonthSchema.parse(
+        await json('/months/' + encodeURIComponent(month)),
+      ),
+    /** The photo or PDF attached to an explanation. */
+    attachment: async (id: string) => {
+      const response = await fetch(
+        new URL(
+          '/admin/finance/reconciliation/exceptions/' +
+            encodeURIComponent(id) +
+            '/attachment',
+          baseUrl,
+        ),
+        {
+          headers: {
+            Authorization: `Bearer ${credentials.accessToken}`,
+            'X-Device-Id': credentials.deviceId,
+          },
+          cache: 'no-store',
+        },
+      );
+      if (!response.ok) throw await apiErrorFromResponse(response);
+      return response.blob();
+    },
+    correct: (body: s.ReconciliationCorrectInput) => change('/correct', body),
+    refund: (body: s.ReconciliationRefundInput) => change('/refund', body),
+    checkRefund: (body: s.ReconciliationItemInput) =>
+      change('/refund/check', body),
+    sync: (body: s.ReconciliationItemInput) => change('/sync', body),
     check: (body: s.ReconciliationCheckInput) => change('/check', body),
     explain: (body: s.ReconciliationExplainInput) => change('/explain', body),
     apply: (body: s.ReconciliationApplyInput) => change('/apply', body),

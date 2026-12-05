@@ -471,6 +471,53 @@ export class PaystackProvider implements PaymentProvider {
     }
     throw new ServiceUnavailableException('Reconciliation page limit reached.');
   }
+  private refund(raw: unknown) {
+    const value = z
+      .object({
+        id: z.union([z.number().int(), z.string()]),
+        status: z.string().max(40),
+        amount: kobo,
+      })
+      .parse(raw);
+    return {
+      id: String(value.id),
+      status: value.status.replace('-', '_'),
+      amountKobo: value.amount,
+    };
+  }
+  async refundPayment(input: { reference: string; note: string }) {
+    return this.refund(
+      await this.request('/refund', {
+        transaction: input.reference,
+        merchant_note: input.note.slice(0, 200),
+      }),
+    );
+  }
+  async getRefund(id: string) {
+    if (!/^\d{1,20}$/.test(id)) return null;
+    const raw = await this.request(`/refund/${id}`, undefined, true);
+    return raw === null ? null : this.refund(raw);
+  }
+  async findRefunds(reference: string) {
+    const payment = await this.request(
+      `/transaction/verify/${encodeURIComponent(reference)}`,
+      undefined,
+      true,
+    );
+    if (payment === null) return [];
+    const { id } = z
+      .object({ id: z.union([z.number().int(), z.string()]) })
+      .parse(payment);
+    const query = new URLSearchParams({
+      transaction: String(id),
+      perPage: '50',
+    });
+    return z
+      .array(z.unknown())
+      .max(50)
+      .parse(await this.request(`/refund?${query}`))
+      .map((row) => this.refund(row));
+  }
   /** Withdrawal transfers Paystack created in [from, to), any status. */
   async listPayouts(from: Date, to: Date) {
     const result: string[] = [];

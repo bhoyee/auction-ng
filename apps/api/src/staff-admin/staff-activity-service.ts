@@ -393,6 +393,69 @@ export class StaffActivityService {
         },
       };
     }
+    // Reconciliation redesign (2026-12-05): a day that couldn't be checked
+    // after three tries, unless a later check has passed since.
+    if (kind === 'reconciliation.failed') {
+      const d = await tx.reconciliationDay.findUnique({
+        where: { id },
+        select: { day: true, status: true, failedAt: true, checkedAt: true },
+      });
+      if (
+        !d?.failedAt ||
+        d.status === 'closed' ||
+        (d.checkedAt && d.checkedAt > d.failedAt)
+      )
+        return;
+      const day = d.day.toISOString().slice(0, 10);
+      return {
+        permission: 'finance.read',
+        message: {
+          title: 'Couldn’t check Paystack payments',
+          description: (
+            'Paystack couldn’t be reached after three tries for ' +
+            new Date(day + 'T12:00:00.000Z').toLocaleDateString('en-NG', {
+              day: 'numeric',
+              month: 'short',
+              year: 'numeric',
+              timeZone: 'Africa/Lagos',
+            }) +
+            '. It keeps trying; you can also press Run again in Reconciliation.'
+          ).slice(0, 300),
+          href: '/?section=finance&tab=reconciliation&day=' + day,
+        },
+      };
+    }
+    // Monday's summary of the week before (Monday to Sunday, Lagos).
+    if (kind === 'reconciliation.weekly') {
+      const today = new Date(Date.now() + 3_600_000).toISOString().slice(0, 10);
+      const from = new Date(
+        Date.parse(today + 'T00:00:00.000Z') - 7 * 86_400_000,
+      );
+      const to = new Date(Date.parse(today + 'T00:00:00.000Z'));
+      const [week, open] = await Promise.all([
+        tx.reconciliationDay.groupBy({
+          by: ['status'],
+          where: { day: { gte: from, lt: to } },
+          _count: true,
+        }),
+        tx.reconciliationDay.aggregate({
+          where: { status: { not: 'closed' } },
+          _sum: { openKobo: true },
+        }),
+      ]);
+      const closed = week.find((w) => w.status === 'closed')?._count ?? 0;
+      return {
+        permission: 'finance.read',
+        message: {
+          title: 'Reconciliation: last week',
+          description: (
+            `${closed} of 7 days closed, ${7 - closed} still open. ` +
+            `${formatNaira(Number(open._sum.openKobo ?? 0n))} still to reconcile.`
+          ).slice(0, 300),
+          href: '/?section=finance&tab=reconciliation',
+        },
+      };
+    }
     // Ledger integrity (2026-12-03): admins and finance hear when an hourly
     // check fails, at most once a Lagos day (the event's source key).
     if (kind === 'ledger.integrity') {
