@@ -75,13 +75,17 @@ describe('field checks as the buyer leaves a field', () => {
     ['', null],
     ['08031234567', null],
     ['09161234567', null],
-    ['4439855520', 'A Nigerian mobile number has 11 digits. You have 10.'],
-    ['0803123', 'A Nigerian mobile number has 11 digits. You have 7.'],
-    ['04439855520', expect.stringMatching(/isn’t a valid Nigerian/)],
-    ['08231234567', expect.stringMatching(/isn’t a valid Nigerian/)],
-    ['0803-123456', 'Use numbers only, for example 08031234567.'],
+    ['07011234567', null],
+    ['07111234567', null],
+    ['07211234567', null],
+    ['07311234567', 'Invalid Nigerian mobile number'],
+    ['4439855520', 'Invalid Nigerian mobile number'],
+    ['0803123', 'Invalid Nigerian mobile number'],
+    ['04439855520', 'Invalid Nigerian mobile number'],
+    ['08231234567', 'Invalid Nigerian mobile number'],
+    ['0803-123456', 'Invalid Nigerian mobile number'],
   ])('phone %j', (value, expected) => {
-    expect(phoneFieldProblem(value)).toEqual(expected);
+    expect(phoneFieldProblem(value)).toBe(expected);
   });
   it.each([
     ['', false],
@@ -90,7 +94,8 @@ describe('field checks as the buyer leaves a field', () => {
     ['ada@', false],
     ['ada.gmail.com', false],
   ])('email %j', (value, valid) => {
-    const problem = emailFieldProblem(value);
-    expect(problem === null).toBe(valid || value === '');
+    expect(emailFieldProblem(value)).toBe(
+      valid || value === '' ? null : 'Invalid email',
+    );
   });
 });

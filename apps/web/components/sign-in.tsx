@@ -93,14 +93,11 @@ export function SignIn({
     }
     if (signup && !challenge) {
       // A Nigerian mobile number is required (owner, 2026-12-02).
-      const { nigerianPhoneSchema } =
-        await import('@auction-ng/shared/auth-schemas');
-      const checked = nigerianPhoneSchema.safeParse(phone);
-      if (!checked.success) {
-        showError(
-          checked.error.issues[0]?.message ??
-            'Enter your 11-digit Nigerian phone number, for example 08031234567.',
-        );
+      const badPhone = phone
+        ? phoneFieldProblem(phone)
+        : 'Enter your phone number';
+      if (badPhone) {
+        showError(badPhone);
         return;
       }
     }
@@ -237,21 +234,25 @@ export function SignIn({
             if (!(input instanceof HTMLInputElement)) return;
             // Name the field that is wrong; a short phone number once showed
             // the password message.
-            const messages: Record<string, string> = {
-              name: 'Enter your full name.',
-              phone:
-                'Enter your 11-digit Nigerian phone number, for example 08031234567.',
-              email: 'Enter a valid email address, for example ada@gmail.com.',
-              password: 'Use at least 12 characters for your password.',
-              confirm: 'Enter your password again in Confirm password.',
+            const missing: Record<string, string> = {
+              name: 'Enter your full name',
+              phone: 'Enter your phone number',
+              email: 'Enter your email',
+              password: 'Enter a password, or use Suggest a strong password',
+              confirm: 'Enter your password again',
             };
-            const field = messages[input.name];
+            const invalid: Record<string, string> = {
+              phone: 'Invalid Nigerian mobile number',
+              email: 'Invalid email',
+              password: 'Use at least 12 characters for your password',
+            };
             showError(
-              input.validity.valueMissing && !field
-                ? 'Complete all required fields before continuing.'
-                : input.validity.valueMissing && input.name === 'password'
-                  ? 'Enter a password, or use Suggest a strong password.'
-                  : (field ?? input.validationMessage),
+              (input.validity.valueMissing
+                ? missing[input.name]
+                : invalid[input.name]) ??
+                (input.validity.valueMissing
+                  ? 'Complete all required fields before continuing.'
+                  : input.validationMessage),
             );
           }}
         >
@@ -306,7 +307,7 @@ export function SignIn({
                     }
                     minLength={11}
                     maxLength={11}
-                    pattern="0[789][01][0-9]{8}"
+                    pattern="0(7[0-2]|8[01]|9[01])[0-9]{8}"
                     onBlur={() => setTouched((t) => ({ ...t, phone: true }))}
                     error={phoneError}
                     required

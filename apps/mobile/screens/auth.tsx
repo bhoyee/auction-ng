@@ -14,7 +14,6 @@ import { verifyLoginStep } from '../lib/login-verification';
 import { ApiError } from '@auction-ng/api-client/auth';
 import {
   emailFieldProblem,
-  nigerianPhoneSchema,
   phoneFieldProblem,
 } from '@auction-ng/shared/auth-schemas';
 import { passwordProblem } from '@auction-ng/shared/password';
@@ -165,12 +164,10 @@ export default function AuthScreen() {
         if (badEmail) throw Error(badEmail);
         if (mode === 'signup') {
           // A Nigerian mobile number is required (owner, 2026-12-02).
-          const checked = nigerianPhoneSchema.safeParse(phone);
-          if (!checked.success)
-            throw Error(
-              checked.error.issues[0]?.message ??
-                'Enter your 11-digit Nigerian phone number, for example 08031234567.',
-            );
+          const badPhone = phone
+            ? phoneFieldProblem(phone)
+            : 'Enter your phone number';
+          if (badPhone) throw Error(badPhone);
           const problem = passwordProblem(password, confirm);
           if (problem) throw Error(problem);
         }
