@@ -66,14 +66,20 @@ export function frozenWalletAllows(command: {
 }) {
   if (command.operation === 'hold')
     return command.reference.startsWith('withdraw:levy-hold:');
+  // An admin's correction (Reconciliation, 2026-12-05) still posts: a wallet
+  // is often frozen precisely because it was credited money that never came.
   if (command.operation === 'debit')
-    return command.reference.startsWith('storage:wallet:');
+    return (
+      command.reference.startsWith('storage:wallet:') ||
+      command.reference.startsWith('correction:')
+    );
   return true;
 }
 const SYSTEM = {
   topup: 'system:payments-clearing',
   sale: 'system:sales-settlement',
   payout: 'system:payout-clearing',
+  corrections: 'system:corrections',
 } as const;
 
 export class LedgerService {
@@ -111,6 +117,7 @@ export class LedgerService {
       topup: account(SYSTEM.topup),
       sale: account(SYSTEM.sale),
       payout: account(SYSTEM.payout),
+      corrections: account(SYSTEM.corrections),
     };
   }
   // Recovery audits reuse the same invariant checks on their read-only transaction connection.
@@ -527,6 +534,38 @@ export class LedgerService {
   payout(input: LedgerAmountInput) {
     return this.execute({ ...input, operation: 'payout' });
   }
+  /**
+   * A correction to one buyer's wallet (Reconciliation, 2026-12-05): a credit
+   * (amount > 0) or a debit (amount < 0) against system:corrections, posted at
+   * most once per key. A credit is review money, never automatically
+   * withdrawable; a debit needs the available balance, like any charge.
+   */
+  correctionInTransaction(
+    tx: Tx,
+    input: {
+      idempotencyKey: string;
+      correctionId: string;
+      walletId: string;
+      amountKobo: bigint;
+    },
+  ) {
+    if (input.amountKobo === 0n)
+      throw new InvalidLedgerInputError('A correction needs an amount.');
+    return this.execute(
+      {
+        walletId: input.walletId,
+        idempotencyKey: input.idempotencyKey,
+        reference: 'correction:' + input.correctionId,
+        amountKobo:
+          input.amountKobo < 0n ? -input.amountKobo : input.amountKobo,
+        operation: input.amountKobo > 0n ? 'topup' : 'debit',
+      },
+      tx,
+      false,
+      false,
+      true,
+    );
+  }
 
   /**
    * The journal's read row (entry number, type, maker, balances after) and
@@ -557,15 +596,26 @@ export class LedgerService {
     transaction?: Tx,
     bankTopup = false,
     payoutReversal = false,
+    correction = false,
   ): Promise<LedgerReceipt> {
     const parsed = ledgerCommandSchema.safeParse(input);
     if (!parsed.success)
       throw new InvalidLedgerInputError('Invalid ledger command.');
     const command = parsed.data;
+    if (
+      correction !==
+      (command.reference.startsWith('correction:') &&
+        (command.operation === 'topup' || command.operation === 'debit'))
+    )
+      throw new InvalidLedgerInputError('Invalid correction.');
     const requestHash = createHash('sha256')
       .update(
         JSON.stringify(
-          { ...command, ...(payoutReversal ? { payoutReversal: true } : {}) },
+          {
+            ...command,
+            ...(payoutReversal ? { payoutReversal: true } : {}),
+            ...(correction ? { correction: true } : {}),
+          },
           (_key, value: unknown) =>
             typeof value === 'bigint' ? value.toString() : value,
         ),
@@ -759,14 +809,22 @@ export class LedgerService {
         } else if (command.operation === 'topup') {
           availableDeltaKobo = command.amountKobo;
           bankAvailableDeltaKobo = bankTopup ? command.amountKobo : 0n;
-          move(account.topup, account.available, command.amountKobo);
+          move(
+            correction ? account.corrections : account.topup,
+            account.available,
+            command.amountKobo,
+          );
         } else {
           requireAvailable(command.amountKobo);
           availableDeltaKobo = -command.amountKobo;
           bankAvailableDeltaKobo = -bankFirst(command.amountKobo);
           move(
             account.available,
-            command.operation === 'payout' ? account.payout : account.sale,
+            correction
+              ? account.corrections
+              : command.operation === 'payout'
+                ? account.payout
+                : account.sale,
             command.amountKobo,
           );
         }
