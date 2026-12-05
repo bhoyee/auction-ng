@@ -319,6 +319,66 @@ async function main() {
       reviewReasons: ['over_limit', 'unspent_topup'],
     },
   });
+  // Kemi Bello: a ₦30,000 withdrawal Olumide asked ID for this morning
+  // (2026-12-05); the buyer hasn't replied yet.
+  const kemi = await buyer('Kemi Bello', 4_000_000n);
+  const kemiBank = await db.withdrawalBank.create({
+    data: {
+      userId: kemi.id,
+      accountHash: randomBytes(32).toString('hex'),
+      status: 'verified',
+      verifiedAt: new Date(),
+      recipientCode: 'RCP_kemi',
+      detailsCiphertext: encryptPii(
+        JSON.stringify({
+          bankCode: '044',
+          accountNumber: '0690000040',
+          accountName: 'KEMI BELLO',
+          bankName: 'Access Bank',
+          firstName: 'Kemi',
+          lastName: 'Bello',
+        }),
+        'withdrawal-bank',
+      ),
+    },
+  });
+  const kemiQuote = calculateWithdrawal(3_000_000);
+  const idId = randomUUID(),
+    idHold = randomUUID();
+  await ledger.hold({
+    walletId: kemi.walletId,
+    holdId: idHold,
+    amountKobo: BigInt(kemiQuote.totalKobo),
+    idempotencyKey: `withdraw:hold:${idId}`,
+    reference: `withdraw:hold:${idId}`,
+  });
+  await db.withdrawal.create({
+    data: {
+      id: idId,
+      userId: kemi.id,
+      walletId: kemi.walletId,
+      bankId: kemiBank.id,
+      sessionId: kemi.sessionId,
+      requestKey: randomUUID(),
+      requestHash: '0'.repeat(64),
+      reference: 'wd_' + idId.replaceAll('-', ''),
+      amountKobo: BigInt(kemiQuote.amountKobo),
+      feeKobo: BigInt(kemiQuote.feeKobo),
+      levyKobo: BigInt(kemiQuote.levyKobo),
+      totalKobo: BigInt(kemiQuote.totalKobo),
+      passwordSnapshot: 'demo',
+      codeHash: '0'.repeat(64),
+      codeCiphertext: encryptPii('000000', 'withdrawal-code'),
+      expiresAt: new Date(),
+      status: 'id_requested',
+      holdId: idHold,
+      confirmedAt: new Date(Date.now() - 26 * 3_600_000),
+      reviewRequired: true,
+      reviewReasons: ['risk_check'],
+      idRequestedAt: new Date(Date.now() - 3 * 3_600_000),
+      idRequestedById: admin.id,
+    },
+  });
   // Bola Ade: a ₦20,000 transfer that failed yesterday. ₦20,025 is back in
   // the wallet; the ₦50 stamp duty waits for finance (owner rule
   // 2026-12-04), so it sits in the Failed tab.
@@ -430,6 +490,9 @@ async function main() {
   const levyPayout = await db.withdrawal.findUniqueOrThrow({
     where: { id: levyId },
   });
+  const idPayout = await db.withdrawal.findUniqueOrThrow({
+    where: { id: idId },
+  });
   process.on('message', (message: { command: string }) => {
     if (message.command === 'stop') process.exit();
   });
@@ -447,6 +510,7 @@ async function main() {
         ),
       payout: 'PAY-' + String(payout.number).padStart(4, '0'),
       levy: 'PAY-' + String(levyPayout.number).padStart(4, '0'),
+      id: 'PAY-' + String(idPayout.number).padStart(4, '0'),
     },
     adminId: admin.id,
     financeId: finance.id,

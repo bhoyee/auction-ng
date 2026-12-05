@@ -19,7 +19,7 @@ const names: Record<Role, string> = {
 let backend: ChildProcess;
 let api = '';
 let sessions: Record<Role, Session>;
-let refs: { phone: string; payout: string; levy: string };
+let refs: { phone: string; payout: string; levy: string; id: string };
 
 test.beforeAll(async () => {
   test.setTimeout(240_000);
@@ -144,12 +144,19 @@ test('finance approves a payout and the queue moves it to Approved, to pay', asy
   await expect(
     page.getByRole('heading', { name: 'Refunds and payouts' }),
   ).toBeVisible({ timeout: 60_000 });
-  // Three waiting, oldest first; the payout above ₦50,000 is one of them.
+  // Four waiting, oldest first; the payout above ₦50,000 is one of them.
   const rows = page.locator('.lv-rp-row');
-  await expect(rows).toHaveCount(3);
+  await expect(rows).toHaveCount(4);
+  const waitingTab = page.getByRole('tab', { name: /Waiting for approval/ });
+  await expect(waitingTab).toContainText('4');
+  // The waiting count is amber, and the sidebar shows the same number.
+  await expect(waitingTab.locator('.lv-rp-count')).toHaveAttribute(
+    'data-attention',
+    'true',
+  );
   await expect(
-    page.getByRole('tab', { name: /Waiting for approval/ }),
-  ).toContainText('3');
+    page.locator('#overview-count-refunds-and-payouts'),
+  ).toContainText('4');
   // The queue searches while typing, with no Search button.
   const search = page.getByRole('searchbox', { name: 'Search the queue' });
   await search.fill('Ibrahim');
@@ -159,7 +166,7 @@ test('finance approves a payout and the queue moves it to Approved, to pay', asy
     page.getByRole('button', { name: 'Search', exact: true }),
   ).toHaveCount(0);
   await search.fill('');
-  await expect(rows).toHaveCount(3);
+  await expect(rows).toHaveCount(4);
   await rows.filter({ hasText: 'Ibrahim Musa' }).click();
   await expect(page).toHaveURL(
     new RegExp('/finance/refunds-payouts/' + refs.payout),
@@ -191,7 +198,11 @@ test('finance approves a payout and the queue moves it to Approved, to pay', asy
   await approve.click();
   await expect(page.locator('.lv-rp-notice')).toContainText('Approved');
   await expect(detail).toContainText('Approved, to pay');
-  await expect(rows).toHaveCount(2);
+  await expect(rows).toHaveCount(3);
+  // The sidebar counter follows straight away.
+  await expect(
+    page.locator('#overview-count-refunds-and-payouts'),
+  ).toContainText('3');
   await page.getByRole('tab', { name: /Approved, to pay/ }).click();
   await expect(rows.filter({ hasText: 'Ibrahim Musa' })).toBeVisible();
   expect(problems).toEqual([]);
@@ -229,6 +240,49 @@ test('finance can’t approve refunds; an admin sees the warning and approves on
   await expect(page.locator('.lv-rp-notice')).toContainText('Refund approved');
   await expect(detail).toContainText('Paid to wallet');
   await expect(detail.getByRole('button', { name: /Approve/ })).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
+test('finance sees a payout waiting for the buyer’s ID and records it once', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  const problems = await open(page, '/finance/refunds-payouts', 'finance');
+  const row = page.locator('.lv-rp-row').filter({ hasText: 'Kemi Bello' });
+  await expect(row).toContainText('ID requested: waiting for the buyer', {
+    timeout: 60_000,
+  });
+  await row.click();
+  await expect(page).toHaveURL(
+    new RegExp('/finance/refunds-payouts/' + refs.id),
+  );
+  const detail = page.locator('.lv-rp-detail');
+  const card = detail.locator('.lv-rp-id');
+  await expect(card).toContainText('Olumide Sanni asked the buyer for ID');
+  const mark = detail.getByRole('button', { name: 'Mark ID received' });
+  await expect(mark).toBeDisabled();
+  await shot(page, 'admin-id-waiting-1440');
+  await page.setViewportSize({ width: 360, height: 800 });
+  await shot(page, 'admin-id-waiting-360');
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await detail
+    .getByLabel('Note (required)')
+    .fill('Buyer emailed their NIN slip; the name matches the bank account');
+  await mark.click();
+  await expect(page.locator('.lv-rp-notice')).toContainText(
+    'the buyer sent their ID',
+  );
+  await expect(card).toContainText('ID received: ready to review');
+  await expect(card).toContainText('Recorded by Ngozi Eze');
+  await expect(card).toContainText('NIN slip');
+  await expect(row).toContainText('ID received: ready to review');
+  await expect(mark).toHaveCount(0);
+  // Approving is still a separate step.
+  await expect(
+    detail.getByRole('button', { name: /Approve and pay/ }),
+  ).toBeVisible();
+  await shot(page, 'admin-id-received-1440');
   expect(problems).toEqual([]);
 });
 
