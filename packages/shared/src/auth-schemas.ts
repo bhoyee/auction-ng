@@ -43,6 +43,24 @@ export const nigerianPhoneSchema = z
     /^0[789][01]\d{8}$/,
     'Enter your 11-digit Nigerian phone number, for example 08031234567.',
   );
+/**
+ * What to show under the phone field as soon as the buyer leaves it, or
+ * null when it is fine. Empty is left to the submit check.
+ */
+export function phoneFieldProblem(value: string): string | null {
+  const digits = value.trim();
+  if (!digits || nigerianPhoneSchema.safeParse(digits).success) return null;
+  if (!/^\d*$/.test(digits))
+    return 'Use numbers only, for example 08031234567.';
+  if (digits.length < 11)
+    return `A Nigerian mobile number has 11 digits. You have ${digits.length}.`;
+  return 'This isn’t a valid Nigerian mobile number. It should start with 070, 080, 081, 090 or 091.';
+}
+/** As phoneFieldProblem, for the email field. */
+export function emailFieldProblem(value: string): string | null {
+  if (!value.trim() || emailSchema.safeParse(value).success) return null;
+  return 'This email address isn’t valid. Check it, for example ada@gmail.com.';
+}
 export const requestCodeSchema = z.discriminatedUnion('purpose', [
   z
     .object({

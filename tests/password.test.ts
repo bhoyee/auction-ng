@@ -2,6 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   buyerPasswordSchema,
+  emailFieldProblem,
+  phoneFieldProblem,
   generatePassword,
   passwordChecks,
   passwordProblem,
@@ -65,5 +67,30 @@ describe('generatePassword', () => {
       Uint8Array.from({ length: count }, () => (n++ % 3 === 0 ? 255 : n % 200)),
     );
     expect(value).toHaveLength(19);
+  });
+});
+
+describe('field checks as the buyer leaves a field', () => {
+  it.each([
+    ['', null],
+    ['08031234567', null],
+    ['09161234567', null],
+    ['4439855520', 'A Nigerian mobile number has 11 digits. You have 10.'],
+    ['0803123', 'A Nigerian mobile number has 11 digits. You have 7.'],
+    ['04439855520', expect.stringMatching(/isn’t a valid Nigerian/)],
+    ['08231234567', expect.stringMatching(/isn’t a valid Nigerian/)],
+    ['0803-123456', 'Use numbers only, for example 08031234567.'],
+  ])('phone %j', (value, expected) => {
+    expect(phoneFieldProblem(value)).toEqual(expected);
+  });
+  it.each([
+    ['', false],
+    ['ada@gmail.com', true],
+    [' Ada@Gmail.com ', true],
+    ['ada@', false],
+    ['ada.gmail.com', false],
+  ])('email %j', (value, valid) => {
+    const problem = emailFieldProblem(value);
+    expect(problem === null).toBe(valid || value === '');
   });
 });

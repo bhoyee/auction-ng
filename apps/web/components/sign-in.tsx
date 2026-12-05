@@ -7,6 +7,10 @@ import { Button } from '@auction-ng/ui/web/button';
 import { PasswordInput } from '@auction-ng/ui/web/password-input';
 import { PasswordGuide } from '@auction-ng/ui/web/password-guide';
 import { passwordProblem } from '@auction-ng/shared/password';
+import {
+  emailFieldProblem,
+  phoneFieldProblem,
+} from '@auction-ng/shared/auth-schemas';
 import { Input } from '@auction-ng/ui/web/input';
 import { OtpInput } from '@auction-ng/ui/web/otp-input';
 import { TwoFactorInput } from '@auction-ng/ui/web/two-factor-input';
@@ -39,7 +43,16 @@ export function SignIn({
     [done, setDone] = useState(false),
     [website, setWebsite] = useState(''),
     [newsAndOffers, setNewsAndOffers] = useState(false),
-    [errorVersion, setErrorVersion] = useState(0);
+    [errorVersion, setErrorVersion] = useState(0),
+    // A field is checked once the buyer leaves it (or submits), then on
+    // every change, so the message clears as soon as it is fixed.
+    [touched, setTouched] = useState({ phone: false, email: false });
+  const phoneError = touched.phone
+    ? (phoneFieldProblem(phone) ?? undefined)
+    : undefined;
+  const emailError = touched.email
+    ? (emailFieldProblem(email) ?? undefined)
+    : undefined;
   const dismissError = useCallback(() => setError(''), []);
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get('expired') === '1')
@@ -72,6 +85,12 @@ export function SignIn({
     event.preventDefault();
     if (!auth || busy || leaving) return;
     setError('');
+    setTouched({ phone: true, email: true });
+    const badEmail = challenge ? null : emailFieldProblem(email);
+    if (badEmail) {
+      showError(badEmail);
+      return;
+    }
     if (signup && !challenge) {
       // A Nigerian mobile number is required (owner, 2026-12-02).
       const { nigerianPhoneSchema } =
@@ -288,6 +307,8 @@ export function SignIn({
                     minLength={11}
                     maxLength={11}
                     pattern="0[789][01][0-9]{8}"
+                    onBlur={() => setTouched((t) => ({ ...t, phone: true }))}
+                    error={phoneError}
                     required
                   />
                 )}
@@ -298,6 +319,8 @@ export function SignIn({
                   autoComplete="email"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
+                  onBlur={() => setTouched((t) => ({ ...t, email: true }))}
+                  error={emailError}
                   required
                 />
               </>
