@@ -75,6 +75,7 @@ type Row = {
   review_reasons: string[] | null;
   processing_issue: string | null;
   levy_status: string | null;
+  id_received_at: Date | null;
   bank_id: string | null;
 };
 const decrypt = (value: Uint8Array | null, purpose: string) => {
@@ -234,12 +235,14 @@ export class RefundsPayoutsService {
                  r.created_at, b.name AS buyer_name, i.number AS invoice_number,
                  r.reason, rq.name AS requester_name, NULL::boolean AS review_required,
                  NULL::text[] AS review_reasons, NULL::text AS processing_issue,
-                 NULL::uuid AS bank_id, NULL::text AS levy_status
+                 NULL::uuid AS bank_id, NULL::text AS levy_status,
+                 NULL::timestamptz AS id_received_at
             ${refundFrom} AND r.status = ANY(${refundStatuses}::text[])
           UNION ALL
           SELECT 'payout', w.id, w.number, w.status, w.amount_kobo,
                  w.confirmed_at, u.name, NULL, NULL, NULL, w.review_required,
-                 w.review_reasons, w.processing_issue, w.bank_id, w.levy_status
+                 w.review_reasons, w.processing_issue, w.bank_id, w.levy_status,
+                 w.id_received_at
             ${payoutFrom} AND w.status = ANY(${payoutStatuses}::text[])
         ) q
         WHERE ${after}
@@ -303,6 +306,7 @@ export class RefundsPayoutsService {
           amountKobo: kobo(r.amount_kobo),
           createdAt: r.created_at.toISOString(),
           levyWaiting: false,
+          idStatus: null,
         });
       const bank = r.bank_id ? banks.get(r.bank_id) : undefined;
       const reasons = reviewReasons(r.review_reasons);
@@ -315,6 +319,7 @@ export class RefundsPayoutsService {
         statusLabel: payoutStatusLabel(r.status, {
           reviewRequired: !!r.review_required,
           processingIssue: r.processing_issue,
+          idReceived: !!r.id_received_at,
         }),
         title:
           r.buyer_name + ' · withdrawal' + (bank ? ' to ' + bank.bankName : ''),
@@ -331,6 +336,12 @@ export class RefundsPayoutsService {
         amountKobo: kobo(r.amount_kobo),
         createdAt: r.created_at.toISOString(),
         levyWaiting: r.levy_status === 'waiting',
+        idStatus:
+          r.status !== 'id_requested'
+            ? null
+            : r.id_received_at
+              ? 'received'
+              : 'waiting',
       });
     });
     const last = page.at(-1);
@@ -595,6 +606,7 @@ export class RefundsPayoutsService {
         bank: true,
         decidedBy: { select: { name: true } },
         idRequestedBy: { select: { name: true } },
+        idReceivedBy: { select: { name: true } },
         retryOf: { select: { number: true } },
         retriedAs: { select: { number: true } },
         levyDecidedBy: { select: { name: true } },
@@ -801,6 +813,18 @@ export class RefundsPayoutsService {
       );
     };
     const decision = decrypt(w.decisionNoteCiphertext, 'withdrawal-decision');
+    // The note finance wrote when recording the ID lives in the audit log.
+    const idAudit = w.idReceivedAt
+      ? await this.db.auditLog.findFirst({
+          where: {
+            entityType: 'withdrawal',
+            entityId: w.id,
+            action: 'withdrawal.id_received',
+          },
+          select: { afterCiphertext: true },
+        })
+      : null;
+    const idNote = idNoteOf(decrypt(idAudit?.afterCiphertext ?? null, 'audit'));
     const history = [
       ...(w.confirmedAt
         ? [
@@ -819,6 +843,16 @@ export class RefundsPayoutsService {
               by: w.idRequestedBy?.name ?? null,
               at: w.idRequestedAt.toISOString(),
               note: null,
+            },
+          ]
+        : []),
+      ...(w.idReceivedAt
+        ? [
+            {
+              label: 'ID received from the buyer',
+              by: w.idReceivedBy?.name ?? null,
+              at: w.idReceivedAt.toISOString(),
+              note: idNote,
             },
           ]
         : []),
@@ -875,6 +909,7 @@ export class RefundsPayoutsService {
       statusLabel: payoutStatusLabel(w.status, {
         reviewRequired: w.reviewRequired,
         processingIssue: w.processingIssue,
+        idReceived: !!w.idReceivedAt,
       }),
       amountKobo: kobo(w.amountKobo),
       feeKobo: kobo(w.feeKobo),
@@ -908,6 +943,16 @@ export class RefundsPayoutsService {
             note: decrypt(w.levyNoteCiphertext, 'withdrawal-decision'),
           }
         : null,
+      idCheck: w.idRequestedAt
+        ? {
+            status: w.idReceivedAt ? 'received' : 'waiting',
+            requestedBy: w.idRequestedBy?.name ?? null,
+            requestedAt: w.idRequestedAt.toISOString(),
+            receivedBy: w.idReceivedBy?.name ?? null,
+            receivedAt: w.idReceivedAt?.toISOString() ?? null,
+            note: idNote,
+          }
+        : null,
       ledgerEntries: await this.ledgerEntries(ledgerRefs, ledgerLabel),
       history,
       can: {
@@ -916,6 +961,8 @@ export class RefundsPayoutsService {
         reject:
           manage && notOwn && ['review', 'id_requested'].includes(w.status),
         askForId: manage && notOwn && w.status === 'review',
+        idReceived:
+          manage && notOwn && w.status === 'id_requested' && !w.idReceivedAt,
         retry:
           manage &&
           notOwn &&
@@ -944,7 +991,8 @@ export class RefundsPayoutsService {
       | 'retry'
       | 'send-now'
       | 'levy-returned'
-      | 'levy-kept',
+      | 'levy-kept'
+      | 'id-received',
     input: unknown,
   ) {
     const parsed = queueActionSchema.safeParse(input);
@@ -1031,6 +1079,13 @@ export class RefundsPayoutsService {
           'The buyer has been emailed to send their ID. The money stays set aside.',
         );
       }
+      case 'id-received': {
+        const row = await this.withdrawals.markIdReceived(actor, id, v.note);
+        return result(
+          row.status,
+          'Recorded: the buyer sent their ID. Check it, then approve or reject.',
+        );
+      }
       case 'retry': {
         const row = await this.withdrawals.retry(actor, id, v.note);
         return result(
@@ -1070,6 +1125,20 @@ export class RefundsPayoutsService {
   }
 }
 
+function idNoteOf(json: string | null) {
+  if (!json) return null;
+  try {
+    const value: unknown = JSON.parse(json);
+    return value &&
+      typeof value === 'object' &&
+      'note' in value &&
+      typeof value.note === 'string'
+      ? value.note
+      : null;
+  } catch {
+    return null;
+  }
+}
 function levyStatusOf(value: string): PayoutLevyStatus {
   return payoutLevyStatuses.find((s) => s === value) ?? 'waiting';
 }

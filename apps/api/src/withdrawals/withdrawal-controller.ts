@@ -35,6 +35,7 @@ import {
   withdrawalBankSchema,
   withdrawalConfirmSchema,
   withdrawalOverviewSchema,
+  withdrawalAttentionSchema,
   withdrawalPageSchema,
   withdrawalQuoteInputSchema,
   withdrawalQuoteSchema,
@@ -91,6 +92,21 @@ export class WithdrawalController {
     parse(z.object({}).strict(), query);
     const who = await this.owner(req, res, true);
     return this.withdrawals.overview(who.user.id);
+  }
+  @Get('attention')
+  @ApiOperation({
+    summary:
+      'Things the buyer must do about their withdrawals, such as sending ID when finance asked for it.',
+  })
+  @ApiOkResponse({ schema: schema(withdrawalAttentionSchema) })
+  async attention(
+    @Query() query: unknown,
+    @Req() req: AuthRequest,
+    @Res({ passthrough: true }) res: ServerResponse,
+  ) {
+    parse(z.object({}).strict(), query);
+    const who = await this.owner(req, res, true);
+    return this.withdrawals.attention(who.user.id);
   }
   @Post('bank')
   @HttpCode(200)

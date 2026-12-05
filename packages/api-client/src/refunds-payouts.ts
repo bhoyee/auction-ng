@@ -11,7 +11,8 @@ export type QueueAction =
   | 'retry'
   | 'send-now'
   | 'levy-returned'
-  | 'levy-kept';
+  | 'levy-kept'
+  | 'id-received';
 
 // Finance › Refunds and payouts (2026-12-04).
 export function createRefundsPayoutsClient(

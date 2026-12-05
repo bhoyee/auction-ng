@@ -127,8 +127,17 @@ export function refundStatusLabel(status: string) {
 }
 export function payoutStatusLabel(
   status: string,
-  input: { reviewRequired: boolean; processingIssue?: string | null },
+  input: {
+    reviewRequired: boolean;
+    processingIssue?: string | null;
+    /** Finance recorded the ID the buyer sent (2026-12-05). */
+    idReceived?: boolean;
+  },
 ) {
+  if (status === 'id_requested')
+    return input.idReceived
+      ? 'ID received: ready to review'
+      : 'Asked for ID: waiting for the buyer';
   if (status === 'queued')
     return input.processingIssue === 'low_balance'
       ? 'Approved, waiting for Paystack balance'
@@ -139,7 +148,6 @@ export function payoutStatusLabel(
     (
       {
         review: 'Waiting for approval',
-        id_requested: 'Asked for ID',
         processing: 'Sending',
         pending: 'Sending',
         success: 'Paid',
@@ -200,6 +208,8 @@ export const queueItemSchema = z
     createdAt: z.iso.datetime(),
     /** A failed ₦10,000+ transfer whose ₦50 stamp duty finance must settle. */
     levyWaiting: z.boolean(),
+    /** Asked the buyer for ID: still waiting, or finance recorded it. */
+    idStatus: z.enum(['waiting', 'received']).nullable(),
   })
   .strict();
 export const queueCountsSchema = z
@@ -358,6 +368,18 @@ export const payoutDetailSchema = z
       })
       .strict()
       .nullable(),
+    /** Asked the buyer for ID (2026-12-05): who asked, and who recorded it. */
+    idCheck: z
+      .object({
+        status: z.enum(['waiting', 'received']),
+        requestedBy: z.string().nullable(),
+        requestedAt: z.iso.datetime(),
+        receivedBy: z.string().nullable(),
+        receivedAt: z.iso.datetime().nullable(),
+        note: z.string().nullable(),
+      })
+      .strict()
+      .nullable(),
     ledgerEntries: z.array(ledgerEntry),
     history: z.array(historyItem),
     can: z
@@ -365,6 +387,7 @@ export const payoutDetailSchema = z
         approve: z.boolean(),
         reject: z.boolean(),
         askForId: z.boolean(),
+        idReceived: z.boolean(),
         retry: z.boolean(),
         sendNow: z.boolean(),
         levyReturned: z.boolean(),

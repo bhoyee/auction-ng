@@ -14,6 +14,7 @@ import {
   calculateWithdrawal,
   DEFAULT_WITHDRAWAL_RULES,
   fromLedgerKobo,
+  type WithdrawalAttention,
   withdrawalBankInputSchema,
   withdrawalConfirmSchema,
   withdrawalSchema,
@@ -1503,6 +1504,73 @@ export class WithdrawalService {
       await this.notify(tx, updated, 'id_requested', 0n);
       return updated;
     });
+  }
+  /**
+   * Mark ID received (owner, 2026-12-05): the buyer replied to our email with
+   * their ID. The queue then reads "ready to review" and the buyer's banner
+   * goes; approving or rejecting is still a separate decision.
+   */
+  async markIdReceived(actorId: string, id: string, note: string) {
+    return this.ledger.db.$transaction(async (tx) => {
+      await requireStaffPermission(tx, actorId, 'withdrawals.manage');
+      const initial = await tx.withdrawal.findUniqueOrThrow({ where: { id } });
+      await this.ledger.lockedBalances(tx, initial.walletId);
+      await tx.$queryRaw`SELECT id FROM withdrawals WHERE id=${id}::uuid FOR UPDATE`;
+      const row = await tx.withdrawal.findUniqueOrThrow({ where: { id } });
+      if (row.idReceivedAt) return row;
+      if (row.status !== 'id_requested')
+        throw new ConflictException(
+          'We haven’t asked this buyer for ID, or the withdrawal was already decided.',
+        );
+      if (row.userId === actorId)
+        throw new ForbiddenException(
+          'You can’t record ID for your own withdrawal.',
+        );
+      const receivedAt = new Date();
+      const updated = await tx.withdrawal.update({
+        where: { id },
+        data: { idReceivedAt: receivedAt, idReceivedById: actorId },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId,
+          action: 'withdrawal.id_received',
+          entityType: 'withdrawal',
+          entityId: id,
+          beforeCiphertext: encryptPii(
+            JSON.stringify({ idReceivedAt: null }),
+            'audit',
+          ),
+          afterCiphertext: encryptPii(
+            JSON.stringify({ idReceivedAt: receivedAt.toISOString(), note }),
+            'audit',
+          ),
+        },
+      });
+      return updated;
+    });
+  }
+  /** What the buyer must do: send ID while finance is waiting for it. */
+  async attention(userId: string): Promise<WithdrawalAttention> {
+    const row = await this.ledger.db.withdrawal.findFirst({
+      where: { userId, status: 'id_requested', idReceivedAt: null },
+      orderBy: { idRequestedAt: 'desc' },
+      select: {
+        reference: true,
+        amountKobo: true,
+        idRequestedAt: true,
+        createdAt: true,
+      },
+    });
+    return {
+      idRequest: row
+        ? {
+            reference: row.reference,
+            amountKobo: fromLedgerKobo(row.amountKobo),
+            requestedAt: (row.idRequestedAt ?? row.createdAt).toISOString(),
+          }
+        : null,
+    };
   }
   /**
    * Retry a failed transfer (2026-12-04). The failed one is closed and its
