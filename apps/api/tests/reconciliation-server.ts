@@ -16,9 +16,11 @@ import type {
 import { topupKey } from '../src/reconciliation/collect';
 import { encryptPii, hashPii } from '../src/security/pii';
 
-// Paystack reconciliation browser fixtures (2026-12-03): a matched day, a
-// closed day and a day with a missing credit, a credit Paystack never saw
-// and a Buy Now payment that isn't recorded. Paystack itself is a fake.
+// Paystack reconciliation browser fixtures (owner mockup admin-recon.png,
+// 2026-12-05): yesterday has the mockup's three exceptions (a missed credit
+// for Kelechi Uba, Halima Sani's ₦25,000 recorded as ₦20,000 and money paid
+// into a top-up account nobody owns), the day before matches and the one
+// before that is closed. Paystack itself is a fake, refunds included.
 
 const charges = new Map<string, { at: Date; transfer: VerifiedTransfer }>();
 const provider: PaymentProvider = {
@@ -49,7 +51,30 @@ const provider: PaymentProvider = {
   async verifyPayout() {
     return null;
   },
+  async refundPayment({ reference }) {
+    const made = refunds.get(reference) ?? {
+      id: String(5000 + refunds.size),
+      status: 'pending',
+      amountKobo: charges.get(reference)?.transfer.amountKobo ?? 0,
+    };
+    refunds.set(reference, made);
+    return made;
+  },
+  async getRefund(id) {
+    const made = [...refunds.values()].find((r) => r.id === id) ?? null;
+    // Paystack sends a test refund on the next look.
+    if (made) made.status = 'processed';
+    return made;
+  },
+  async findRefunds(reference) {
+    const made = refunds.get(reference);
+    return made ? [made] : [];
+  },
 };
+const refunds = new Map<
+  string,
+  { id: string; status: string; amountKobo: number }
+>();
 const noon = (day: string) =>
   new Date(lagosDayRange(day).from.getTime() + 12 * 3_600_000);
 
@@ -114,6 +139,8 @@ async function main() {
     day: string,
     naira: number,
     credited: boolean,
+    /** What our records say was paid, when it differs from Paystack. */
+    recordedNaira = naira,
   ) {
     const email = `${randomUUID()}@example.test`;
     const user = await db.user.create({
@@ -125,7 +152,7 @@ async function main() {
       },
     });
     const wallet = await ledger.openWallet(user.id);
-    const quote = quoteCardFunding(naira * 100, 'local');
+    const quote = quoteCardFunding(recordedNaira * 100, 'local');
     const reference = `auction-card-${randomUUID()}`;
     await db.payment.create({
       data: {
@@ -133,7 +160,7 @@ async function main() {
         walletId: wallet.id,
         provider: 'paystack',
         providerRef: reference,
-        amountKobo: BigInt(naira * 100),
+        amountKobo: BigInt(recordedNaira * 100),
         feeKobo: BigInt(quote.feeKobo),
         creditKobo: BigInt(quote.creditKobo),
         fundingMethod: 'card',
@@ -175,24 +202,24 @@ async function main() {
   const problemDay = shiftLagosDay(today, -1);
   const matchedDay = shiftLagosDay(today, -2);
   const closedDay = shiftLagosDay(today, -3);
-  await topup('Chinedu Eze', problemDay, 25_000, false);
-  const ghost = await topup('Amaka Obi', problemDay, 12_500, true);
-  charges.delete(ghost);
-  const buy = `auction-buy-${randomUUID()}`;
-  charges.set(buy, {
+  await topup('Kelechi Uba', problemDay, 100_000, false);
+  await topup('Halima Sani', problemDay, 25_000, true, 20_000);
+  const stray = `PSK-${randomUUID().slice(0, 8)}`;
+  charges.set(stray, {
     at: noon(problemDay),
     transfer: {
-      reference: buy,
-      customerCode: 'CUS_demo',
-      amountKobo: 1_850_000,
-      feeKobo: 27_750,
+      reference: stray,
+      customerCode: 'CUS_closed_account',
+      amountKobo: 3_750_000,
+      feeKobo: 5_000,
       currency: 'NGN',
       domain: 'test',
       status: 'success',
-      channel: 'card',
+      channel: 'dedicated_nuban',
     },
   });
   await topup('Tunde Bello', problemDay, 50_000, true);
+  await topup('Aisha Bello', problemDay, 15_000, true);
   await topup('Funke Adeyemi', matchedDay, 40_000, true);
   await topup('Ibrahim Musa', matchedDay, 15_000, true);
   await topup('Kemi Lawal', closedDay, 30_000, true);

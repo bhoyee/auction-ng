@@ -386,7 +386,11 @@ export async function createApi(
       {
         provide: ReconciliationService,
         useFactory: (s: StaffAdminService) =>
-          new ReconciliationService(s, payments, provider),
+          new ReconciliationService(s, payments, provider, {
+            ledger,
+            withdrawals,
+            support,
+          }),
         inject: [StaffAdminService],
       },
       {

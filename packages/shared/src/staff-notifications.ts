@@ -49,6 +49,8 @@ export const staffActivityKinds = [
   'refund.review',
   'withdrawal.failed',
   'payouts.low_balance',
+  'reconciliation.failed',
+  'reconciliation.weekly',
 ] as const;
 export const staffActivityKindSchema = z.enum(staffActivityKinds);
 export const staffInboxItemSchema = z

@@ -12,6 +12,10 @@ import { WalletControlsService } from '../src/payments/wallet-controls-service';
 import { PaymentService } from '../src/payments/payment-service';
 import { withdrawalAttempt } from '../../mobile/lib/withdrawal-attempt';
 import { holdQueuedWithdrawals } from '../src/risk/risk-engine';
+import { lagosDay } from '@auction-ng/shared';
+import type { AuthIdentity } from '../src/auth/auth-service';
+import { ReconciliationService } from '../src/reconciliation/reconciliation-service';
+import type { StaffAdminService } from '../src/staff-admin/staff-admin-service';
 let ledger: LedgerService, auth: AuthService, service: WithdrawalService;
 const codes = new Map<string, string>();
 const transfers = new Map<
@@ -2483,4 +2487,103 @@ describe('Refunds and payouts: withdrawal approval (owner 2026-12-04)', () => {
       }),
     ).rejects.toThrow('daily withdrawal limit');
   });
+});
+
+// Reconciliation (2026-12-05): a payout Paystack reversed after it was paid,
+// with no webhook. The check reports a payout mismatch; "Sync payout status"
+// runs the withdrawal's own Paystack check, which returns the money once.
+it('reconciliation syncs a payout Paystack reversed after paying it, returning the money once', async () => {
+  const f = await fixture();
+  const draft = await start(f);
+  await service.confirm(f.user.id, f.session.id, {
+    id: draft.id,
+    code: await codeFor(draft.id),
+  });
+  await service.process(draft.id);
+  const row = await ledger.db.withdrawal.findUniqueOrThrow({
+    where: { id: draft.id },
+  });
+  const transfer = transfers.get(row.reference);
+  if (!transfer || !row.attemptedAt) throw Error('Missing transfer');
+  transfer.status = 'success';
+  await service.process(draft.id);
+  expect((await ledger.balances(f.wallet.id)).availableKobo).toBe(899000n);
+  // Paystack reverses it later; the webhook never arrives.
+  transfer.status = 'reversed';
+  transfer.feeKobo = 0;
+  const adminEmail = randomUUID() + '@example.test';
+  const admin = await ledger.db.user.create({
+    data: {
+      name: 'Synthetic reconciliation admin',
+      role: 'admin',
+      emailHash: hashPii(adminEmail, 'email'),
+      emailCiphertext: encryptPii(adminEmail, 'email'),
+    },
+  });
+  const staff = {
+    ledger,
+    async actor() {
+      return {
+        user: { id: admin.id, role: 'admin' },
+        permissions: ['finance.read', 'reconciliation.manage'],
+      };
+    },
+  } as unknown as StaffAdminService;
+  const reference = row.reference;
+  const recon = new ReconciliationService(
+    staff,
+    { applyProviderPayment: async () => undefined },
+    {
+      async initializeCard() {
+        throw Error('No checkout');
+      },
+      verifySignature: () => false,
+      async assignAccount() {},
+      async getAccount() {
+        return null;
+      },
+      async verifyTransfer() {
+        throw Error('No payments');
+      },
+      async listTransfers() {
+        return [];
+      },
+      async listPayouts() {
+        return [reference];
+      },
+      async verifyPayout(ref) {
+        const value = transfers.get(ref);
+        return value
+          ? { ...value, reference: ref, currency: 'NGN', domain: 'test' }
+          : null;
+      },
+    },
+    { withdrawals: service, ledger },
+  );
+  const day = lagosDay(row.attemptedAt);
+  await recon.runDay(day);
+  const found = await ledger.db.reconciliationException.findFirstOrThrow({
+    where: { reference },
+  });
+  expect(found).toMatchObject({ kind: 'payout', status: 'open' });
+  const who = { user: { id: admin.id } } as AuthIdentity;
+  const synced = await recon.sync(who, {
+    idempotencyKey: randomUUID(),
+    id: found.id,
+  });
+  expect(synced.message).toBe('Synced. Our records now match Paystack.');
+  expect((await ledger.balances(f.wallet.id)).availableKobo).toBe(1000000n);
+  expect(
+    (
+      await ledger.db.reconciliationException.findUniqueOrThrow({
+        where: { id: found.id },
+      })
+    ).status,
+  ).toBe('synced');
+  // Pressing it again moves nothing.
+  expect(
+    (await recon.sync(who, { idempotencyKey: randomUUID(), id: found.id }))
+      .message,
+  ).toBe('Already synced.');
+  expect((await ledger.balances(f.wallet.id)).availableKobo).toBe(1000000n);
 });

@@ -477,3 +477,109 @@ it('every service journal balances and each wallet ledger reconciles with active
     expect(balance.availableKobo).toBeGreaterThanOrEqual(0n);
   }
 });
+
+// Reconciliation corrections (2026-12-05): one admin posts a credit or a
+// debit against system:corrections, once per key.
+async function correct(
+  walletId: string,
+  amountKobo: bigint,
+  key = randomUUID(),
+) {
+  return ledger.db.$transaction((tx) =>
+    ledger.correctionInTransaction(tx, {
+      idempotencyKey: 'correction:exception:' + key,
+      correctionId: key,
+      walletId,
+      amountKobo,
+    }),
+  );
+}
+async function correctionsAccount() {
+  const rows = await ledger.db.$queryRaw<{ amount: bigint }[]>`
+    SELECT COALESCE(SUM(CASE WHEN e.side='credit' THEN e.amount_kobo ELSE -e.amount_kobo END),0)::bigint AS amount
+    FROM ledger_entries e JOIN ledger_accounts a ON a.id=e.account_id WHERE a.code='system:corrections'`;
+  return rows[0]?.amount ?? 0n;
+}
+
+it('posts a credit correction as review money against the corrections account', async () => {
+  const w = await funded(100000n);
+  const before = await correctionsAccount();
+  const receipt = await correct(w.id, 500000n);
+  expect(receipt.operation).toBe('topup');
+  expect(receipt.availableDeltaKobo).toBe(500000n);
+  await balances(w.id, 600000n, 0n);
+  expect(await correctionsAccount()).toBe(before - 500000n);
+  // Not bank money: it can't be withdrawn without review.
+  const bank = await ledger.bankFunds(w.id);
+  expect(bank.availableKobo).toBe(0n);
+  const journal = await ledger.db.ledgerJournal.findUniqueOrThrow({
+    where: { transactionId: receipt.id },
+  });
+  expect(journal.kind).toBe('correction');
+  expect(journal.madeBy).toBe('staff');
+});
+
+it('posts a debit correction only from the available balance', async () => {
+  const w = await funded(300000n);
+  const before = await correctionsAccount();
+  await expect(correct(w.id, -300001n)).rejects.toBeInstanceOf(
+    InsufficientFundsError,
+  );
+  await balances(w.id, 300000n, 0n);
+  const receipt = await correct(w.id, -250000n);
+  expect(receipt.operation).toBe('debit');
+  await balances(w.id, 50000n, 0n);
+  expect(await correctionsAccount()).toBe(before + 250000n);
+});
+
+it('posts a correction once however often or however fast it is sent', async () => {
+  const w = await funded(100000n);
+  const key = randomUUID();
+  const results = await Promise.all(
+    Array.from({ length: 6 }, () => correct(w.id, 2500000n, key)),
+  );
+  expect(new Set(results.map((r) => r.id)).size).toBe(1);
+  await balances(w.id, 2600000n, 0n);
+  expect(
+    await ledger.db.ledgerTransaction.count({
+      where: { reference: 'correction:' + key },
+    }),
+  ).toBe(1);
+  // The same key can never carry a different amount.
+  await expect(correct(w.id, 100n, key)).rejects.toBeInstanceOf(
+    LedgerConflictError,
+  );
+});
+
+it('lets an admin take money back from a frozen wallet, and keeps correction references to corrections', async () => {
+  const w = await funded(400000n);
+  const admin = await ledger.db.user.create({
+    data: {
+      name: 'Freezing admin',
+      role: 'admin',
+      emailHash: hashPii(`admin-${w.id}@example.test`, 'email'),
+      emailCiphertext: encryptPii(`admin-${w.id}@example.test`, 'email'),
+    },
+  });
+  await ledger.db.walletFreeze.create({
+    data: {
+      walletId: w.id,
+      reason: 'Synthetic freeze: credited money that never arrived',
+      frozenById: admin.id,
+      freezeKey: randomUUID(),
+    },
+  });
+  await correct(w.id, -400000n);
+  await balances(w.id, 0n, 0n);
+  await expect(
+    ledger.topup({
+      walletId: w.id,
+      idempotencyKey: randomUUID(),
+      reference: 'correction:' + randomUUID(),
+      amountKobo: 100n,
+    }),
+  ).rejects.toThrow('Invalid correction.');
+  await expect(correct(w.id, 0n)).rejects.toThrow(
+    'A correction needs an amount.',
+  );
+});

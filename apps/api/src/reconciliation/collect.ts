@@ -126,6 +126,7 @@ export async function ourSide(
               p.creditKobo + (p.feeKobo ?? 0n) === p.amountKobo
             ? 'ok'
             : 'mismatch',
+        ledgerKobo: j?.amountKobo ?? null,
       });
     }
     for (const p of purchases) {
@@ -151,6 +152,7 @@ export async function ourSide(
               p.creditKobo + p.processingFeeKobo === p.amountKobo
             ? 'ok'
             : 'mismatch',
+        ledgerKobo: j?.amountKobo ?? null,
       });
     }
     for (const p of storage) {
@@ -220,6 +222,7 @@ export async function ourSide(
                   j.amountKobo === w.totalKobo
                 ? 'ok'
                 : 'mismatch',
+        ledgerKobo: j?.amountKobo ?? null,
       });
     }
   }
@@ -235,7 +238,10 @@ export async function paystackSide(
   listed: ReadonlySet<string>,
 ): Promise<PaystackSide[]> {
   const out: PaystackSide[] = [];
-  const customers = new Map<string, string | null>();
+  const customers = new Map<
+    string,
+    { userId: string; closed: boolean } | null
+  >();
   for (const reference of inRefs) {
     try {
       // A reference Paystack listed must verify; one only we know about may
@@ -254,15 +260,31 @@ export async function paystackSide(
         continue;
       }
       let accountUserId: string | null | undefined;
+      let accountClosed: boolean | undefined;
       if (t.channel === 'dedicated_nuban') {
         if (!customers.has(t.customerCode)) {
           const account = await db.virtualAccount.findUnique({
             where: { customerCode: t.customerCode },
-            select: { userId: true },
+            select: {
+              userId: true,
+              user: {
+                select: { archivedAt: true, wallet: { select: { id: true } } },
+              },
+            },
           });
-          customers.set(t.customerCode, account?.userId ?? null);
+          customers.set(
+            t.customerCode,
+            account
+              ? {
+                  userId: account.userId,
+                  closed: !!account.user.archivedAt || !account.user.wallet,
+                }
+              : null,
+          );
         }
-        accountUserId = customers.get(t.customerCode) ?? null;
+        const owner = customers.get(t.customerCode) ?? null;
+        accountUserId = owner?.userId ?? null;
+        accountClosed = owner?.closed ?? false;
       }
       out.push({
         reference,
@@ -275,7 +297,9 @@ export async function paystackSide(
         currency: t.reference === reference ? t.currency : 'mismatch',
         domain: t.domain,
         channel: t.channel,
-        ...(accountUserId !== undefined ? { accountUserId } : {}),
+        ...(accountUserId !== undefined
+          ? { accountUserId, accountClosed }
+          : {}),
       });
     } catch {
       out.push({ reference, direction: 'in', found: false, unavailable: true });

@@ -91,4 +91,21 @@ export interface PaymentProvider {
   findTransfer?(reference: string): Promise<VerifiedTransfer | null>;
   /** Withdrawal transfer references created in [from, to). */
   listPayouts?(from: Date, to: Date): Promise<string[]>;
+  /**
+   * Reconciliation (2026-12-05): send a payment back to whoever paid it, for
+   * money that reached a top-up account no wallet owns any more.
+   */
+  refundPayment?(input: {
+    reference: string;
+    note: string;
+  }): Promise<ProviderRefund>;
+  getRefund?(id: string): Promise<ProviderRefund | null>;
+  /** Refunds already made for a payment, to recover from a lost answer. */
+  findRefunds?(reference: string): Promise<ProviderRefund[]>;
 }
+export type ProviderRefund = {
+  id: string;
+  /** pending, processing, needs_attention, processed or failed. */
+  status: string;
+  amountKobo: number;
+};
