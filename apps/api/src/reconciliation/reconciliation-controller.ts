@@ -140,6 +140,100 @@ export class ReconciliationController {
     return this.reconciliation.apply(await this.who(r, s, true), b);
   }
 
+  @Get('months/:month')
+  @ApiParam({ name: 'month', example: '2026-12' })
+  @ApiOperation({
+    summary:
+      'One calendar month of checked days for the calendar, and a one-line summary of the month before.',
+  })
+  @ApiOkResponse({ schema: schema(shapes.reconciliationMonthSchema) })
+  async month(
+    @Param('month') month: string,
+    @Req() r: AuthRequest,
+    @Res({ passthrough: true }) s: ServerResponse,
+  ) {
+    return this.reconciliation.month(await this.who(r, s), month);
+  }
+
+  @Get('exceptions/:id/attachment')
+  @ApiParam({ name: 'id' })
+  @ApiOperation({ summary: 'The photo or PDF attached to an explanation.' })
+  async attachment(
+    @Param('id') id: string,
+    @Req() r: AuthRequest,
+    @Res() s: ServerResponse,
+  ) {
+    const file = await this.reconciliation.attachment(await this.who(r, s), id);
+    s.setHeader('Content-Type', file.type);
+    s.setHeader('X-Content-Type-Options', 'nosniff');
+    s.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${file.name.replace(/[^A-Za-z0-9._ -]/g, '_')}"`,
+    );
+    s.end(file.content);
+  }
+
+  @Post('correct')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Post the correction the check worked out to the buyer’s wallet (admins only, one approval). Posted once per item; optionally opens a support ticket with the buyer.',
+  })
+  @ApiBody({ schema: schema(shapes.reconciliationCorrectSchema) })
+  @ApiOkResponse({ schema: schema(shapes.reconciliationResultSchema) })
+  async correct(
+    @Body() b: unknown,
+    @Req() r: AuthRequest,
+    @Res({ passthrough: true }) s: ServerResponse,
+  ) {
+    return this.reconciliation.correct(await this.who(r, s, true), b);
+  }
+
+  @Post('refund')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Refund money paid into a top-up account no wallet owns to the sender, through Paystack. Tracked until Paystack says it was processed.',
+  })
+  @ApiBody({ schema: schema(shapes.reconciliationRefundSchema) })
+  @ApiOkResponse({ schema: schema(shapes.reconciliationResultSchema) })
+  async refund(
+    @Body() b: unknown,
+    @Req() r: AuthRequest,
+    @Res({ passthrough: true }) s: ServerResponse,
+  ) {
+    return this.reconciliation.refund(await this.who(r, s, true), b);
+  }
+
+  @Post('refund/check')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Ask Paystack how a refund is going.' })
+  @ApiBody({ schema: schema(shapes.reconciliationItemSchema) })
+  @ApiOkResponse({ schema: schema(shapes.reconciliationResultSchema) })
+  async checkRefund(
+    @Body() b: unknown,
+    @Req() r: AuthRequest,
+    @Res({ passthrough: true }) s: ServerResponse,
+  ) {
+    return this.reconciliation.checkRefund(await this.who(r, s, true), b);
+  }
+
+  @Post('sync')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Sync a payout’s status from Paystack through the withdrawal flow (money back to the wallet if the transfer failed).',
+  })
+  @ApiBody({ schema: schema(shapes.reconciliationItemSchema) })
+  @ApiOkResponse({ schema: schema(shapes.reconciliationResultSchema) })
+  async sync(
+    @Body() b: unknown,
+    @Req() r: AuthRequest,
+    @Res({ passthrough: true }) s: ServerResponse,
+  ) {
+    return this.reconciliation.sync(await this.who(r, s, true), b);
+  }
+
   @Post('close')
   @HttpCode(200)
   @ApiOperation({
@@ -186,6 +280,23 @@ export class ReconciliationJobController {
     @Headers('authorization') authorization: unknown,
     @Body() body: unknown,
   ) {
+    this.authorised(authorization);
+    const v = parseInput(
+      z.object({ day: shapes.reconciliationDaySchema.optional() }).strict(),
+      body ?? {},
+    );
+    return this.reconciliation.nightly(v.day);
+  }
+  /** Monday's summary for finance and admins (bell and email). */
+  @Post('reconcile/weekly')
+  @Public()
+  @HttpCode(200)
+  @ApiExcludeEndpoint()
+  async weekly(@Headers('authorization') authorization: unknown) {
+    this.authorised(authorization);
+    return this.reconciliation.weekly();
+  }
+  private authorised(authorization: unknown) {
     const secret = process.env.RECONCILIATION_TOKEN;
     if (!secret || secret.length < 32 || typeof authorization !== 'string')
       throw new UnauthorizedException();
@@ -193,10 +304,5 @@ export class ReconciliationJobController {
     const expected = Buffer.from(`Bearer ${secret}`);
     if (actual.length !== expected.length || !timingSafeEqual(actual, expected))
       throw new UnauthorizedException();
-    const v = parseInput(
-      z.object({ day: shapes.reconciliationDaySchema.optional() }).strict(),
-      body ?? {},
-    );
-    return this.reconciliation.nightly(v.day);
   }
 }

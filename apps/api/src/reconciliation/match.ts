@@ -25,6 +25,8 @@ export type PaystackSide =
       channel?: string;
       /** Money in to a virtual account: the buyer that account belongs to. */
       accountUserId?: string | null;
+      /** That buyer's account was closed, or has no wallet to credit. */
+      accountClosed?: boolean;
       recipientCode?: string;
     }
   | {
@@ -51,6 +53,8 @@ export type OurSide = {
   recipientCode?: string | null;
   /** n/a when nothing should be in the ledger yet. */
   ledger: 'ok' | 'missing' | 'mismatch' | 'n/a';
+  /** What the ledger actually credited the wallet, when it did. */
+  ledgerKobo?: bigint | null;
 };
 
 export type MatchException = {
@@ -60,7 +64,9 @@ export type MatchException = {
   kind: ReconciliationKind;
   reason: string;
   paystackKobo: bigint | null;
+  paystackFeeKobo: bigint | null;
   oursKobo: bigint | null;
+  ledgerKobo: bigint | null;
   userId: string | null;
 };
 
@@ -95,7 +101,9 @@ export function matchReference(
     kind,
     reason,
     paystackKobo: found ? found.amountKobo : null,
+    paystackFeeKobo: found ? found.feeKobo : null,
     oursKobo: ours ? ours.amountKobo : null,
+    ledgerKobo: ours?.ledgerKobo ?? null,
     userId: ours?.userId ?? found?.accountUserId ?? null,
   });
 
@@ -121,6 +129,20 @@ export function matchReference(
   const failed = FAILED.has(found.status);
 
   if (!ours) {
+    // Paid into a top-up account that no wallet owns (2026-12-05): nobody
+    // can be credited, so the money goes back to the sender.
+    if (
+      success &&
+      direction === 'in' &&
+      found.channel === 'dedicated_nuban' &&
+      (found.accountUserId === null || found.accountClosed)
+    )
+      return problem(
+        'no_wallet',
+        found.accountUserId === null
+          ? 'Paid into a top-up account that isn’t linked to any wallet here.'
+          : 'Paid into the top-up account of a closed account, so no wallet can take it.',
+      );
     if (success)
       return problem(
         'missing_ours',
@@ -144,10 +166,15 @@ export function matchReference(
 
   if (failed)
     return ours.status === 'done'
-      ? problem(
-          'other',
-          'Paystack shows this as failed, but it’s recorded here as completed.',
-        )
+      ? direction === 'out'
+        ? problem(
+            'payout',
+            'Paystack shows this transfer as failed or reversed, but it’s recorded here as paid.',
+          )
+        : problem(
+            'missing_paystack',
+            'Paystack shows this payment as failed, but the wallet was credited here.',
+          )
       : null;
 
   if (!success)
@@ -157,10 +184,15 @@ export function matchReference(
     );
 
   if (ours.status === 'failed')
-    return problem(
-      'other',
-      'Paystack shows this as successful, but it’s recorded here as not paid.',
-    );
+    return direction === 'out'
+      ? problem(
+          'payout',
+          'Paystack sent this transfer, but it’s recorded here as failed and the money went back to the wallet.',
+        )
+      : problem(
+          'other',
+          'Paystack shows this as successful, but it’s recorded here as not paid.',
+        );
   if (ours.status === 'pending')
     return direction === 'in'
       ? problem(
@@ -168,7 +200,7 @@ export function matchReference(
           'Paystack received this payment, but it hasn’t been applied here yet.',
         )
       : problem(
-          'other',
+          'payout',
           'Paystack completed this transfer, but it’s still waiting to be confirmed here.',
         );
 
@@ -237,7 +269,13 @@ export function matchDay(input: {
   window: ReadonlySet<string>;
 }): { totals: DayTotals; exceptions: MatchException[] } {
   const paystack = new Map(input.paystack.map((p) => [p.reference, p]));
-  const ours = new Map(input.ours.map((o) => [o.reference, o]));
+  // A reference recorded twice (as a top-up and as a Buy Now payment, say)
+  // is checked once, and the extra credits are reported as duplicates.
+  const ours = new Map<string, OurSide>();
+  const extra: OurSide[] = [];
+  for (const o of input.ours)
+    if (!ours.has(o.reference)) ours.set(o.reference, o);
+    else extra.push(o);
   const totals: DayTotals = {
     paystackInCount: 0,
     paystackInKobo: 0n,
@@ -264,6 +302,22 @@ export function matchDay(input: {
     else totals.oursOutKobo += o.amountKobo;
   }
   const exceptions: MatchException[] = [];
+  for (const o of extra) {
+    if (o.status !== 'done' || o.direction !== 'in') continue;
+    const p = paystack.get(o.reference);
+    exceptions.push({
+      reference: o.reference,
+      direction: 'in',
+      source: o.source,
+      kind: 'duplicate',
+      reason: 'This Paystack payment was credited more than once here.',
+      paystackKobo: p?.found ? p.amountKobo : null,
+      paystackFeeKobo: p?.found ? p.feeKobo : null,
+      oursKobo: o.amountKobo,
+      ledgerKobo: o.ledgerKobo ?? null,
+      userId: o.userId,
+    });
+  }
   for (const reference of [
     ...new Set([...input.listed, ...input.window]),
   ].sort()) {
@@ -276,14 +330,56 @@ export function matchDay(input: {
 /**
  * The amount an exception puts in doubt, for the "Unreconciled" total: the
  * difference when both sides have an amount and they differ, otherwise the
- * whole amount.
+ * whole amount. A duplicate puts the extra credit in doubt.
  */
 export function exceptionKobo(e: {
   paystackKobo: bigint | null;
   oursKobo: bigint | null;
+  kind?: string;
 }) {
   const { paystackKobo: p, oursKobo: o } = e;
+  if (e.kind === 'duplicate') return o ?? 0n;
   if (p === null || o === null) return p ?? o ?? 0n;
   const difference = p > o ? p - o : o - p;
   return difference === 0n ? p : difference;
+}
+
+/**
+ * The one fix a problem offers (owner mockup, 2026-12-05), and for a wallet
+ * correction its signed amount: + credits the buyer, − takes money back.
+ * Only wallet top-ups are corrected; anything else is explained and closed.
+ */
+export function exceptionFix(e: {
+  kind: string;
+  direction: string;
+  source: string;
+  paystackKobo: bigint | null;
+  oursKobo: bigint | null;
+  ledgerKobo: bigint | null;
+  userId: string | null;
+}): {
+  action: 'credit' | 'correct' | 'refund' | 'sync' | 'none';
+  fixKobo: bigint | null;
+} {
+  const none = { action: 'none' as const, fixKobo: null };
+  if (e.direction === 'out')
+    return e.kind === 'payout' && e.source === 'withdrawal'
+      ? { action: 'sync', fixKobo: null }
+      : none;
+  if (e.kind === 'missing_ours') return { action: 'credit', fixKobo: null };
+  if (e.kind === 'no_wallet') return { action: 'refund', fixKobo: null };
+  if (e.source !== 'topup' || !e.userId || e.ledgerKobo === null) return none;
+  if (e.kind === 'missing_paystack' || e.kind === 'duplicate')
+    return e.ledgerKobo > 0n
+      ? { action: 'correct', fixKobo: -e.ledgerKobo }
+      : none;
+  if (e.kind === 'amount' && e.paystackKobo !== null && e.oursKobo !== null) {
+    // The fee was already taken on the amount recorded here, so the buyer is
+    // owed (or was over-credited) exactly the gap between the two amounts.
+    // A fee-only difference changes no wallet: it is explained instead.
+    const fix = e.paystackKobo - e.oursKobo;
+    if (fix === 0n || (fix < 0n && -fix > e.ledgerKobo)) return none;
+    return { action: 'correct', fixKobo: fix };
+  }
+  return none;
 }

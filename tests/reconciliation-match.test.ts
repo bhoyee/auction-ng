@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { exceptionAdvice } from '../apps/api/src/reconciliation/advice';
 import {
+  exceptionFix,
   exceptionKobo,
   matchDay,
   matchReference,
@@ -126,7 +128,7 @@ describe('matchReference', () => {
       'failed at Paystack but credited here',
       paid({ status: 'failed' }),
       ours(),
-      'other',
+      'missing_paystack',
     ],
     [
       'failed charge we never recorded',
@@ -167,7 +169,7 @@ describe('matchReference', () => {
       'Paystack done, waiting here',
       out(),
       sent({ status: 'pending' }),
-      'other',
+      'payout',
     ],
     [
       'both failed',
@@ -179,7 +181,7 @@ describe('matchReference', () => {
       'reversed at Paystack, paid here',
       out({ status: 'reversed' }),
       sent(),
-      'other',
+      'payout',
     ],
     [
       'recorded as sent, Paystack never heard of it',
@@ -205,7 +207,9 @@ describe('matchReference', () => {
       kind: 'amount',
       reason: 'Amounts differ: Paystack ₦40,000, here ₦50,000.',
       paystackKobo: 4_000_000n,
+      paystackFeeKobo: 50_000n,
       oursKobo: 5_000_000n,
+      ledgerKobo: null,
       userId: 'buyer-1',
     });
   });
@@ -294,5 +298,205 @@ describe('exceptionKobo', () => {
     [{ paystackKobo: null, oursKobo: null }, 0n],
   ])('%o puts %s in doubt', (input, expected) => {
     expect(exceptionKobo(input)).toBe(expected);
+  });
+});
+
+// Reconciliation redesign (owner mockup admin-recon.png, 2026-12-05).
+describe('new kinds of problem', () => {
+  it('no wallet: paid into an account nobody owns, or a closed account', () => {
+    expect(matchReference(paid({ accountUserId: null }), undefined)?.kind).toBe(
+      'no_wallet',
+    );
+    expect(
+      matchReference(
+        paid({ accountUserId: 'buyer-9', accountClosed: true }),
+        undefined,
+      )?.kind,
+    ).toBe('no_wallet');
+    // An active buyer's account is a missed credit, not a refund.
+    expect(
+      matchReference(
+        paid({ accountUserId: 'buyer-9', accountClosed: false }),
+        undefined,
+      )?.kind,
+    ).toBe('missing_ours');
+    // A card payment with no record is never refunded automatically.
+    expect(
+      matchReference(
+        paid({ channel: 'card', accountUserId: undefined }),
+        undefined,
+      )?.kind,
+    ).toBe('missing_ours');
+  });
+  it('duplicate: one Paystack payment credited twice is reported once', () => {
+    const first = ours({ ledgerKobo: 4_950_000n });
+    const second = ours({ source: 'buy_now', ledgerKobo: 4_950_000n });
+    const { exceptions } = matchDay({
+      paystack: [paid()],
+      ours: [first, second],
+      listed: new Set(['ref-1']),
+      window: new Set(['ref-1']),
+    });
+    expect(exceptions.map((e) => e.kind)).toEqual(['duplicate']);
+    expect(exceptions[0]?.ledgerKobo).toBe(4_950_000n);
+    expect(
+      exceptionKobo(exceptions[0] ?? { paystackKobo: null, oursKobo: null }),
+    ).toBe(5_000_000n);
+  });
+});
+
+describe('the fix each problem offers', () => {
+  const base = {
+    direction: 'in',
+    source: 'topup',
+    paystackKobo: 2_500_000n,
+    oursKobo: 2_000_000n,
+    ledgerKobo: 1_990_000n,
+    userId: 'buyer-1',
+  };
+  it.each([
+    ['missed credit', { kind: 'missing_ours' }, 'credit', null],
+    ['no wallet', { kind: 'no_wallet' }, 'refund', null],
+    ['amount mismatch: owed the gap', { kind: 'amount' }, 'correct', 500_000n],
+    [
+      'amount mismatch: over-credited',
+      { kind: 'amount', paystackKobo: 1_500_000n },
+      'correct',
+      -500_000n,
+    ],
+    [
+      'fee-only difference changes no wallet',
+      { kind: 'amount', paystackKobo: 2_000_000n },
+      'none',
+      null,
+    ],
+    [
+      'never takes back more than was credited',
+      { kind: 'amount', paystackKobo: 1n },
+      'none',
+      null,
+    ],
+    [
+      'credit not in Paystack',
+      { kind: 'missing_paystack' },
+      'correct',
+      -1_990_000n,
+    ],
+    ['duplicate', { kind: 'duplicate' }, 'correct', -1_990_000n],
+    [
+      'no ledger entry to correct',
+      { kind: 'missing_paystack', ledgerKobo: null },
+      'none',
+      null,
+    ],
+    [
+      'Buy Now payments are not corrected',
+      { kind: 'amount', source: 'buy_now' },
+      'none',
+      null,
+    ],
+    [
+      'payout mismatch',
+      { kind: 'payout', direction: 'out', source: 'withdrawal' },
+      'sync',
+      null,
+    ],
+    ['other', { kind: 'other' }, 'none', null],
+  ] as const)('%s', (_, over, action, fixKobo) => {
+    expect(exceptionFix({ ...base, ...over })).toEqual({ action, fixKobo });
+  });
+});
+
+describe('the owner’s mockup day (4 December)', () => {
+  const ref = (n: string) => `PSK-${n}`;
+  // ₦2,375,000 matched, ₦100,000 never credited (missed webhook),
+  // ₦25,000 at Paystack recorded as ₦20,000, ₦37,500 to a closed account.
+  const matched = paid({
+    reference: ref('OK'),
+    amountKobo: 235_500_000n,
+    feeKobo: 0n,
+  });
+  const kelechi = paid({
+    reference: ref('7Y2K91'),
+    amountKobo: 10_000_000n,
+    feeKobo: 0n,
+  });
+  const halima = paid({
+    reference: ref('7Y2L04'),
+    amountKobo: 2_500_000n,
+    feeKobo: 0n,
+    accountUserId: 'halima',
+  });
+  const okeke = paid({
+    reference: ref('7Y2M77'),
+    amountKobo: 3_750_000n,
+    feeKobo: 0n,
+    accountUserId: 'gone',
+    accountClosed: true,
+  });
+  const day = matchDay({
+    paystack: [matched, kelechi, halima, okeke],
+    ours: [
+      ours({
+        reference: ref('OK'),
+        amountKobo: 235_500_000n,
+        feeKobo: 0n,
+        ledgerKobo: 235_500_000n,
+      }),
+      ours({
+        reference: ref('7Y2L04'),
+        userId: 'halima',
+        amountKobo: 2_000_000n,
+        feeKobo: 0n,
+        ledgerKobo: 2_000_000n,
+      }),
+    ],
+    listed: new Set([ref('OK'), ref('7Y2K91'), ref('7Y2L04'), ref('7Y2M77')]),
+    window: new Set([ref('OK'), ref('7Y2L04')]),
+  });
+  it('totals: Paystack ₦2,517,500, ledger ₦2,375,000, difference ₦142,500', () => {
+    expect(day.totals.paystackInKobo).toBe(251_750_000n);
+    expect(day.totals.oursInKobo).toBe(237_500_000n);
+    expect(day.totals.paystackInKobo - day.totals.oursInKobo).toBe(14_250_000n);
+  });
+  it('three exceptions that add up to the difference', () => {
+    expect(day.exceptions.map((e) => [e.reference, e.kind])).toEqual([
+      [ref('7Y2K91'), 'missing_ours'],
+      [ref('7Y2L04'), 'amount'],
+      [ref('7Y2M77'), 'no_wallet'],
+    ]);
+    expect(day.exceptions.reduce((t, e) => t + exceptionKobo(e), 0n)).toBe(
+      14_250_000n,
+    );
+    const halimaFix = day.exceptions[1];
+    expect(halimaFix && exceptionFix(halimaFix)).toEqual({
+      action: 'correct',
+      fixKobo: 500_000n,
+    });
+  });
+  it('explains each one in plain words', () => {
+    const [k, h, o] = day.exceptions.map((e) =>
+      exceptionAdvice({
+        ...e,
+        buyer:
+          e.userId === 'halima'
+            ? 'Halima Sani'
+            : e.kind === 'missing_ours'
+              ? 'Kelechi Uba'
+              : null,
+      }),
+    );
+    expect(k?.suggestedFix).toBe(
+      'Paystack confirms the money arrived. Credit Kelechi Uba’s wallet once, using this reference, so it can never be credited twice.',
+    );
+    expect(h?.description).toBe(
+      'Paystack received ₦25,000; the ledger recorded ₦20,000 for the same reference.',
+    );
+    expect(h?.suggestedFix).toBe(
+      'Post a correction of +₦5,000 to Halima Sani’s wallet (an admin approves it) and open a ticket to find the cause.',
+    );
+    expect(o?.suggestedFix).toBe(
+      'Nobody can be credited. Refund the money to the sender’s bank through Paystack and note why.',
+    );
   });
 });

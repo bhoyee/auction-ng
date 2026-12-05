@@ -1793,6 +1793,47 @@ Indexes (including those backing primary/unique keys):
 - `ledger_accounts_pkey`: `CREATE UNIQUE INDEX ledger_accounts_pkey ON public.ledger_accounts USING btree (id)`
 - `ledger_accounts_wallet_id_kind_key`: `CREATE UNIQUE INDEX ledger_accounts_wallet_id_kind_key ON public.ledger_accounts USING btree (wallet_id, kind)`
 
+## ledger_corrections
+
+| Column                | PostgreSQL type             | Nullable | Default                     |
+| --------------------- | --------------------------- | -------- | --------------------------- |
+| id                    | uuid                        | No       | —                           |
+| exception_id          | uuid                        | Yes      | —                           |
+| wallet_id             | uuid                        | No       | —                           |
+| amount_kobo           | bigint                      | No       | —                           |
+| reason                | character varying(500)      | No       | —                           |
+| status                | character varying(10)       | No       | 'posted'::character varying |
+| requested_by_id       | uuid                        | No       | —                           |
+| approved_by_id        | uuid                        | No       | —                           |
+| ledger_transaction_id | uuid                        | No       | —                           |
+| created_at            | timestamp(3) with time zone | No       | now()                       |
+| reference             | character varying(160)      | No       | —                           |
+
+Relations and constraints:
+
+- `ledger_corrections_amount_kobo_check`: `CHECK (amount_kobo <> 0 AND amount_kobo >= '-9007199254740991'::bigint AND amount_kobo <= '9007199254740991'::bigint)`
+- `ledger_corrections_approved_by_id_fkey`: `FOREIGN KEY (approved_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `ledger_corrections_exception_id_fkey`: `FOREIGN KEY (exception_id) REFERENCES reconciliation_exceptions(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `ledger_corrections_exception_id_key`: `UNIQUE (exception_id)`
+- `ledger_corrections_ledger_transaction_id_fkey`: `FOREIGN KEY (ledger_transaction_id) REFERENCES ledger_transactions(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `ledger_corrections_ledger_transaction_id_key`: `UNIQUE (ledger_transaction_id)`
+- `ledger_corrections_pkey`: `PRIMARY KEY (id)`
+- `ledger_corrections_reason_check`: `CHECK (length(btrim(reason::text)) >= 10)`
+- `ledger_corrections_reference_key`: `UNIQUE (reference)`
+- `ledger_corrections_requested_by_id_fkey`: `FOREIGN KEY (requested_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `ledger_corrections_status_check`: `CHECK (status::text = 'posted'::text)`
+- `ledger_corrections_wallet_id_fkey`: `FOREIGN KEY (wallet_id) REFERENCES wallets(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `ledger_corrections_approved_by_idx`: `CREATE INDEX ledger_corrections_approved_by_idx ON public.ledger_corrections USING btree (approved_by_id)`
+- `ledger_corrections_exception_id_key`: `CREATE UNIQUE INDEX ledger_corrections_exception_id_key ON public.ledger_corrections USING btree (exception_id)`
+- `ledger_corrections_ledger_transaction_id_key`: `CREATE UNIQUE INDEX ledger_corrections_ledger_transaction_id_key ON public.ledger_corrections USING btree (ledger_transaction_id)`
+- `ledger_corrections_pkey`: `CREATE UNIQUE INDEX ledger_corrections_pkey ON public.ledger_corrections USING btree (id)`
+- `ledger_corrections_reference_key`: `CREATE UNIQUE INDEX ledger_corrections_reference_key ON public.ledger_corrections USING btree (reference)`
+- `ledger_corrections_requested_by_idx`: `CREATE INDEX ledger_corrections_requested_by_idx ON public.ledger_corrections USING btree (requested_by_id)`
+- `ledger_corrections_wallet_idx`: `CREATE INDEX ledger_corrections_wallet_idx ON public.ledger_corrections USING btree (wallet_id, created_at)`
+
 ## ledger_entries
 
 | Column          | PostgreSQL type             | Nullable | Default           |
@@ -2967,6 +3008,32 @@ Indexes (including those backing primary/unique keys):
 - `purchases_user_id_request_key_key`: `CREATE UNIQUE INDEX purchases_user_id_request_key_key ON public.purchases USING btree (user_id, request_key)`
 - `purchases_wallet_idx`: `CREATE INDEX purchases_wallet_idx ON public.purchases USING btree (wallet_id)`
 
+## reconciliation_attachments
+
+| Column             | PostgreSQL type             | Nullable | Default |
+| ------------------ | --------------------------- | -------- | ------- |
+| exception_id       | uuid                        | No       | —       |
+| name               | character varying(160)      | No       | —       |
+| content_type       | character varying(40)       | No       | —       |
+| bytes              | integer                     | No       | —       |
+| content_ciphertext | bytea                       | No       | —       |
+| created_by_id      | uuid                        | No       | —       |
+| created_at         | timestamp(3) with time zone | No       | now()   |
+
+Relations and constraints:
+
+- `reconciliation_attachments_bytes_check`: `CHECK (bytes >= 1 AND bytes <= 5242880)`
+- `reconciliation_attachments_content_type_check`: `CHECK (content_type::text = ANY (ARRAY['image/jpeg'::character varying, 'image/png'::character varying, 'image/webp'::character varying, 'application/pdf'::character varying]::text[]))`
+- `reconciliation_attachments_created_by_id_fkey`: `FOREIGN KEY (created_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `reconciliation_attachments_exception_id_fkey`: `FOREIGN KEY (exception_id) REFERENCES reconciliation_exceptions(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `reconciliation_attachments_name_check`: `CHECK (btrim(name::text) <> ''::text)`
+- `reconciliation_attachments_pkey`: `PRIMARY KEY (exception_id)`
+
+Indexes (including those backing primary/unique keys):
+
+- `reconciliation_attachments_created_by_idx`: `CREATE INDEX reconciliation_attachments_created_by_idx ON public.reconciliation_attachments USING btree (created_by_id)`
+- `reconciliation_attachments_pkey`: `CREATE UNIQUE INDEX reconciliation_attachments_pkey ON public.reconciliation_attachments USING btree (exception_id)`
+
 ## reconciliation_days
 
 | Column             | PostgreSQL type             | Nullable | Default                   |
@@ -2988,12 +3055,23 @@ Indexes (including those backing primary/unique keys):
 | close_note         | character varying(500)      | Yes      | —                         |
 | created_at         | timestamp(3) with time zone | No       | now()                     |
 | updated_at         | timestamp(3) with time zone | No       | now()                     |
+| failed_at          | timestamp(3) with time zone | Yes      | —                         |
+| failures           | integer                     | No       | 0                         |
+| reopened_by_id     | uuid                        | Yes      | —                         |
+| reopened_at        | timestamp(3) with time zone | Yes      | —                         |
+| reopen_reason      | character varying(500)      | Yes      | —                         |
+| adjusted_at        | timestamp(3) with time zone | Yes      | —                         |
+| adjusted_by_id     | uuid                        | Yes      | —                         |
+| adjusted_note      | character varying(300)      | Yes      | —                         |
 
 Relations and constraints:
 
+- `reconciliation_days_adjusted`: `CHECK ((adjusted_at IS NULL) = (adjusted_by_id IS NULL) AND (adjusted_at IS NULL) = (adjusted_note IS NULL) AND (adjusted_at IS NULL OR status::text = 'closed'::text OR reopened_at IS NOT NULL))`
+- `reconciliation_days_adjusted_by_id_fkey`: `FOREIGN KEY (adjusted_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `reconciliation_days_closed`: `CHECK ((status::text = 'closed'::text) = (closed_at IS NOT NULL) AND (closed_at IS NULL) = (closed_by_id IS NULL) AND (status::text <> 'closed'::text OR open_exceptions = 0 AND checked_at IS NOT NULL) AND (status::text <> 'matched'::text OR open_exceptions = 0))`
 - `reconciliation_days_closed_by_id_fkey`: `FOREIGN KEY (closed_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `reconciliation_days_day_key`: `UNIQUE (day)`
+- `reconciliation_days_failures_check`: `CHECK (failures >= 0)`
 - `reconciliation_days_open_exceptions_check`: `CHECK (open_exceptions >= 0)`
 - `reconciliation_days_open_kobo_check`: `CHECK (open_kobo >= 0)`
 - `reconciliation_days_ours_in_kobo_check`: `CHECK (ours_in_kobo >= 0)`
@@ -3003,60 +3081,119 @@ Relations and constraints:
 - `reconciliation_days_paystack_out_count_check`: `CHECK (paystack_out_count >= 0)`
 - `reconciliation_days_paystack_out_kobo_check`: `CHECK (paystack_out_kobo >= 0)`
 - `reconciliation_days_pkey`: `PRIMARY KEY (id)`
+- `reconciliation_days_reopened`: `CHECK ((reopened_at IS NULL) = (reopened_by_id IS NULL) AND (reopened_at IS NULL) = (reopen_reason IS NULL))`
+- `reconciliation_days_reopened_by_id_fkey`: `FOREIGN KEY (reopened_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `reconciliation_days_status_check`: `CHECK (status::text = ANY (ARRAY['open'::character varying, 'matched'::character varying, 'closed'::character varying]::text[]))`
 
 Indexes (including those backing primary/unique keys):
 
+- `reconciliation_days_adjusted_by_idx`: `CREATE INDEX reconciliation_days_adjusted_by_idx ON public.reconciliation_days USING btree (adjusted_by_id)`
 - `reconciliation_days_closed_by_idx`: `CREATE INDEX reconciliation_days_closed_by_idx ON public.reconciliation_days USING btree (closed_by_id)`
 - `reconciliation_days_day_key`: `CREATE UNIQUE INDEX reconciliation_days_day_key ON public.reconciliation_days USING btree (day)`
 - `reconciliation_days_pkey`: `CREATE UNIQUE INDEX reconciliation_days_pkey ON public.reconciliation_days USING btree (id)`
+- `reconciliation_days_reopened_by_idx`: `CREATE INDEX reconciliation_days_reopened_by_idx ON public.reconciliation_days USING btree (reopened_by_id)`
 - `reconciliation_days_status_idx`: `CREATE INDEX reconciliation_days_status_idx ON public.reconciliation_days USING btree (status, day)`
 
 ## reconciliation_exceptions
 
-| Column         | PostgreSQL type             | Nullable | Default                   |
-| -------------- | --------------------------- | -------- | ------------------------- |
-| id             | uuid                        | No       | gen_random_uuid()         |
-| day            | date                        | No       | —                         |
-| reference      | character varying(160)      | No       | —                         |
-| direction      | character varying(3)        | No       | —                         |
-| source         | character varying(12)       | No       | —                         |
-| kind           | character varying(20)       | No       | —                         |
-| reason         | character varying(300)      | No       | —                         |
-| paystack_kobo  | bigint                      | Yes      | —                         |
-| ours_kobo      | bigint                      | Yes      | —                         |
-| user_id        | uuid                        | Yes      | —                         |
-| status         | character varying(10)       | No       | 'open'::character varying |
-| note           | character varying(500)      | Yes      | —                         |
-| resolved_by_id | uuid                        | Yes      | —                         |
-| resolved_at    | timestamp(3) with time zone | Yes      | —                         |
-| created_at     | timestamp(3) with time zone | No       | now()                     |
-| updated_at     | timestamp(3) with time zone | No       | now()                     |
+| Column                  | PostgreSQL type             | Nullable | Default                   |
+| ----------------------- | --------------------------- | -------- | ------------------------- |
+| id                      | uuid                        | No       | gen_random_uuid()         |
+| day                     | date                        | No       | —                         |
+| reference               | character varying(160)      | No       | —                         |
+| direction               | character varying(3)        | No       | —                         |
+| source                  | character varying(12)       | No       | —                         |
+| kind                    | character varying(20)       | No       | —                         |
+| reason                  | character varying(300)      | No       | —                         |
+| paystack_kobo           | bigint                      | Yes      | —                         |
+| ours_kobo               | bigint                      | Yes      | —                         |
+| user_id                 | uuid                        | Yes      | —                         |
+| status                  | character varying(10)       | No       | 'open'::character varying |
+| note                    | character varying(500)      | Yes      | —                         |
+| resolved_by_id          | uuid                        | Yes      | —                         |
+| resolved_at             | timestamp(3) with time zone | Yes      | —                         |
+| created_at              | timestamp(3) with time zone | No       | now()                     |
+| updated_at              | timestamp(3) with time zone | No       | now()                     |
+| ledger_kobo             | bigint                      | Yes      | —                         |
+| origin_day              | date                        | Yes      | —                         |
+| ledger_transaction_id   | uuid                        | Yes      | —                         |
+| support_conversation_id | uuid                        | Yes      | —                         |
+| refund_id               | character varying(64)       | Yes      | —                         |
+| refund_status           | character varying(20)       | Yes      | —                         |
+| refund_requested_by_id  | uuid                        | Yes      | —                         |
+| refund_requested_at     | timestamp(3) with time zone | Yes      | —                         |
+| paystack_fee_kobo       | bigint                      | Yes      | —                         |
 
 Relations and constraints:
 
 - `reconciliation_exceptions_day_fkey`: `FOREIGN KEY (day) REFERENCES reconciliation_days(day) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `reconciliation_exceptions_day_reference_kind_key`: `UNIQUE (day, reference, kind)`
 - `reconciliation_exceptions_direction_check`: `CHECK (direction::text = ANY (ARRAY['in'::character varying, 'out'::character varying]::text[]))`
-- `reconciliation_exceptions_kind_check`: `CHECK (kind::text = ANY (ARRAY['missing_ours'::character varying, 'missing_paystack'::character varying, 'amount'::character varying, 'other'::character varying]::text[]))`
+- `reconciliation_exceptions_kind_check`: `CHECK (kind::text = ANY (ARRAY['missing_ours'::character varying, 'missing_paystack'::character varying, 'amount'::character varying, 'no_wallet'::character varying, 'duplicate'::character varying, 'payout'::character varying, 'other'::character varying]::text[]))`
+- `reconciliation_exceptions_ledger_kobo_check`: `CHECK (ledger_kobo >= 0)`
+- `reconciliation_exceptions_ledger_transaction_id_fkey`: `FOREIGN KEY (ledger_transaction_id) REFERENCES ledger_transactions(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `reconciliation_exceptions_ours_kobo_check`: `CHECK (ours_kobo >= 0)`
+- `reconciliation_exceptions_paystack_fee_kobo_check`: `CHECK (paystack_fee_kobo >= 0)`
 - `reconciliation_exceptions_paystack_kobo_check`: `CHECK (paystack_kobo >= 0)`
 - `reconciliation_exceptions_pkey`: `PRIMARY KEY (id)`
 - `reconciliation_exceptions_reference_check`: `CHECK (btrim(reference::text) <> ''::text)`
-- `reconciliation_exceptions_resolution`: `CHECK ((status::text = 'open'::text) = (resolved_at IS NULL) AND (status::text <> 'explained'::text OR note IS NOT NULL AND resolved_by_id IS NOT NULL) AND (status::text <> 'credited'::text OR resolved_by_id IS NOT NULL AND direction::text = 'in'::text))`
+- `reconciliation_exceptions_refund`: `CHECK ((refund_status IS NULL) = (refund_requested_at IS NULL) AND (refund_requested_at IS NULL) = (refund_requested_by_id IS NULL) AND (refund_status IS NULL OR kind::text = 'no_wallet'::text) AND (refund_id IS NULL OR refund_status IS NOT NULL))`
+- `reconciliation_exceptions_refund_requested_by_id_fkey`: `FOREIGN KEY (refund_requested_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `reconciliation_exceptions_refund_status_check`: `CHECK (refund_status::text = ANY (ARRAY['requesting'::character varying, 'pending'::character varying, 'processing'::character varying, 'needs_attention'::character varying, 'processed'::character varying, 'failed'::character varying]::text[]))`
+- `reconciliation_exceptions_resolution`: `CHECK ((status::text = 'open'::text) = (resolved_at IS NULL) AND (status::text <> 'explained'::text OR note IS NOT NULL AND resolved_by_id IS NOT NULL) AND (status::text <> 'credited'::text OR resolved_by_id IS NOT NULL AND direction::text = 'in'::text) AND (status::text <> 'corrected'::text OR resolved_by_id IS NOT NULL AND ledger_transaction_id IS NOT NULL AND direction::text = 'in'::text) AND (status::text <> 'refunded'::text OR kind::text = 'no_wallet'::text AND refund_status::text = 'processed'::text) AND (status::text <> 'synced'::text OR resolved_by_id IS NOT NULL AND direction::text = 'out'::text))`
 - `reconciliation_exceptions_resolved_by_id_fkey`: `FOREIGN KEY (resolved_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `reconciliation_exceptions_source_check`: `CHECK (source::text = ANY (ARRAY['topup'::character varying, 'buy_now'::character varying, 'storage'::character varying, 'withdrawal'::character varying]::text[]))`
-- `reconciliation_exceptions_status_check`: `CHECK (status::text = ANY (ARRAY['open'::character varying, 'cleared'::character varying, 'explained'::character varying, 'credited'::character varying]::text[]))`
+- `reconciliation_exceptions_status_check`: `CHECK (status::text = ANY (ARRAY['open'::character varying, 'cleared'::character varying, 'explained'::character varying, 'credited'::character varying, 'corrected'::character varying, 'refunded'::character varying, 'synced'::character varying]::text[]))`
+- `reconciliation_exceptions_support_conversation_id_fkey`: `FOREIGN KEY (support_conversation_id) REFERENCES support_conversations(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `reconciliation_exceptions_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 
 Indexes (including those backing primary/unique keys):
 
+- `reconciliation_exceptions_conversation_idx`: `CREATE INDEX reconciliation_exceptions_conversation_idx ON public.reconciliation_exceptions USING btree (support_conversation_id)`
 - `reconciliation_exceptions_day_idx`: `CREATE INDEX reconciliation_exceptions_day_idx ON public.reconciliation_exceptions USING btree (day, status, id)`
 - `reconciliation_exceptions_day_reference_kind_key`: `CREATE UNIQUE INDEX reconciliation_exceptions_day_reference_kind_key ON public.reconciliation_exceptions USING btree (day, reference, kind)`
+- `reconciliation_exceptions_ledger_idx`: `CREATE INDEX reconciliation_exceptions_ledger_idx ON public.reconciliation_exceptions USING btree (ledger_transaction_id)`
+- `reconciliation_exceptions_origin_idx`: `CREATE INDEX reconciliation_exceptions_origin_idx ON public.reconciliation_exceptions USING btree (origin_day) WHERE (origin_day IS NOT NULL)`
 - `reconciliation_exceptions_pkey`: `CREATE UNIQUE INDEX reconciliation_exceptions_pkey ON public.reconciliation_exceptions USING btree (id)`
+- `reconciliation_exceptions_refund_by_idx`: `CREATE INDEX reconciliation_exceptions_refund_by_idx ON public.reconciliation_exceptions USING btree (refund_requested_by_id)`
+- `reconciliation_exceptions_refund_idx`: `CREATE INDEX reconciliation_exceptions_refund_idx ON public.reconciliation_exceptions USING btree (refund_status) WHERE (refund_status IS NOT NULL)`
 - `reconciliation_exceptions_resolver_idx`: `CREATE INDEX reconciliation_exceptions_resolver_idx ON public.reconciliation_exceptions USING btree (resolved_by_id)`
 - `reconciliation_exceptions_status_idx`: `CREATE INDEX reconciliation_exceptions_status_idx ON public.reconciliation_exceptions USING btree (status, day)`
 - `reconciliation_exceptions_user_idx`: `CREATE INDEX reconciliation_exceptions_user_idx ON public.reconciliation_exceptions USING btree (user_id)`
+
+## reconciliation_paystack_items
+
+| Column             | PostgreSQL type             | Nullable | Default           |
+| ------------------ | --------------------------- | -------- | ----------------- |
+| id                 | uuid                        | No       | gen_random_uuid() |
+| day                | date                        | No       | —                 |
+| kind               | character varying(12)       | No       | —                 |
+| reference          | character varying(160)      | No       | —                 |
+| found              | boolean                     | No       | —                 |
+| amount_kobo        | bigint                      | Yes      | —                 |
+| fee_kobo           | bigint                      | Yes      | —                 |
+| status             | character varying(40)       | Yes      | —                 |
+| payload_hash       | character(64)               | No       | —                 |
+| payload_ciphertext | bytea                       | No       | —                 |
+| fetched_at         | timestamp(3) with time zone | No       | now()             |
+
+Relations and constraints:
+
+- `reconciliation_paystack_items_amount_kobo_check`: `CHECK (amount_kobo >= 0)`
+- `reconciliation_paystack_items_day_fkey`: `FOREIGN KEY (day) REFERENCES reconciliation_days(day) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `reconciliation_paystack_items_day_kind_reference_payload_ha_key`: `UNIQUE (day, kind, reference, payload_hash)`
+- `reconciliation_paystack_items_fee_kobo_check`: `CHECK (fee_kobo >= 0)`
+- `reconciliation_paystack_items_found`: `CHECK (found OR amount_kobo IS NULL AND fee_kobo IS NULL AND status IS NULL)`
+- `reconciliation_paystack_items_kind_check`: `CHECK (kind::text = ANY (ARRAY['transaction'::character varying, 'transfer'::character varying]::text[]))`
+- `reconciliation_paystack_items_payload_hash_check`: `CHECK (payload_hash ~ '^[a-f0-9]{64}$'::text)`
+- `reconciliation_paystack_items_pkey`: `PRIMARY KEY (id)`
+- `reconciliation_paystack_items_reference_check`: `CHECK (btrim(reference::text) <> ''::text)`
+
+Indexes (including those backing primary/unique keys):
+
+- `reconciliation_paystack_items_day_kind_reference_payload_ha_key`: `CREATE UNIQUE INDEX reconciliation_paystack_items_day_kind_reference_payload_ha_key ON public.reconciliation_paystack_items USING btree (day, kind, reference, payload_hash)`
+- `reconciliation_paystack_items_pkey`: `CREATE UNIQUE INDEX reconciliation_paystack_items_pkey ON public.reconciliation_paystack_items USING btree (id)`
+- `reconciliation_paystack_items_reference_idx`: `CREATE INDEX reconciliation_paystack_items_reference_idx ON public.reconciliation_paystack_items USING btree (reference, fetched_at)`
 
 ## refund_request_lines
 
@@ -3386,7 +3523,7 @@ Indexes (including those backing primary/unique keys):
 
 Relations and constraints:
 
-- `staff_activity_events_kind_check`: `CHECK (kind::text = ANY (ARRAY['withdrawal.review'::character varying, 'bid-cancellation.review'::character varying, 'support.open'::character varying, 'support.reply'::character varying, 'sale.completed'::character varying, 'workspace.changed'::character varying, 'bidding.paused'::character varying, 'bidding.resumed'::character varying, 'risk.flag'::character varying, 'email-group.review'::character varying, 'system.disk'::character varying, 'expense.review'::character varying, 'reconciliation.exceptions'::character varying, 'ledger.integrity'::character varying, 'refund.review'::character varying, 'withdrawal.failed'::character varying, 'payouts.low_balance'::character varying]::text[]))`
+- `staff_activity_events_kind_check`: `CHECK (kind::text = ANY (ARRAY['withdrawal.review'::character varying, 'bid-cancellation.review'::character varying, 'support.open'::character varying, 'support.reply'::character varying, 'sale.completed'::character varying, 'workspace.changed'::character varying, 'bidding.paused'::character varying, 'bidding.resumed'::character varying, 'risk.flag'::character varying, 'email-group.review'::character varying, 'system.disk'::character varying, 'expense.review'::character varying, 'reconciliation.exceptions'::character varying, 'ledger.integrity'::character varying, 'refund.review'::character varying, 'withdrawal.failed'::character varying, 'payouts.low_balance'::character varying, 'reconciliation.failed'::character varying, 'reconciliation.weekly'::character varying]::text[]))`
 - `staff_activity_events_pkey`: `PRIMARY KEY (id)`
 - `staff_activity_events_source_key_key`: `UNIQUE (source_key)`
 

@@ -12,14 +12,21 @@ export const reconciliationKinds = [
   'missing_ours',
   'missing_paystack',
   'amount',
+  'no_wallet',
+  'duplicate',
+  'payout',
   'other',
 ] as const;
 export type ReconciliationKind = (typeof reconciliationKinds)[number];
+// Wording from the owner's mockup (admin-recon.png, 2026-12-05).
 export const reconciliationKindLabels: Record<ReconciliationKind, string> = {
-  missing_ours: 'Not recorded here',
-  missing_paystack: 'Not in Paystack',
-  amount: 'Amounts differ',
-  other: 'Details differ',
+  missing_ours: 'In Paystack, not in ledger',
+  missing_paystack: 'In ledger, not in Paystack',
+  amount: 'Amount mismatch',
+  no_wallet: 'In Paystack, no wallet',
+  duplicate: 'Duplicate in ledger',
+  payout: 'Payout mismatch',
+  other: 'Needs a look',
 };
 
 export const reconciliationSources = [
@@ -42,6 +49,9 @@ export const reconciliationExceptionStatuses = [
   'cleared',
   'explained',
   'credited',
+  'corrected',
+  'refunded',
+  'synced',
 ] as const;
 export type ReconciliationExceptionStatus =
   (typeof reconciliationExceptionStatuses)[number];
@@ -51,9 +61,49 @@ export const reconciliationExceptionStatusLabels: Record<
 > = {
   open: 'Open',
   cleared: 'Matched on a later check',
-  explained: 'Explained',
-  credited: 'Applied',
+  explained: 'Explained and closed',
+  credited: 'Credited',
+  corrected: 'Corrected',
+  refunded: 'Refunded to sender',
+  synced: 'Payout status synced',
 };
+
+/** The one main fix each problem offers; "Explain and close" is always there. */
+export const reconciliationActions = [
+  'credit',
+  'correct',
+  'refund',
+  'sync',
+  'none',
+] as const;
+export type ReconciliationAction = (typeof reconciliationActions)[number];
+
+/** Paystack refund states, as we track them until the money is back. */
+export const reconciliationRefundStatuses = [
+  'requesting',
+  'pending',
+  'processing',
+  'needs_attention',
+  'processed',
+  'failed',
+] as const;
+export type ReconciliationRefundStatus =
+  (typeof reconciliationRefundStatuses)[number];
+export const reconciliationRefundStatusLabels: Record<
+  ReconciliationRefundStatus,
+  string
+> = {
+  requesting: 'Asking Paystack',
+  pending: 'Refund requested',
+  processing: 'Paystack is sending it',
+  needs_attention:
+    'Paystack needs the sender’s bank details (add them in Paystack)',
+  processed: 'Refunded',
+  failed: 'Refund failed',
+};
+
+/** Failed checks in a row before finance and admins are told. */
+export const RECONCILIATION_FAILURE_ALERT = 3;
 
 /** How far back staff may check a day. */
 export const RECONCILIATION_MAX_DAYS_BACK = 90;
@@ -102,6 +152,16 @@ export const reconciliationDaySummarySchema = z
     closedBy: z.string().nullable(),
     closedAt: z.string().nullable(),
     closeNote: z.string().nullable(),
+    /** The last check failed (Paystack down, for example) and hasn't passed since. */
+    failedAt: z.string().nullable(),
+    failures: z.number().int().nonnegative(),
+    reopenedBy: z.string().nullable(),
+    reopenedAt: z.string().nullable(),
+    reopenReason: z.string().nullable(),
+    /** A later fix for this closed day, posted on the day it was made. */
+    adjustedAt: z.string().nullable(),
+    adjustedBy: z.string().nullable(),
+    adjustedNote: z.string().nullable(),
   })
   .strict();
 export type ReconciliationDaySummary = z.infer<
@@ -145,6 +205,39 @@ export const reconciliationExceptionSchema = z
     resolvedAt: z.string().nullable(),
     /** Staff may apply Paystack's verified record (money in only). */
     canApply: z.boolean(),
+    /** One sentence saying what happened, in plain words. */
+    description: z.string(),
+    /** What the check found, in the matcher's words. */
+    cause: z.string(),
+    suggestedFix: z.string(),
+    action: z.enum(reconciliationActions),
+    /** The correction's amount: + credits the wallet, − takes money back. */
+    fixKobo: kobo.nullable(),
+    /** Whether this viewer may press the main action now. */
+    canAct: z.boolean(),
+    /** Why the main action is unavailable to this viewer, if it is. */
+    actionNote: z.string().nullable(),
+    canExplain: z.boolean(),
+    ledgerEntry: z
+      .object({ id: z.uuid(), number: z.string() })
+      .strict()
+      .nullable(),
+    ticket: z.object({ id: z.uuid(), number: z.string() }).strict().nullable(),
+    refund: z
+      .object({
+        status: z.enum(reconciliationRefundStatuses),
+        requestedBy: z.string(),
+        requestedAt: z.string(),
+      })
+      .strict()
+      .nullable(),
+    attachment: z
+      .object({ name: z.string(), bytes: z.number().int().positive() })
+      .strict()
+      .nullable(),
+    /** The closed day this payment belongs to, when the fix lands later. */
+    originDay: z.string().nullable(),
+    paystackUrl: z.url(),
   })
   .strict();
 export type ReconciliationException = z.infer<
@@ -152,17 +245,37 @@ export type ReconciliationException = z.infer<
 >;
 
 export const reconciliationDayQuerySchema = z
-  .object({ cursor: z.string().max(80).optional() })
+  .object({
+    cursor: z.string().max(80).optional(),
+    tab: z.enum(['open', 'resolved']).default('open'),
+  })
+  .strict();
+const checkTotals = z
+  .object({
+    /** Payments (or transfers) Paystack reported for the day. */
+    count: z.number().int().nonnegative(),
+    /** How many of those have nothing left to look at. */
+    matched: z.number().int().nonnegative(),
+    open: z.number().int().nonnegative(),
+  })
   .strict();
 export const reconciliationDayDetailSchema = z
   .object({
     summary: reconciliationDaySummarySchema.nullable(),
     exceptions: z.array(reconciliationExceptionSchema).max(50),
     nextCursor: z.string().nullable(),
+    tab: z.enum(['open', 'resolved']),
+    openCount: z.number().int().nonnegative(),
+    resolvedCount: z.number().int().nonnegative(),
+    moneyIn: checkTotals,
+    moneyOut: checkTotals,
     canManage: z.boolean(),
     canReopen: z.boolean(),
+    /** Corrections to a wallet are for admins only (owner, 2026-12-05). */
+    canCorrect: z.boolean(),
     /** A day can be closed only once it is over in Lagos. */
     dayOver: z.boolean(),
+    today: z.string(),
   })
   .strict();
 export type ReconciliationDayDetail = z.infer<
@@ -186,16 +299,76 @@ export const reconciliationReopenSchema = z
     reason: z.string().trim().min(10, 'Write at least 10 characters.').max(500),
   })
   .strict();
+export const reconciliationApplySchema = z
+  .object({ idempotencyKey: key, id: z.uuid() })
+  .strict();
+const note = z
+  .string()
+  .trim()
+  .min(10, 'Write at least 10 characters.')
+  .max(500);
+/** An optional photo or PDF with an explanation, base64, up to 5 MB. */
+export const reconciliationAttachmentInputSchema = z
+  .object({
+    name: z.string().trim().min(1).max(160),
+    content: z
+      .string()
+      .max(7_000_000)
+      .regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Attach a photo or a PDF.'),
+  })
+  .strict();
 export const reconciliationExplainSchema = z
   .object({
     idempotencyKey: key,
     id: z.uuid(),
-    note: z.string().trim().min(10, 'Write at least 10 characters.').max(500),
+    note,
+    attachment: reconciliationAttachmentInputSchema.optional(),
   })
   .strict();
-export const reconciliationApplySchema = z
+export const reconciliationCorrectSchema = z
+  .object({
+    idempotencyKey: key,
+    id: z.uuid(),
+    note,
+    /** Also open a support conversation with the buyer about it. */
+    openTicket: z.boolean().default(false),
+  })
+  .strict();
+export const reconciliationRefundSchema = z
+  .object({ idempotencyKey: key, id: z.uuid(), note })
+  .strict();
+export const reconciliationItemSchema = z
   .object({ idempotencyKey: key, id: z.uuid() })
   .strict();
+export type ReconciliationCorrectInput = z.input<
+  typeof reconciliationCorrectSchema
+>;
+export type ReconciliationRefundInput = z.input<
+  typeof reconciliationRefundSchema
+>;
+export type ReconciliationItemInput = z.input<typeof reconciliationItemSchema>;
+
+/** A calendar month of days, for the page's calendar card. */
+export const reconciliationMonthParamSchema = z
+  .string()
+  .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Choose a month.');
+export const reconciliationMonthSchema = z
+  .object({
+    month: z.string(),
+    days: z.array(reconciliationDaySummarySchema).max(31),
+    /** The month before, in one line: "November: all 30 days closed". */
+    previous: z
+      .object({
+        month: z.string(),
+        daysInMonth: z.number().int().min(28).max(31),
+        closed: z.number().int().nonnegative(),
+        open: z.number().int().nonnegative(),
+      })
+      .strict(),
+    today: z.string(),
+  })
+  .strict();
+export type ReconciliationMonth = z.infer<typeof reconciliationMonthSchema>;
 export type ReconciliationCheckInput = z.input<
   typeof reconciliationCheckSchema
 >;

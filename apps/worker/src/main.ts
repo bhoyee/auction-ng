@@ -54,10 +54,29 @@ async function main() {
         },
       },
     );
+  // Monday's reconciliation summary for finance and admins (2026-12-05).
+  if (token)
+    await queue.upsertJobScheduler(
+      'weekly-reconciliation-summary',
+      { pattern: '0 8 * * 1', tz: 'Africa/Lagos' },
+      {
+        name: 'reconcile-weekly',
+        data: {},
+        opts: {
+          attempts: 3,
+          backoff: { type: 'exponential', delay: 60000 },
+          removeOnComplete: 20,
+          removeOnFail: 20,
+        },
+      },
+    );
   const worker = new Worker(
     'auction-ng-skeleton',
     async (job) => {
-      if (job.name !== 'reconcile-payments' || !token)
+      if (
+        !['reconcile-payments', 'reconcile-weekly'].includes(job.name) ||
+        !token
+      )
         throw new Error('Unknown or unconfigured job.');
       const baseUrl = new URL(
         process.env.INTERNAL_API_URL ?? 'http://localhost:4000',
@@ -67,6 +86,20 @@ async function main() {
         baseUrl.protocol !== 'http:'
       )
         throw new Error('Use the internal API address.');
+      if (job.name === 'reconcile-weekly') {
+        const weekly = await fetch(
+          new URL('/payments/reconcile/weekly', baseUrl),
+          {
+            method: 'POST',
+            redirect: 'error',
+            headers: { Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(60000),
+          },
+        );
+        if (!weekly.ok)
+          throw new Error('Weekly reconciliation summary failed.');
+        return { weekly: true };
+      }
       const response = await fetch(new URL('/payments/reconcile', baseUrl), {
         method: 'POST',
         redirect: 'error',
