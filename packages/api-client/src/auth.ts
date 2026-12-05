@@ -148,6 +148,18 @@ export function createAuthClient(baseUrl: string, options: AuthClientOptions) {
         ),
       );
     },
+    /** A fresh code for the open request; use the returned challengeId. */
+    async resendCode(challengeId: string) {
+      const { codeRequestedSchema, resendCodeSchema } =
+        await import('@auction-ng/shared/auth-schemas');
+      return codeRequestedSchema.parse(
+        await request(
+          'resend-code',
+          'POST',
+          resendCodeSchema.parse({ ...device, challengeId }),
+        ),
+      );
+    },
     async verifyCode(
       challengeId: string,
       code: string,

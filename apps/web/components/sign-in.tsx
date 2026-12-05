@@ -10,6 +10,7 @@ import { passwordProblem } from '@auction-ng/shared/password';
 import {
   emailFieldProblem,
   phoneFieldProblem,
+  RESEND_CODE_AFTER_SECONDS,
 } from '@auction-ng/shared/auth-schemas';
 import { Input } from '@auction-ng/ui/web/input';
 import { OtpInput } from '@auction-ng/ui/web/otp-input';
@@ -61,6 +62,42 @@ export function SignIn({
       );
   }, []);
   const [factorStep, setFactorStep] = useState(false);
+  // When the last code went out, for the "Send a new code" wait.
+  const [sentAt, setSentAt] = useState(0);
+  const [clock, setClock] = useState(() => Date.now());
+  const [resending, setResending] = useState(false);
+  const [resent, setResent] = useState(false);
+  useEffect(() => {
+    if (!challenge) return;
+    const timer = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [challenge]);
+  const resendIn = Math.max(
+    0,
+    Math.ceil((sentAt + RESEND_CODE_AFTER_SECONDS * 1000 - clock) / 1000),
+  );
+  const resend = async () => {
+    if (!auth || !challenge || resendIn > 0 || resending) return;
+    setResending(true);
+    setError('');
+    setResent(false);
+    try {
+      const result = await auth.resendCode(challenge);
+      setChallenge(result.challengeId);
+      setCode('');
+      setSentAt(Date.now());
+      setClock(Date.now());
+      setResent(true);
+    } catch (error) {
+      showError(
+        error instanceof ApiError && error.status === 429
+          ? 'Please wait a little before asking for another code.'
+          : 'We could not send a new code. Check your connection and try again.',
+      );
+    } finally {
+      setResending(false);
+    }
+  };
   const [factor, setFactor] = useState<TwoFactorProof>({
     method: 'authenticator',
     code: '',
@@ -123,6 +160,9 @@ export function SignIn({
           signup ? phone : '',
         );
         setChallenge(result.challengeId);
+        setSentAt(Date.now());
+        setClock(Date.now());
+        setResent(false);
         setPassword('');
         setConfirm('');
       } else if (forgot) {
@@ -407,6 +447,24 @@ export function SignIn({
                     ? 'Create account'
                     : 'Continue securely'}
             </Button>
+            {challenge && !factorStep && (
+              <div className="agn-code-resend">
+                {resent && <p role="status">We sent a new code to {email}.</p>}
+                <Button
+                  variant="secondary"
+                  busy={resending}
+                  disabled={busy || leaving || resendIn > 0}
+                  onClick={() => void resend()}
+                >
+                  {resendIn > 0
+                    ? `Send a new code in ${Math.floor(resendIn / 60)}:${String(resendIn % 60).padStart(2, '0')}`
+                    : 'Send a new code'}
+                </Button>
+                <p className="agn-hint">
+                  Not in your inbox? Check spam or promotions.
+                </p>
+              </div>
+            )}
             {challenge && (
               <Button
                 variant="ghost"
@@ -419,9 +477,10 @@ export function SignIn({
                   setPassword('');
                   setConfirm('');
                   setError('');
+                  setResent(false);
                 }}
               >
-                Go back or request a new code
+                Change my details
               </Button>
             )}
             {!signup && !forgot && !challenge && (

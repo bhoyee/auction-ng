@@ -93,6 +93,15 @@ export const verifyCodeSchema = z
     ...device,
   })
   .strict();
+/**
+ * "Send a new code" on the code step: replaces the code request with a fresh
+ * one for the same details, so the buyer never refills the form.
+ */
+export const resendCodeSchema = z
+  .object({ challengeId: z.uuid(), ...device })
+  .strict();
+/** Seconds before another code can be asked for. */
+export const RESEND_CODE_AFTER_SECONDS = 60;
 export const resetPasswordSchema = verifyCodeSchema
   .extend({ newPassword: buyerPasswordSchema })
   .strict();
@@ -145,6 +154,7 @@ export const codeRequestedSchema = z
   .strict();
 export type RequestCodeInput = z.infer<typeof requestCodeSchema>;
 export type VerifyCodeInput = z.infer<typeof verifyCodeSchema>;
+export type ResendCodeInput = z.infer<typeof resendCodeSchema>;
 export type RefreshInput = z.infer<typeof refreshSchema>;
 export type Profile = z.infer<typeof profileSchema>;
 export type TokenResponse = z.infer<typeof tokenResponseSchema>;

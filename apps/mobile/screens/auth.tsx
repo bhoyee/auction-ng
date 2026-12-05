@@ -15,6 +15,7 @@ import { ApiError } from '@auction-ng/api-client/auth';
 import {
   emailFieldProblem,
   phoneFieldProblem,
+  RESEND_CODE_AFTER_SECONDS,
 } from '@auction-ng/shared/auth-schemas';
 import { passwordProblem } from '@auction-ng/shared/password';
 import { PasswordGuide } from '../components/ui/password-guide';
@@ -144,6 +145,42 @@ export default function AuthScreen() {
         'Your session expired for your security. Sign in again to continue.',
       );
   }, [params.expired]);
+  // When the last code went out, for the "Send a new code" wait.
+  const [sentAt, setSentAt] = useState(0);
+  const [clock, setClock] = useState(() => Date.now());
+  const [resending, setResending] = useState(false);
+  const [resent, setResent] = useState('');
+  useEffect(() => {
+    if (!challenge) return;
+    const timer = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [challenge]);
+  const resendIn = Math.max(
+    0,
+    Math.ceil((sentAt + RESEND_CODE_AFTER_SECONDS * 1000 - clock) / 1000),
+  );
+  async function resend() {
+    if (!challenge || resendIn > 0 || resending || !ready) return;
+    setResending(true);
+    setError('');
+    setResent('');
+    try {
+      const result = await manager.auth.resendCode(challenge);
+      setChallenge(result.challengeId);
+      setCode('');
+      setSentAt(Date.now());
+      setClock(Date.now());
+      setResent(`We sent a new code to ${email}.`);
+    } catch (cause) {
+      setError(
+        cause instanceof ApiError && cause.status === 429
+          ? 'Please wait a little before asking for another code.'
+          : 'We could not send a new code. Check your connection and try again.',
+      );
+    } finally {
+      setResending(false);
+    }
+  }
   // A field is checked once the buyer leaves it (or submits), then on every
   // change, so the message clears as soon as it is fixed.
   const [touched, setTouched] = useState({ phone: false, email: false });
@@ -181,6 +218,9 @@ export default function AuthScreen() {
           mode === 'signup' ? phone : '',
         );
         setChallenge(result.challengeId);
+        setSentAt(Date.now());
+        setClock(Date.now());
+        setResent('');
         setPassword('');
         setConfirm('');
         setCode('');
@@ -469,23 +509,49 @@ export default function AuthScreen() {
                 : 'Continue securely'}
         </Button>
         {challenge ? (
-          <Button
-            variant="secondary"
-            disabled={busy}
-            fullWidth
-            onPress={() => {
-              setChallenge('');
-              setCode('');
-              setFactorRequired(false);
-              setFactor('');
-              setRecovery(false);
-              setPassword('');
-              setConfirm('');
-              setError('');
-            }}
-          >
-            Request a new code
-          </Button>
+          <>
+            {!factorRequired && (
+              <>
+                <Notice
+                  tone="success"
+                  compact
+                  message={resent}
+                  onClose={() => setResent('')}
+                />
+                <Button
+                  variant="secondary"
+                  busy={resending}
+                  disabled={busy || resendIn > 0}
+                  fullWidth
+                  onPress={() => void resend()}
+                >
+                  {resendIn > 0
+                    ? `Send a new code in ${Math.floor(resendIn / 60)}:${String(resendIn % 60).padStart(2, '0')}`
+                    : 'Send a new code'}
+                </Button>
+                <Body tone="fine">
+                  Not in your inbox? Check spam or promotions.
+                </Body>
+              </>
+            )}
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onPress={() => {
+                setChallenge('');
+                setCode('');
+                setFactorRequired(false);
+                setFactor('');
+                setRecovery(false);
+                setPassword('');
+                setConfirm('');
+                setError('');
+                setResent('');
+              }}
+            >
+              Change my details
+            </Button>
+          </>
         ) : (
           <Button
             variant="ghost"

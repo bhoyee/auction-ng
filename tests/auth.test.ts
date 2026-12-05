@@ -477,6 +477,7 @@ it('documents every auth endpoint in OpenAPI', async () => {
   for (const path of [
     'request-code',
     'verify-code',
+    'resend-code',
     'reset-password',
     'change-password',
     'refresh',
@@ -1054,6 +1055,10 @@ it('limits concurrent recovery requests across addresses without emailing unknow
 it('asks for an 11-digit Nigerian mobile number at sign-up, numbers only', () => {
   expect(nigerianPhoneSchema.parse('08031234567')).toBe('08031234567');
   expect(nigerianPhoneSchema.parse('09121234567')).toBe('09121234567');
+  // Newer virtual networks (owner, 2026-12-05).
+  expect(nigerianPhoneSchema.parse('07111234567')).toBe('07111234567');
+  expect(nigerianPhoneSchema.parse('07211234567')).toBe('07211234567');
+  expect(nigerianPhoneSchema.safeParse('07311234567').success).toBe(false);
   // No "+", spaces or letters; exactly 11 digits; Nigerian mobile prefixes.
   expect(nigerianPhoneSchema.safeParse('+2348031234567').success).toBe(false);
   expect(nigerianPhoneSchema.safeParse('0803 123 4567').success).toBe(false);
@@ -1230,4 +1235,155 @@ it('issues recovery challenges only after an active buyer email passes validatio
   await expect(
     client.requestCode('not-an-email', undefined, 'reset'),
   ).rejects.toThrow();
+});
+
+it('sends a new sign-up code without the form, once a minute, and the old code stops working', async () => {
+  const address = email();
+  const number = phone();
+  const first = await auth.requestCode(
+    {
+      ...device,
+      email: address,
+      purpose: 'signup',
+      password,
+      name: 'Ngozi Eze',
+      phone: number,
+    },
+    randomUUID(),
+  );
+  const oldCode = code(address);
+  await expect(
+    auth.resendCode(
+      { ...device, challengeId: first.challengeId },
+      randomUUID(),
+    ),
+  ).rejects.toMatchObject({ status: 429 });
+  now += 61_000;
+  inbox.delete(address);
+  const second = await auth.resendCode(
+    { ...device, challengeId: first.challengeId },
+    randomUUID(),
+  );
+  expect(second.challengeId).not.toBe(first.challengeId);
+  const newCode = code(address);
+  await expect(
+    auth.verifyCode(
+      { ...device, challengeId: first.challengeId, code: oldCode },
+      randomUUID(),
+    ),
+  ).rejects.toMatchObject({ status: 401 });
+  const session = await auth.verifyCode(
+    { ...device, challengeId: second.challengeId, code: newCode },
+    randomUUID(),
+  );
+  // The details from the form carried over to the new code.
+  const user = await auth.db.user.findUniqueOrThrow({
+    where: { id: session.user.id },
+    select: { name: true, phoneHash: true, buyerPasswordHash: true },
+  });
+  expect(user.name).toBe('Ngozi Eze');
+  expect(user.phoneHash).toBe(hashPii(normalizeNigerianPhone(number), 'phone'));
+  expect(user.buyerPasswordHash).toBeTruthy();
+  // A used request can't be renewed.
+  now += 61_000;
+  inbox.delete(address);
+  const dead = await auth.resendCode(
+    { ...device, challengeId: second.challengeId },
+    randomUUID(),
+  );
+  expect(inbox.has(address)).toBe(false);
+  expect(
+    await auth.db.authChallenge.findUnique({ where: { id: dead.challengeId } }),
+  ).toBeNull();
+});
+it('answers a resend for an unknown, other-device or already-registered request the same way, with no email', async () => {
+  const before = inbox.size;
+  const unknown = await auth.resendCode(
+    { ...device, challengeId: randomUUID() },
+    randomUUID(),
+  );
+  expect(unknown).toMatchObject({ expiresInSeconds: 300 });
+  // Sign-up for an email that already has an account: no code then or now.
+  const session = await login();
+  const taken = await auth.db.user.findUniqueOrThrow({
+    where: { id: session.user.id },
+  });
+  const takenEmail = decryptPii(
+    Buffer.from(taken.emailCiphertext ?? []),
+    'email',
+  );
+  inbox.delete(takenEmail);
+  const silent = await auth.requestCode(
+    { ...device, email: takenEmail, ...signup },
+    randomUUID(),
+  );
+  now += 61_000;
+  const again = await auth.resendCode(
+    { ...device, challengeId: silent.challengeId },
+    randomUUID(),
+  );
+  expect(Object.keys(again).sort()).toEqual(Object.keys(unknown).sort());
+  expect(inbox.has(takenEmail)).toBe(false);
+  // Someone else's device can't renew a real request.
+  const address = email();
+  const real = await auth.requestCode(
+    { ...device, email: address, ...signup },
+    randomUUID(),
+  );
+  now += 61_000;
+  inbox.delete(address);
+  await auth.resendCode(
+    { client: 'mobile', deviceId: randomUUID(), challengeId: real.challengeId },
+    randomUUID(),
+  );
+  expect(inbox.has(address)).toBe(false);
+  expect(inbox.size).toBeLessThanOrEqual(before + 1);
+});
+it('renews a code only once when resend is pressed twice at the same time', async () => {
+  const address = email();
+  const first = await auth.requestCode(
+    { ...device, email: address, ...signup },
+    randomUUID(),
+  );
+  now += 61_000;
+  const results = await Promise.all([
+    auth.resendCode(
+      { ...device, challengeId: first.challengeId },
+      randomUUID(),
+    ),
+    auth.resendCode(
+      { ...device, challengeId: first.challengeId },
+      randomUUID(),
+    ),
+  ]);
+  const open = await auth.db.authChallenge.findMany({
+    where: { emailHash: hashPii(address, 'email'), consumedAt: null },
+  });
+  expect(open).toHaveLength(1);
+  expect(results.map((r) => r.challengeId)).toContain(open[0]?.id);
+});
+it('stops renewing a sign-in code once the password has changed', async () => {
+  const session = await login();
+  const user = await auth.db.user.findUniqueOrThrow({
+    where: { id: session.user.id },
+  });
+  const address = decryptPii(Buffer.from(user.emailCiphertext ?? []), 'email');
+  const request = await auth.requestCode(
+    { ...device, email: address, purpose: 'login', password },
+    randomUUID(),
+  );
+  await auth.db.user.update({
+    where: { id: user.id },
+    data: {
+      buyerPasswordHash:
+        'scrypt32768r8p3$' + '1'.repeat(32) + '$' + '1'.repeat(64),
+    },
+  });
+  now += 61_000;
+  inbox.delete(address);
+  await auth.resendCode(
+    { ...device, challengeId: request.challengeId },
+    randomUUID(),
+  );
+  expect(inbox.has(address)).toBe(false);
 });

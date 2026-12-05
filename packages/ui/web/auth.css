@@ -277,6 +277,19 @@
     overflow-wrap: anywhere;
     user-select: all;
   }
+  .agn-code-resend {
+    display: grid;
+    gap: 8px;
+  }
+  .agn-code-resend > p {
+    margin: 0;
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .agn-code-resend > p[role='status'] {
+    color: var(--color-win-600);
+    font-weight: 600;
+  }
   .agn-otp-field {
     border: 0;
     padding: 0;

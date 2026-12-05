@@ -37,6 +37,7 @@ import {
   staffRoles,
   refreshSchema,
   requestCodeSchema,
+  resendCodeSchema,
   verifyCodeSchema,
   profileSchema,
   tokenResponseSchema,
@@ -379,6 +380,29 @@ export class AuthController {
     this.browser(request, input.client);
     response.setHeader('Cache-Control', 'no-store');
     return this.auth.requestCode(input, this.ip(request));
+  }
+  @Public()
+  @Post('resend-code')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Send a new code for an open sign-in, sign-up or recovery request without filling the form again.',
+  })
+  @ApiBody({ schema: responseSchema(resendCodeSchema) })
+  @ApiOkResponse({
+    description:
+      'Returns the new request id. Unknown or used requests get the same answer and no email. 429 within a minute of the last code.',
+    schema: responseSchema(codeRequestedSchema),
+  })
+  async resend(
+    @Body() body: unknown,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    const input = this.parse(resendCodeSchema, body);
+    this.browser(request, input.client);
+    response.setHeader('Cache-Control', 'no-store');
+    return this.auth.resendCode(input, this.ip(request));
   }
   @Public()
   @Post('verify-code')
