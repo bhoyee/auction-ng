@@ -36,7 +36,7 @@ import {
 type Client = ReturnType<typeof createWithdrawalClient>;
 type Receipt = Awaited<ReturnType<Client['get']>>;
 const labels: Record<Receipt['status'], string> = {
-  draft: 'Email verification required',
+  draft: 'Waiting for your code',
   review: 'Under review',
   queued: 'Approved',
   processing: 'Processing',
@@ -47,6 +47,11 @@ const labels: Record<Receipt['status'], string> = {
   rejected: 'Declined',
   cancelled: 'Cancelled',
 };
+// A draft is only a request for the email code: nothing is held or sent
+// until the buyer confirms it. Once it expires it never moved money, so say
+// so plainly instead of leaving it looking like a live withdrawal.
+const lapsedDraft = (item: Receipt) =>
+  item.status === 'draft' && !isUnfinishedWithdrawal({ ...item, attempts: 0 });
 // Loaded on first open: most wallet visits never change the payout bank, so
 // keep these flows out of the wallet page's first download (AGENTS.md §7).
 const WithdrawalBankPicker = dynamic(
@@ -347,18 +352,20 @@ export function WalletWithdrawals({
                 <WalletTag
                   compact
                   tone={
-                    item.status === 'success'
-                      ? 'success'
-                      : item.processingIssue === 'provider_account'
-                        ? 'danger'
-                        : [
-                              'failed',
-                              'reversed',
-                              'rejected',
-                              'cancelled',
-                            ].includes(item.status)
+                    lapsedDraft(item)
+                      ? 'muted'
+                      : item.status === 'success'
+                        ? 'success'
+                        : item.processingIssue === 'provider_account'
                           ? 'danger'
-                          : 'warning'
+                          : [
+                                'failed',
+                                'reversed',
+                                'rejected',
+                                'cancelled',
+                              ].includes(item.status)
+                            ? 'danger'
+                            : 'warning'
                   }
                   onClick={() => {
                     setReceipt(item);
@@ -368,11 +375,13 @@ export function WalletWithdrawals({
                 >
                   {item.processingIssue === 'provider_account'
                     ? 'Payment service unavailable'
-                    : labels[item.status]}
+                    : lapsedDraft(item)
+                      ? 'Not completed: nothing taken'
+                      : labels[item.status]}
                 </WalletTag>
               </td>
               <td>
-                {canCancelWithdrawal(item.status) ? (
+                {canCancelWithdrawal(item.status) && !lapsedDraft(item) ? (
                   <Button
                     variant="danger"
                     size="small"
