@@ -135,6 +135,7 @@ model User {
   withdrawals Withdrawal[]
   withdrawalsDecided Withdrawal[] @relation("WithdrawalDecider")
   withdrawalsIdRequested Withdrawal[] @relation("WithdrawalIdRequester")
+  withdrawalsIdReceived Withdrawal[] @relation("WithdrawalIdReceiver")
   withdrawalsLevyDecided Withdrawal[] @relation("WithdrawalLevyDecider")
   payoutRulesUpdated PayoutRules[] @relation("PayoutRulesUpdater")
   buyerPasswordHash String? @map("buyer_password_hash") @db.Text
@@ -1571,6 +1572,9 @@ model Withdrawal {
  idRequestedAt DateTime? @map("id_requested_at") @db.Timestamptz(3)
  idRequestedById String? @map("id_requested_by_id") @db.Uuid
  idRequestedBy User? @relation("WithdrawalIdRequester",fields:[idRequestedById],references:[id],onDelete:Restrict,onUpdate:Restrict)
+ idReceivedAt DateTime? @map("id_received_at") @db.Timestamptz(3)
+ idReceivedById String? @map("id_received_by_id") @db.Uuid
+ idReceivedBy User? @relation("WithdrawalIdReceiver",fields:[idReceivedById],references:[id],onDelete:Restrict,onUpdate:Restrict)
  failureReason String? @map("failure_reason") @db.VarChar(200)
  retryOfId String? @unique @map("retry_of_id") @db.Uuid
  retryOf Withdrawal? @relation("WithdrawalRetry",fields:[retryOfId],references:[id],onDelete:Restrict,onUpdate:Restrict)
@@ -1599,6 +1603,7 @@ model Withdrawal {
  @@index([status,checkedAt,id])
  @@index([decidedById],map:"withdrawals_decided_by_idx")
  @@index([idRequestedById],map:"withdrawals_id_requested_by_idx")
+ @@index([idReceivedById],map:"withdrawals_id_received_by_idx")
  riskFlags RiskFlag[]
  @@map("withdrawals")
 }
