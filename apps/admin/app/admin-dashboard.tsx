@@ -1263,6 +1263,11 @@ export function AdminDashboard({
         accessToken={session.accessToken}
         deviceId={deviceId}
         enabled={can('dashboard.view')}
+        queueEnabled={
+          can('finance.read') ||
+          can('refunds.manage') ||
+          can('withdrawals.manage')
+        }
       />
       {!access.data && !access.error && (
         <section className="lv-staff-panel" role="status">
