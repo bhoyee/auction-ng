@@ -2167,6 +2167,78 @@ describe('Refunds and payouts: withdrawal approval (owner 2026-12-04)', () => {
       heldKobo: 0n,
     });
   });
+  it('records the ID the buyer sent once, and the buyer’s banner goes away', async () => {
+    const f = await fixture(false);
+    const row = await confirmed(f);
+    const finance = await financeUser();
+    // Nothing to do before finance asks.
+    expect(await service.attention(f.user.id)).toEqual({ idRequest: null });
+    await expect(
+      service.markIdReceived(finance.id, row.id, 'Too early'),
+    ).rejects.toThrow('haven’t asked');
+    await service.askForId(finance.id, row.id, 'Send a photo of your ID');
+    const attention = await service.attention(f.user.id);
+    expect(attention.idRequest).toMatchObject({
+      reference: row.reference,
+      amountKobo: 100000,
+    });
+    // Only the owner sees it.
+    const stranger = await fixture();
+    expect(await service.attention(stranger.user.id)).toEqual({
+      idRequest: null,
+    });
+    // Staff without withdrawals.manage, and the buyer themselves, can't.
+    const email = randomUUID() + '@example.test';
+    const warehouse = await ledger.db.user.create({
+      data: {
+        name: 'Synthetic warehouse',
+        role: 'warehouse',
+        emailHash: hashPii(email, 'email'),
+        emailCiphertext: encryptPii(email, 'email'),
+      },
+    });
+    await expect(
+      service.markIdReceived(warehouse.id, row.id, 'Got it'),
+    ).rejects.toThrow();
+    await expect(
+      service.markIdReceived(f.user.id, row.id, 'Mine'),
+    ).rejects.toThrow();
+    // Several clicks at once record it once.
+    await Promise.allSettled(
+      Array.from({ length: 4 }, () =>
+        service.markIdReceived(finance.id, row.id, 'NIN slip, name matches'),
+      ),
+    );
+    const after = await ledger.db.withdrawal.findUniqueOrThrow({
+      where: { id: row.id },
+    });
+    expect(after).toMatchObject({
+      status: 'id_requested',
+      idReceivedById: finance.id,
+    });
+    expect(after.idReceivedAt).not.toBeNull();
+    expect(
+      await ledger.db.auditLog.count({
+        where: { entityId: row.id, action: 'withdrawal.id_received' },
+      }),
+    ).toBe(1);
+    expect(await service.attention(f.user.id)).toEqual({ idRequest: null });
+    // The money stays set aside; deciding is still a separate step.
+    expect((await ledger.balances(f.wallet.id)).heldKobo).toBe(101000n);
+    // Who and when can't be changed afterwards.
+    const other = await financeUser();
+    await expect(
+      ledger.db.withdrawal.update({
+        where: { id: row.id },
+        data: { idReceivedById: other.id },
+      }),
+    ).rejects.toThrow();
+    const approved = await service.review(other.id, row.id, true, 'ID checked');
+    expect(approved.status).toBe('queued');
+    await expect(
+      service.markIdReceived(finance.id, row.id, 'Late'),
+    ).resolves.toMatchObject({ idReceivedById: finance.id });
+  });
   it('retries a failed transfer once, with a new reservation and a new reference', async () => {
     const f = await fixture();
     const row = await confirmed(f);

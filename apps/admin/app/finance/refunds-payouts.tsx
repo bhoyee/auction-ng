@@ -29,6 +29,7 @@ import {
 } from '@auction-ng/ui/web/icons';
 import { LoadState, Pager, useBatchLoad, useCursor } from '../batches/batch-ui';
 import { useChange } from '../expenses/expense-ui';
+import { QUEUE_CHANGED_EVENT } from '../nav-counts';
 
 // Finance › Refunds and payouts (owner mockups admin-refunds.png and
 // admin-payout.png, 2026-12-04). One queue of refund requests and buyer
@@ -226,7 +227,14 @@ export function RefundsPayoutsArea({
                 onClick={() => choose(t)}
               >
                 {queueTabLabels[t]}
-                <span className="lv-rp-count">
+                <span
+                  className="lv-rp-count"
+                  data-attention={
+                    t === 'waiting' && (page.data?.counts.waiting ?? 0) > 0
+                      ? 'true'
+                      : undefined
+                  }
+                >
                   {page.data?.counts[t] ?? '·'}
                 </span>
               </button>
@@ -371,6 +379,13 @@ function QueueRow({
           {item.levyWaiting && (
             <span className="lv-rp-levy-badge">{payoutLevyLabels.waiting}</span>
           )}
+          {item.idStatus && (
+            <span className="lv-rp-id-badge" data-status={item.idStatus}>
+              {item.idStatus === 'waiting'
+                ? 'ID requested: waiting for the buyer'
+                : 'ID received: ready to review'}
+            </span>
+          )}
         </span>
         <span className="lv-rp-row-amount">
           <b>{formatNaira(item.amountKobo)}</b>
@@ -492,6 +507,8 @@ function Detail({
       });
       setNote('');
       detail.reload();
+      // The sidebar counter re-reads the Waiting for approval count.
+      window.dispatchEvent(new Event(QUEUE_CHANGED_EVENT));
       const retried = /PAY-\d+/.exec(done.message)?.[0];
       onDone(done.message, action === 'retry' && retried ? retried : undefined);
       return done;
@@ -801,6 +818,9 @@ function PayoutBody({ d }: { d: PayoutDetail }) {
         </p>
       )}
       {d.levy && <LevyCard d={d} levy={d.levy} />}
+      {d.idCheck && d.status === 'id_requested' && (
+        <IdCard idCheck={d.idCheck} />
+      )}
       <div className="lv-rp-box">
         <div className="lv-rp-line">
           <span>To</span>
@@ -904,6 +924,47 @@ function LevyCard({
   );
 }
 
+/**
+ * Asked the buyer for ID (2026-12-05): they reply to our email with it.
+ * Finance records that it arrived, then approves or rejects as usual.
+ */
+function IdCard({
+  idCheck,
+}: {
+  idCheck: NonNullable<PayoutDetail['idCheck']>;
+}) {
+  return (
+    <section
+      className="lv-rp-id"
+      data-status={idCheck.status}
+      aria-labelledby="rp-id-title"
+    >
+      <h4 id="rp-id-title">
+        {idCheck.status === 'waiting'
+          ? 'ID requested: waiting for the buyer'
+          : 'ID received: ready to review'}
+      </h4>
+      {idCheck.status === 'waiting' ? (
+        <p>
+          {idCheck.requestedBy ? idCheck.requestedBy + ' asked' : 'We asked'}{' '}
+          the buyer for ID {whenText(idCheck.requestedAt)}. They were emailed to
+          reply with a clear photo of a government ID, and see a banner on the
+          site. When their reply arrives, check it and mark ID received.
+        </p>
+      ) : (
+        <p>
+          {idCheck.receivedBy
+            ? 'Recorded by ' + idCheck.receivedBy
+            : 'Recorded'}{' '}
+          {idCheck.receivedAt ? whenText(idCheck.receivedAt) : ''}.
+          {idCheck.note && <> “{idCheck.note}”</>} Approve or reject when you’re
+          happy with it.
+        </p>
+      )}
+    </section>
+  );
+}
+
 function Actions({
   d,
   note,
@@ -973,6 +1034,13 @@ function Actions({
         variant: 'secondary',
         note: true,
       });
+    if (d.can.idReceived)
+      buttons.push({
+        action: 'id-received',
+        label: 'Mark ID received',
+        variant: 'secondary',
+        note: true,
+      });
     if (d.can.approve)
       buttons.push({
         action: 'approve',
@@ -1025,7 +1093,7 @@ function Actions({
           label={
             d.kind === 'refund' && d.can.resubmit
               ? 'What you changed (required)'
-              : afterFailure
+              : afterFailure || (d.kind === 'payout' && d.can.idReceived)
                 ? 'Note (required)'
                 : 'Approval note (required)'
           }
@@ -1039,7 +1107,9 @@ function Actions({
                 ? 'e.g. Paystack balance history shows the ₦50 credited back on 5 Dec'
                 : afterFailure
                   ? 'e.g. The bank was down; the buyer asked us to try again'
-                  : 'e.g. Called the buyer, they changed their mind about bidding'
+                  : d.can.idReceived
+                    ? 'e.g. Buyer emailed their NIN slip; the name matches the bank account'
+                    : 'e.g. Called the buyer, they changed their mind about bidding'
           }
           onChange={(e) => onNote(e.target.value)}
         />

@@ -4,3 +4,4 @@
 export { BuyerNotifications } from './buyer-notifications';
 export { BuyerMessageAlerts } from './buyer-message-alerts';
 export { PurchaseUnlockHost } from './purchase-unlock-host';
+export { IdRequestBanner } from './id-request-banner';

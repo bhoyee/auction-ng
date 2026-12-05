@@ -4,8 +4,11 @@ import { createPortal } from 'react-dom';
 import { overviewRange, type OverviewResponse } from '@auction-ng/shared';
 import { ApiError } from '@auction-ng/api-client/auth';
 import { createStaffAdminClient } from '@auction-ng/api-client/staff-admin';
+import { createRefundsPayoutsClient } from '@auction-ng/api-client/refunds-payouts';
 
 const REFRESH_EVENTS = ['giddydeal:staff-refresh', 'focus', 'online'] as const;
+/** Sent by Refunds and payouts after every approve, reject or other action. */
+export const QUEUE_CHANGED_EVENT = 'giddydeal:refunds-payouts-changed';
 
 type Row = { label: string; value: number };
 
@@ -19,15 +22,50 @@ export function NavCounts({
   accessToken,
   deviceId,
   enabled,
+  queueEnabled,
 }: {
   apiUrl: string;
   accessToken: string;
   deviceId: string;
   /** Needs `dashboard.view`, like the Overview's Needs attention list. */
   enabled: boolean;
+  /** Can read the whole Refunds and payouts queue. */
+  queueEnabled: boolean;
 }) {
   const [rows, setRows] = useState<Row[]>();
   const [demo, setDemo] = useState(false);
+  // Refunds and payouts waiting for approval, straight from the queue, so the
+  // badge matches its Waiting for approval tab (refunds and payouts alike).
+  const [waiting, setWaiting] = useState<number>();
+  useEffect(() => {
+    if (!queueEnabled) return;
+    let active = true;
+    const client = createRefundsPayoutsClient(apiUrl, {
+      accessToken,
+      deviceId,
+    });
+    const read = () => {
+      if (document.hidden || !navigator.onLine) return;
+      client
+        .list({ limit: 1 })
+        .then((page) => {
+          if (active) setWaiting(page.counts.waiting);
+        })
+        .catch((cause: unknown) => {
+          if (cause instanceof ApiError && cause.status === 401)
+            window.dispatchEvent(new Event('giddydeal:staff-unauthorized'));
+        });
+    };
+    read();
+    const timer = setInterval(read, 60000);
+    const events = [...REFRESH_EVENTS, QUEUE_CHANGED_EVENT];
+    for (const event of events) window.addEventListener(event, read);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      for (const event of events) window.removeEventListener(event, read);
+    };
+  }, [apiUrl, accessToken, deviceId, queueEnabled]);
   useEffect(() => {
     if (!enabled) return;
     let active = true;
@@ -66,9 +104,9 @@ export function NavCounts({
   // The sidebar slots exist once the shell has rendered.
   const [, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
-  if (!rows) return null;
+  if (!rows && waiting === undefined) return null;
   const value = (label: string) =>
-    rows.find((row) => row.label === label)?.value ?? 0;
+    rows?.find((row) => row.label === label)?.value ?? 0;
   const overdue = value('Overdue pickups');
   const prepare = value('Items to prepare for pickup');
   const prefix = demo ? 'Demo · ' : '';
@@ -87,9 +125,9 @@ export function NavCounts({
     },
     {
       id: 'overview-count-refunds-and-payouts',
-      count: value('Refunds awaiting approval'),
+      count: waiting ?? 0,
       danger: false,
-      title: `${prefix}Refunds awaiting approval`,
+      title: `${waiting ?? 0} waiting for approval`,
     },
   ];
   return (

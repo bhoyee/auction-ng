@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { twoFactorProofSchema } from './two-factor-schemas';
 import { koboSchema } from './kobo-schema';
+export * from './withdrawal-attention';
 export const withdrawalIdSchema = z.uuid();
 export const withdrawalProcessReportSchema = z
   .object({

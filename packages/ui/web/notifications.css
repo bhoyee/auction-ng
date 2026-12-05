@@ -22,7 +22,14 @@
   .agn-notification-menu .agn-account-menu {
     width: min(320px, calc(100vw - 32px));
     max-height: min(70vh, 600px);
+    overflow-x: hidden;
     overflow-y: auto;
+    /* The header keeps its own links on one line; long updates must wrap. */
+    white-space: normal;
+  }
+  .agn-notification-menu .agn-account-menu a > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .agn-notification-menu a[data-unread='true'] {
     background: var(--color-indigo-50);

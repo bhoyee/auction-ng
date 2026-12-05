@@ -113,6 +113,17 @@ describe('queue tabs', () => {
     expect(queueTabStatuses.to_pay.refund).toEqual([]));
   it('asked for ID is still waiting', () =>
     expect(queueTabStatuses.waiting.payout).toContain('id_requested'));
+  it('says whether we are still waiting for the buyer’s ID', () => {
+    expect(payoutStatusLabel('id_requested', { reviewRequired: true })).toBe(
+      'Asked for ID: waiting for the buyer',
+    );
+    expect(
+      payoutStatusLabel('id_requested', {
+        reviewRequired: true,
+        idReceived: true,
+      }),
+    ).toBe('ID received: ready to review');
+  });
   it('labels automatic and low-balance payouts', () => {
     expect(payoutStatusLabel('queued', { reviewRequired: false })).toBe(
       'Auto-approved',

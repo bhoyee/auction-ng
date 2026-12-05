@@ -8,6 +8,7 @@ import {
   withdrawalBankSchema,
   withdrawalConfirmSchema,
   withdrawalOverviewSchema,
+  withdrawalAttentionSchema,
   withdrawalPageSchema,
   withdrawalQuoteSchema,
   withdrawalReviewSchema,
@@ -78,6 +79,12 @@ export function createWithdrawalClient(
     async overview() {
       return withdrawalOverviewSchema.parse(
         await request('/withdrawals/overview'),
+      );
+    },
+    /** Anything the buyer must do, like sending ID for a withdrawal. */
+    async attention() {
+      return withdrawalAttentionSchema.parse(
+        await request('/withdrawals/attention'),
       );
     },
     async retryBank() {

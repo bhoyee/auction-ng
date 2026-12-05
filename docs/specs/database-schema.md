@@ -4169,6 +4169,8 @@ Indexes (including those backing primary/unique keys):
 | levy_decided_by_id       | uuid                        | Yes      | —                                          |
 | levy_decided_at          | timestamp(3) with time zone | Yes      | —                                          |
 | levy_note_ciphertext     | bytea                       | Yes      | —                                          |
+| id_received_at           | timestamp(3) with time zone | Yes      | —                                          |
+| id_received_by_id        | uuid                        | Yes      | —                                          |
 
 Relations and constraints:
 
@@ -4186,8 +4188,12 @@ Relations and constraints:
 - `withdrawals_hold_id_fkey`: `FOREIGN KEY (hold_id) REFERENCES wallet_holds(id) ON DELETE RESTRICT`
 - `withdrawals_hold_id_key`: `UNIQUE (hold_id)`
 - `withdrawals_hold_id_wallet_id_key`: `UNIQUE (hold_id, wallet_id)`
+- `withdrawals_id_received_by_id_fkey`: `FOREIGN KEY (id_received_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `withdrawals_id_received_needs_request`: `CHECK (id_received_at IS NULL OR id_requested_at IS NOT NULL)`
+- `withdrawals_id_received_not_own`: `CHECK (id_received_by_id IS NULL OR id_received_by_id <> user_id)`
+- `withdrawals_id_received_pair`: `CHECK ((id_received_at IS NULL) = (id_received_by_id IS NULL))`
 - `withdrawals_id_requested_by_id_fkey`: `FOREIGN KEY (id_requested_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
-- `withdrawals_levy_decided`: `CHECK ((levy_status::text = ANY (ARRAY['returned'::character varying, 'kept'::character varying]::text[])) = (levy_decided_by_id IS NOT NULL AND levy_decided_at IS NOT NULL AND levy_note_ciphertext IS NOT NULL))`
+- `withdrawals_levy_decided`: `CHECK (COALESCE(levy_status::text = ANY (ARRAY['returned'::character varying, 'kept'::character varying]::text[]), false) = (levy_decided_by_id IS NOT NULL AND levy_decided_at IS NOT NULL AND levy_note_ciphertext IS NOT NULL))`
 - `withdrawals_levy_decided_by_id_fkey`: `FOREIGN KEY (levy_decided_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `withdrawals_levy_hold_fkey`: `FOREIGN KEY (levy_hold_id, wallet_id) REFERENCES wallet_holds(id, wallet_id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `withdrawals_levy_hold_key`: `UNIQUE (levy_hold_id, wallet_id)`
@@ -4221,6 +4227,7 @@ Indexes (including those backing primary/unique keys):
 - `withdrawals_decided_by_idx`: `CREATE INDEX withdrawals_decided_by_idx ON public.withdrawals USING btree (decided_by_id)`
 - `withdrawals_hold_id_key`: `CREATE UNIQUE INDEX withdrawals_hold_id_key ON public.withdrawals USING btree (hold_id)`
 - `withdrawals_hold_id_wallet_id_key`: `CREATE UNIQUE INDEX withdrawals_hold_id_wallet_id_key ON public.withdrawals USING btree (hold_id, wallet_id)`
+- `withdrawals_id_received_by_idx`: `CREATE INDEX withdrawals_id_received_by_idx ON public.withdrawals USING btree (id_received_by_id)`
 - `withdrawals_id_requested_by_idx`: `CREATE INDEX withdrawals_id_requested_by_idx ON public.withdrawals USING btree (id_requested_by_id)`
 - `withdrawals_levy_decided_by_idx`: `CREATE INDEX withdrawals_levy_decided_by_idx ON public.withdrawals USING btree (levy_decided_by_id)`
 - `withdrawals_levy_hold_key`: `CREATE UNIQUE INDEX withdrawals_levy_hold_key ON public.withdrawals USING btree (levy_hold_id, wallet_id)`

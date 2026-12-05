@@ -30,6 +30,9 @@ export function SignIn({
     [name, setName] = useState(''),
     [phone, setPhone] = useState(''),
     [busy, setBusy] = useState(false),
+    // Signed in and on the way out: keep the filled form until the next page
+    // shows, so empty code boxes never flash up like a second step.
+    [leaving, setLeaving] = useState(false),
     [error, setError] = useState(''),
     [done, setDone] = useState(false),
     [website, setWebsite] = useState(''),
@@ -65,7 +68,7 @@ export function SignIn({
   }, [ready, tokens, challenge, forgot, router]);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!auth || busy) return;
+    if (!auth || busy || leaving) return;
     setError('');
     if ((signup || (forgot && challenge)) && password !== confirm) {
       showError('The passwords do not match. Enter them again.');
@@ -117,8 +120,8 @@ export function SignIn({
           code,
           factorStep ? factor : undefined,
         );
+        setLeaving(true);
         setTokens(result);
-        setCode('');
         router.replace(next());
       }
     } catch (error) {
@@ -337,7 +340,7 @@ export function SignIn({
                 <span>Send me news and offers</span>
               </label>
             )}
-            <Button type="submit" busy={busy} disabled={!auth}>
+            <Button type="submit" busy={busy || leaving} disabled={!auth}>
               {challenge
                 ? forgot
                   ? 'Save new password'
@@ -351,7 +354,7 @@ export function SignIn({
             {challenge && (
               <Button
                 variant="ghost"
-                disabled={busy}
+                disabled={busy || leaving}
                 onClick={() => {
                   setChallenge('');
                   setFactorStep(false);
