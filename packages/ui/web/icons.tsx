@@ -1,6 +1,7 @@
 export {
   ShieldCheck,
   ShieldAlert,
+  IdCard,
   Headphones,
   Minus,
   X,

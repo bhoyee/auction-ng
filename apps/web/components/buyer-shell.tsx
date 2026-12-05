@@ -45,6 +45,10 @@ const PurchaseUnlockHost = dynamic(
   () => import('./signed-in-extras').then((m) => m.PurchaseUnlockHost),
   { ssr: false },
 );
+const IdRequestBanner = dynamic(
+  () => import('./signed-in-extras').then((m) => m.IdRequestBanner),
+  { ssr: false },
+);
 
 export function BuyerShell({
   children,
@@ -359,6 +363,7 @@ export function BuyerShell({
           </p>
         </div>
       )}
+      {tokens?.user.role === 'buyer' && <IdRequestBanner />}
       {portalPage && tokens ? (
         <BuyerPortal
           key={tokens.user.id}
