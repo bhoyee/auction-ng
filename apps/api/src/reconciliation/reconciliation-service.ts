@@ -716,8 +716,10 @@ export class ReconciliationService extends LotSetupBase {
           const live = can.canManage && !closed && e.status === 'open';
           const refundBusy =
             !!e.refundStatus && REFUND_OPEN.includes(e.refundStatus);
-          const actionNote =
-            fix.action === 'correct' && !can.canCorrect
+          // Only people who could act are told why a fix is unavailable.
+          const actionNote = !live
+            ? null
+            : fix.action === 'correct' && !can.canCorrect
               ? 'Only an admin can post corrections.'
               : fix.action === 'refund' && !this.provider?.refundPayment
                 ? 'Refunds aren’t set up with Paystack here.'

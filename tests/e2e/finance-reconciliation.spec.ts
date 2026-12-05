@@ -3,8 +3,9 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import { staffPermissionsFor } from '../../packages/shared/src/index';
 
-// Finance > Reconciliation against the real staff API on a throwaway
-// database, with a fake Paystack. Only the sign-in answers are synthetic.
+// Finance > Reconciliation (owner mockup admin-recon.png, 2026-12-05) against
+// the real staff API on a throwaway database, with a fake Paystack. Only the
+// sign-in answers are synthetic.
 test.describe.configure({ mode: 'serial' });
 const staffUrl = process.env.STAFF_BROWSER_URL ?? 'http://localhost:3301';
 const shots = process.env.RECONCILIATION_SCREENSHOTS;
@@ -143,121 +144,91 @@ const wide = (page: Page) =>
           .slice(0, 20),
   );
 const path = '/?section=finance&tab=reconciliation';
-const dayRow = (page: Page, day: string) =>
-  page.locator('.lv-rec-table tbody tr').filter({
-    has: page.locator('button', {
-      hasText: new Intl.DateTimeFormat('en-GB', {
-        timeZone: 'UTC',
-        weekday: 'short',
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-      }).format(new Date(day)),
-    }),
-  });
+const longDay = (day: string) =>
+  new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'UTC',
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  }).format(new Date(day));
 const item = (page: Page, text: string) =>
   page.locator('.lv-rec-items li').filter({ hasText: text });
+const calendarDay = (page: Page, day: string) =>
+  page.getByRole('button', { name: new RegExp(`^${longDay(day)}:`) });
+const status = (page: Page) =>
+  page.locator('p.lv-setup-inline-note[role="status"]');
 
-test('days show whether they match, and read well everywhere', async ({
+test('yesterday opens with the calendar, both totals and three exceptions', async ({
   page,
 }) => {
   test.setTimeout(240_000);
   const problems = await open(page, path, 'admin');
   await expect(
-    page.getByRole('heading', { name: 'Reconciliation with Paystack' }),
+    page.getByRole('heading', {
+      name: `Reconciliation · ${longDay(days.problemDay)}`,
+    }),
   ).toBeVisible({ timeout: 60_000 });
   await expect(
     page.getByRole('button', { name: 'Reconciliation', exact: true }),
   ).toHaveAttribute('aria-current', 'page');
-  await expect(dayRow(page, days.problemDay)).toContainText('3 not matched');
-  await expect(dayRow(page, days.matchedDay)).toContainText('Matched');
-  await expect(dayRow(page, days.closedDay)).toContainText('Closed');
-  await expect(dayRow(page, days.closedDay)).toContainText('by Olumide Sanni');
-  await expect(dayRow(page, days.matchedDay)).toContainText('₦55,000');
-  await expect(page.locator('.lv-rec-kpis')).toContainText('3');
-  for (const width of [360, 768, 1280]) {
-    await page.setViewportSize({ width, height: 900 });
-    await expect(dayRow(page, days.problemDay)).toBeVisible();
-    expect(await wide(page)).toEqual([]);
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await shot(page, `days-${width}`);
-  }
-  expect(problems).toEqual([]);
-});
-
-test('staff credit a missing top-up once, explain the rest and close the day', async ({
-  page,
-}) => {
-  test.setTimeout(240_000);
-  await page.setViewportSize({ width: 1280, height: 900 });
-  const problems = await open(page, path, 'admin');
-  await dayRow(page, days.problemDay)
-    .getByRole('button')
-    .click({ timeout: 60_000 });
+  await expect(calendarDay(page, days.problemDay)).toHaveAttribute(
+    'data-tone',
+    'open',
+  );
+  await expect(calendarDay(page, days.problemDay)).toHaveAttribute(
+    'aria-current',
+    'date',
+  );
+  const money = page.locator('.lv-rec-side').first();
+  await expect(money).toContainText('3 open');
+  await expect(money).toContainText('₦227,500');
+  await expect(money).toContainText('+₦142,500');
+  await expect(money).toContainText('5 payments · 2 matched');
   await expect(page.locator('.lv-rec-items li')).toHaveCount(3);
-  const missing = item(page, 'Chinedu Eze');
-  await expect(missing).toContainText('hasn’t been applied here yet');
-  await expect(item(page, 'Amaka Obi')).toContainText(
-    'no record of this payment',
+  await expect(item(page, 'Kelechi Uba')).toContainText(
+    'In Paystack, not in ledger',
   );
-  await expect(item(page, 'Buy Now payment')).toContainText(
-    'Not recorded here',
-  );
-  // Only money in that never reached us can be applied.
+  await expect(item(page, 'Kelechi Uba')).toContainText('₦100,000');
   await expect(
-    item(page, 'Amaka Obi').getByRole('button', { name: /Credit|Apply/ }),
-  ).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Close day' })).toBeDisabled();
-  for (const width of [360, 768, 1280]) {
-    await page.setViewportSize({ width, height: 900 });
+    item(page, 'Kelechi Uba').getByRole('button', { name: 'Credit ₦100,000' }),
+  ).toBeVisible();
+  await expect(item(page, 'Halima Sani')).toContainText('Amount mismatch');
+  await expect(item(page, 'Halima Sani')).toContainText(
+    'Post a correction of +₦5,000',
+  );
+  await expect(item(page, '₦37,500')).toContainText('In Paystack, no wallet');
+  await expect(
+    item(page, '₦37,500').getByRole('button', { name: 'Refund to sender' }),
+  ).toBeVisible();
+  await expect(
+    item(page, 'Kelechi Uba').getByRole('link', { name: /Open in Paystack/ }),
+  ).toHaveAttribute('href', /dashboard\.paystack\.com/);
+  await expect(
+    page.getByRole('button', { name: 'Close the day' }),
+  ).toBeDisabled();
+  for (const width of [360, 768, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 1100 });
     expect(await wide(page)).toEqual([]);
     await page.evaluate(() => window.scrollTo(0, 0));
     await shot(page, `day-${width}`);
+    if (width === 1440 && process.env.RECONCILIATION_MOCKUP_SHOT)
+      await page.screenshot({
+        path: process.env.RECONCILIATION_MOCKUP_SHOT,
+        fullPage: true,
+      });
   }
-  await page.setViewportSize({ width: 1280, height: 900 });
-
-  await missing.getByRole('button', { name: 'Credit wallet now' }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('It can only ever be applied once');
-  await shot(page, 'credit-dialog-1280');
-  await dialog.getByRole('button', { name: 'Credit wallet' }).click();
+  // The days either side open from the calendar.
+  await calendarDay(page, days.matchedDay).click();
   await expect(
-    page.locator('p.lv-setup-inline-note[role="status"]'),
-  ).toContainText('The buyer’s wallet now has this payment');
-  await expect(missing).toContainText('Applied');
-
-  for (const who of ['Amaka Obi', 'Buy Now payment']) {
-    await item(page, who)
-      .getByRole('button', { name: 'Mark as explained' })
-      .click();
-    const explain = page.getByRole('dialog');
-    await explain.getByLabel('What explains it?').fill('short');
-    await expect(
-      explain.getByRole('button', { name: 'Mark as explained' }),
-    ).toBeDisabled();
-    await explain
-      .getByLabel('What explains it?')
-      .fill('Checked against the Paystack dashboard with finance.');
-    if (who === 'Amaka Obi') await shot(page, 'explain-dialog-1280');
-    await explain.getByRole('button', { name: 'Mark as explained' }).click();
-    await expect(
-      page.locator('p.lv-setup-inline-note[role="status"]'),
-    ).toContainText('Marked as explained.');
-  }
-  await page.getByRole('button', { name: 'Close day' }).click();
-  await page
-    .getByRole('dialog')
-    .getByRole('button', { name: 'Close day' })
-    .click();
-  await expect(
-    page.locator('p.lv-setup-inline-note[role="status"]'),
-  ).toContainText('Day closed.');
-  await expect(page.locator('.lv-setup-head')).toContainText('Closed');
-  await expect(page.getByRole('button', { name: 'Reopen day' })).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: 'Mark as explained' }),
-  ).toHaveCount(0);
-  await shot(page, 'closed-1280');
+    page.getByRole('heading', {
+      name: `Reconciliation · ${longDay(days.matchedDay)}`,
+    }),
+  ).toBeVisible();
+  await expect(page.getByText('Nothing open. Every Paystack')).toBeVisible();
+  await calendarDay(page, days.closedDay).click();
+  await expect(page.locator('.lv-rec-callout')).toContainText(
+    'Closed by Olumide Sanni',
+  );
   expect(problems).toEqual([]);
 });
 
@@ -265,20 +236,112 @@ test('finance can look but not change anything', async ({ page }) => {
   test.setTimeout(240_000);
   await page.setViewportSize({ width: 1280, height: 900 });
   const problems = await open(page, path, 'finance');
-  await expect(dayRow(page, days.matchedDay)).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByLabel('Check a day')).toHaveCount(0);
-  await dayRow(page, days.matchedDay).getByRole('button').click();
-  await expect(page.getByText('Nothing. Every Paystack payment')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Check again' })).toHaveCount(
+  await expect(page.locator('.lv-rec-items li')).toHaveCount(3, {
+    timeout: 60_000,
+  });
+  await expect(page.getByRole('button', { name: 'Run again' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Close the day' })).toHaveCount(
     0,
   );
-  await expect(page.getByRole('button', { name: 'Close day' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'All days' }).click();
-  await expect(dayRow(page, days.closedDay)).toBeVisible();
+  await expect(
+    page
+      .locator('.lv-rec-items')
+      .getByRole('button', { name: /Credit|Post correction|Refund/ }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Explain and close' }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('link', { name: /Open in Paystack/ }),
+  ).toHaveCount(3);
   expect(problems).toEqual([]);
 });
 
-test('the Finance overview shows the last days and what is still open', async ({
+test('an admin credits, corrects and refunds once each, then closes the day', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const problems = await open(page, path, 'admin');
+  await expect(page.locator('.lv-rec-items li')).toHaveCount(3, {
+    timeout: 60_000,
+  });
+  const dialog = page.getByRole('dialog');
+
+  await item(page, 'Kelechi Uba')
+    .getByRole('button', { name: 'Credit ₦100,000' })
+    .click();
+  await expect(dialog).toContainText('can never be credited twice');
+  await shot(page, 'credit-dialog-1280');
+  await dialog.getByRole('button', { name: 'Credit ₦100,000' }).click();
+  await expect(status(page)).toContainText('Credited.');
+  await expect(page.locator('.lv-rec-items li')).toHaveCount(2);
+
+  await item(page, 'Halima Sani')
+    .getByRole('button', { name: 'Post correction' })
+    .click();
+  await expect(dialog).toContainText('Post a correction of +₦5,000');
+  await dialog
+    .getByLabel('Why is this correction right?')
+    .fill('Paystack received ₦25,000; only ₦20,000 was recorded.');
+  await dialog.getByLabel(/Open a support ticket/).uncheck();
+  await shot(page, 'correct-dialog-1280');
+  await dialog.getByRole('button', { name: 'Post +₦5,000' }).click();
+  await expect(status(page)).toContainText(
+    'Correction of +₦5,000 posted to the buyer’s wallet.',
+  );
+
+  await item(page, '₦37,500')
+    .getByRole('button', { name: 'Refund to sender' })
+    .click();
+  await dialog
+    .getByLabel('Why is it refunded?')
+    .fill('The top-up account belongs to no wallet any more.');
+  await shot(page, 'refund-dialog-1280');
+  await dialog.getByRole('button', { name: 'Refund to sender' }).click();
+  await expect(status(page)).toContainText('Refund asked for.');
+  await expect(item(page, '₦37,500')).toContainText('Refund requested');
+  await expect(
+    page.getByRole('button', { name: 'Close the day' }),
+  ).toBeDisabled();
+  await item(page, '₦37,500')
+    .getByRole('button', { name: 'Check refund' })
+    .click();
+  await expect(status(page)).toContainText('Refunded.');
+  await expect(page.locator('.lv-rec-items li')).toHaveCount(0);
+  await expect(calendarDay(page, days.problemDay)).toHaveAttribute(
+    'data-tone',
+    'matched',
+  );
+  await expect(page.locator('.lv-rec-side').first()).toContainText(
+    'the difference is resolved below',
+  );
+
+  await page.getByRole('tab', { name: /Resolved on this day/ }).click();
+  await expect(page.locator('.lv-rec-items li')).toHaveCount(3);
+  await expect(item(page, 'Halima Sani')).toContainText('Corrected');
+  await expect(
+    item(page, 'Halima Sani').getByRole('link', { name: /Ledger entry/ }),
+  ).toBeVisible();
+  await expect(item(page, '₦37,500')).toContainText('Refunded to sender');
+  await shot(page, 'resolved-1280');
+
+  await page.getByRole('button', { name: 'Close the day' }).click();
+  await dialog.getByRole('button', { name: 'Close the day' }).click();
+  await expect(status(page)).toContainText('Day closed.');
+  await expect(calendarDay(page, days.problemDay)).toHaveAttribute(
+    'data-tone',
+    'closed',
+  );
+  await expect(
+    page.getByRole('button', { name: 'Reopen the day' }),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Run again' })).toHaveCount(0);
+  await shot(page, 'closed-1280');
+  expect(problems).toEqual([]);
+});
+
+test('the Finance overview shows the last days and nothing left open', async ({
   page,
 }) => {
   test.setTimeout(240_000);
@@ -289,6 +352,7 @@ test('the Finance overview shows the last days and what is still open', async ({
   await expect(card.locator('.lv-rec-mini li')).toHaveCount(3, {
     timeout: 60_000,
   });
+  await expect(card).not.toContainText('open ·');
   for (const width of [360, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await card.scrollIntoViewIfNeeded();
@@ -297,10 +361,7 @@ test('the Finance overview shows the last days and what is still open', async ({
   }
   await card.getByRole('button', { name: 'Open reconciliation' }).click();
   await expect(
-    page.getByRole('heading', {
-      name: 'Reconciliation with Paystack',
-      level: 2,
-    }),
+    page.getByRole('heading', { name: /^Reconciliation · /, level: 1 }),
   ).toBeVisible();
   expect(problems).toEqual([]);
 });
