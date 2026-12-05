@@ -1,4 +1,4 @@
-import { ArrowRight, Heart, Gavel } from 'lucide-react';
+import { ArrowRight, Heart, Gavel, Wallet } from 'lucide-react';
 export function HomeWelcome({ name }: { name?: string }) {
   return (
     <section
@@ -18,6 +18,11 @@ export function HomeWelcome({ name }: { name?: string }) {
         <a href="/my-bids">
           <Gavel size={18} aria-hidden="true" />
           Your bids
+          <ArrowRight size={16} aria-hidden="true" />
+        </a>
+        <a href="/wallet">
+          <Wallet size={18} aria-hidden="true" />
+          Your wallet
           <ArrowRight size={16} aria-hidden="true" />
         </a>
       </nav>
