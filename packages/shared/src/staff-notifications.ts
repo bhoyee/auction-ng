@@ -17,7 +17,9 @@ export function staffNotificationPermissions(
               ? permissions.includes('invoices.read')
               : p === 'auctions.manage'
                 ? permissions.includes('inventory.read')
-                : true,
+                : p === 'support.lead'
+                  ? permissions.includes('support.manage')
+                  : true,
   );
 }
 export function staffNotificationHref(
@@ -51,6 +53,7 @@ export const staffActivityKinds = [
   'payouts.low_balance',
   'reconciliation.failed',
   'reconciliation.weekly',
+  'support.sla',
 ] as const;
 export const staffActivityKindSchema = z.enum(staffActivityKinds);
 export const staffInboxItemSchema = z

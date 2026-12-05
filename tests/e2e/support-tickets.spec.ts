@@ -1,0 +1,276 @@
+import { test, expect, type Page } from '@playwright/test';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdir } from 'node:fs/promises';
+import { staffPermissionsFor } from '../../packages/shared/src/index';
+
+// Support › Inbox and All tickets against the real staff API on a throwaway
+// database seeded like the owner mockups. Only the sign-in answers are
+// synthetic.
+test.describe.configure({ mode: 'serial' });
+const staffUrl = process.env.STAFF_BROWSER_URL ?? 'http://localhost:3301';
+const shots = process.env.SUPPORT_SCREENSHOTS;
+type Role = 'admin' | 'support' | 'chika';
+type Session = { token: string; device: string; id: string };
+const people: Record<Role, { name: string; role: string }> = {
+  admin: { name: 'Olumide Sanni', role: 'admin' },
+  support: { name: 'Tunde Adeyemi', role: 'support' },
+  chika: { name: 'Chika Nwosu', role: 'support' },
+};
+let backend: ChildProcess;
+let api = '';
+let sessions: Record<Role, Session>;
+let tickets: { kelechi: string; aisha: string; funmi: string };
+
+test.beforeAll(async () => {
+  test.setTimeout(240_000);
+  backend = spawn(
+    process.execPath,
+    ['scripts/batches-test-server.mjs', 'tests/support-server.ts'],
+    { cwd: process.cwd(), stdio: ['ignore', 'ignore', 'inherit', 'ipc'] },
+  );
+  await new Promise<void>((resolve, reject) => {
+    backend.once('exit', () => reject(new Error('Support API exited.')));
+    backend.on('message', (message) => {
+      const m = message as {
+        ready?: boolean;
+        url: string;
+        sessions: typeof sessions;
+        tickets: typeof tickets;
+      };
+      if (!m.ready) return;
+      api = m.url;
+      sessions = m.sessions;
+      tickets = m.tickets;
+      resolve();
+    });
+  });
+});
+test.afterAll(() => {
+  backend?.send({ command: 'stop' });
+});
+
+async function open(page: Page, path: string, who: Role = 'support') {
+  const session = sessions[who];
+  const person = people[who];
+  const problems: string[] = [];
+  // No live socket in this test: the page must work on refreshes alone.
+  await page.route(/http:\/\/localhost:4001\//, (route) => route.abort());
+  await page.route(/http:\/\/localhost:(4000|4400)\//, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const json = (body: unknown) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(body),
+      });
+    if (/^\/auth\/(staff\/)?refresh$/.test(url.pathname))
+      return json({
+        accessToken: session.token,
+        expiresInSeconds: 900,
+        user: {
+          id: session.id,
+          name: person.name,
+          role: person.role,
+          status: 'active',
+          email: 'staff@example.test',
+          emailVerified: true,
+          phone: null,
+          phoneVerified: false,
+          twoFactorEnabled: false,
+        },
+      });
+    if (url.pathname === '/staff/me')
+      return json({
+        name: person.name,
+        roleName: person.role,
+        permissions: staffPermissionsFor(person.role),
+      });
+    if (request.method() === 'OPTIONS')
+      return route.fulfill({
+        status: 204,
+        headers: {
+          'Access-Control-Allow-Origin': new URL(staffUrl).origin,
+          'Access-Control-Allow-Credentials': 'true',
+          'Access-Control-Allow-Headers': '*, authorization, x-device-id',
+          'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH',
+        },
+      });
+    const { host, origin, ...headers } = request.headers();
+    void host;
+    void origin;
+    const send = () =>
+      fetch(api + url.pathname + url.search, {
+        method: request.method(),
+        headers: {
+          ...headers,
+          authorization: `Bearer ${session.token}`,
+          'x-device-id': session.device,
+        },
+        body: request.postData() ?? undefined,
+      });
+    const response = await send()
+      .catch(send)
+      .catch(() => null);
+    if (!response) return route.abort().catch(() => undefined);
+    if (response.status >= 500)
+      problems.push(`${url.pathname} ${response.status}`);
+    await route
+      .fulfill({
+        status: response.status,
+        headers: {
+          'content-type':
+            response.headers.get('content-type') ?? 'application/json',
+          'Access-Control-Allow-Origin': new URL(staffUrl).origin,
+          'Access-Control-Allow-Credentials': 'true',
+        },
+        body: Buffer.from(await response.arrayBuffer()),
+      })
+      .catch(() => undefined);
+  });
+  await page.goto(staffUrl + path);
+  return problems;
+}
+async function shot(page: Page, name: string) {
+  if (!shots) return;
+  await mkdir(shots, { recursive: true });
+  await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true });
+}
+
+test('All tickets shows the figures, the queue and the team', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const problems = await open(page, '/?section=support&view=tickets', 'admin');
+  await expect(
+    page.getByRole('heading', { name: 'All tickets' }),
+  ).toBeVisible();
+  const figures = page.locator('.lv-sp-kpis');
+  await expect(figures.getByText('Open tickets')).toBeVisible();
+  await expect(figures.getByText('Waiting for a person')).toBeVisible();
+  await expect(figures.getByText('Past SLA')).toBeVisible();
+  const table = page.locator('.lv-sp-table');
+  await expect(
+    table.getByText('Transferred ₦100,000 last night, not in wallet'),
+  ).toBeVisible();
+  await expect(table.getByText(/Past by 4\dm/)).toBeVisible();
+  await expect(table.getByText(/\d+ min waiting/)).toBeVisible();
+  await expect(table.getByText('paused')).toBeVisible();
+  const team = page.getByRole('complementary', { name: 'Team right now' });
+  await expect(team.getByText('Tunde Adeyemi')).toBeVisible();
+  await expect(
+    team.getByText('Support hours 8am–8pm, every day.', { exact: false }),
+  ).toBeVisible();
+  // Past SLA tab.
+  await page.getByRole('tab', { name: /Past SLA/ }).click();
+  await expect(table.getByText('When will my refund arrive?')).toBeVisible();
+  await expect(table.getByText('Can my brother collect for me?')).toHaveCount(
+    0,
+  );
+  await page.getByRole('tab', { name: /All open/ }).click();
+  await expect(table.locator('tbody tr')).toHaveCount(6);
+  await shot(page, 'admin-tickets-1440');
+  await page.setViewportSize({ width: 390, height: 900 });
+  await shot(page, 'admin-tickets-390');
+  expect(problems).toEqual([]);
+});
+
+test('an agent takes a waiting chat, replies, leaves a note and sets priority', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const problems = await open(page, '/?section=support');
+  await expect(
+    page.getByRole('heading', { name: 'Inbox', exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText(/You’re online · \d of 4 chats/)).toBeVisible();
+  const list = page.getByRole('region', { name: 'Tickets' });
+  await expect(list.getByText('Waiting for a person · 1')).toBeVisible();
+  await list.getByRole('button', { name: /Aisha Lawal/ }).click();
+  const main = page.getByRole('region', { name: 'Conversation' });
+  await expect(
+    main.getByText('Can my brother collect for me? I’m travelling on Friday.'),
+  ).toBeVisible();
+  await expect(main.getByRole('tab', { name: 'Reply' })).toBeDisabled();
+  await main.getByRole('button', { name: 'Take ticket' }).click();
+  await expect(
+    main.getByText('Tunde Adeyemi has joined the conversation.', {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await expect(main.getByRole('tab', { name: 'Reply' })).toBeEnabled();
+  const box = main.getByRole('textbox', { name: 'Reply to Aisha Lawal' });
+  await box.fill(
+    'Yes. Send me his full name and he should bring his ID and your pickup pass.',
+  );
+  await box.press('Enter');
+  await expect(
+    main
+      .locator('.lv-sp-bubble')
+      .getByText('Yes. Send me his full name', { exact: false }),
+  ).toBeVisible();
+  await expect(box).toHaveValue('');
+  await main.getByRole('tab', { name: 'Internal note' }).click();
+  const note = main.getByRole('textbox', { name: 'Internal note' });
+  await note.fill('Checked: pickup pass is valid until Saturday.');
+  await main.getByRole('button', { name: 'Add note' }).click();
+  await expect(
+    main.getByText('Internal note · only staff see this').last(),
+  ).toBeVisible();
+  const side = page.getByRole('complementary', { name: 'Buyer and ticket' });
+  await side.getByLabel('Priority').selectOption('high');
+  await expect(side.getByLabel('Priority')).toHaveValue('high');
+  await expect(
+    side.locator('output', { hasText: 'Tunde Adeyemi' }),
+  ).toBeVisible();
+  // It's no longer waiting.
+  await expect(list.getByText('Waiting for a person · 1')).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
+test('the Inbox matches the mockup at 1440 and 390 px', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const problems = await open(
+    page,
+    '/?section=support&conversation=' + tickets.kelechi,
+  );
+  const main = page.getByRole('region', { name: 'Conversation' });
+  await expect(
+    main.getByText('Will my bid on the Tecno still count?', { exact: false }),
+  ).toBeVisible();
+  await expect(
+    main.getByText('Internal note · only staff see this'),
+  ).toBeVisible();
+  const side = page.getByRole('complementary', { name: 'Buyer and ticket' });
+  await expect(side.getByText(/SLA \d+m left/)).toBeVisible();
+  await expect(side.getByText('missed-webhook')).toBeVisible();
+  await shot(page, 'admin-support-inbox-1440');
+  await page.setViewportSize({ width: 390, height: 900 });
+  await shot(page, 'admin-support-inbox-390');
+  // On a phone the list comes back with the back button.
+  await main.getByRole('button', { name: 'Tickets' }).click();
+  await expect(page.getByRole('region', { name: 'Tickets' })).toBeVisible();
+  await shot(page, 'admin-support-list-390');
+  expect(problems).toEqual([]);
+});
+
+test('only team leads assign; agents cannot transfer someone else’s ticket', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const problems = await open(
+    page,
+    '/?section=support&conversation=' + tickets.funmi,
+    'support',
+  );
+  const side = page.getByRole('complementary', { name: 'Buyer and ticket' });
+  await expect(side.getByRole('status', { name: 'Assigned to' })).toHaveText(
+    'Chika Nwosu',
+  );
+  await expect(
+    side.locator('select').filter({ hasText: 'Nobody yet' }),
+  ).toHaveCount(0);
+  const main = page.getByRole('region', { name: 'Conversation' });
+  await expect(main.getByRole('button', { name: 'Resolve' })).toHaveCount(0);
+  expect(problems).toEqual([]);
+});

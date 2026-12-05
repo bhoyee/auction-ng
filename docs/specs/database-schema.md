@@ -3115,6 +3115,7 @@ Indexes (including those backing primary/unique keys):
 | created_at              | timestamp(3) with time zone | No       | now()                     |
 | updated_at              | timestamp(3) with time zone | No       | now()                     |
 | ledger_kobo             | bigint                      | Yes      | —                         |
+| paystack_fee_kobo       | bigint                      | Yes      | —                         |
 | origin_day              | date                        | Yes      | —                         |
 | ledger_transaction_id   | uuid                        | Yes      | —                         |
 | support_conversation_id | uuid                        | Yes      | —                         |
@@ -3122,7 +3123,6 @@ Indexes (including those backing primary/unique keys):
 | refund_status           | character varying(20)       | Yes      | —                         |
 | refund_requested_by_id  | uuid                        | Yes      | —                         |
 | refund_requested_at     | timestamp(3) with time zone | Yes      | —                         |
-| paystack_fee_kobo       | bigint                      | Yes      | —                         |
 
 Relations and constraints:
 
@@ -3523,7 +3523,7 @@ Indexes (including those backing primary/unique keys):
 
 Relations and constraints:
 
-- `staff_activity_events_kind_check`: `CHECK (kind::text = ANY (ARRAY['withdrawal.review'::character varying, 'bid-cancellation.review'::character varying, 'support.open'::character varying, 'support.reply'::character varying, 'sale.completed'::character varying, 'workspace.changed'::character varying, 'bidding.paused'::character varying, 'bidding.resumed'::character varying, 'risk.flag'::character varying, 'email-group.review'::character varying, 'system.disk'::character varying, 'expense.review'::character varying, 'reconciliation.exceptions'::character varying, 'ledger.integrity'::character varying, 'refund.review'::character varying, 'withdrawal.failed'::character varying, 'payouts.low_balance'::character varying, 'reconciliation.failed'::character varying, 'reconciliation.weekly'::character varying]::text[]))`
+- `staff_activity_events_kind_check`: `CHECK (kind::text = ANY (ARRAY['withdrawal.review'::character varying, 'bid-cancellation.review'::character varying, 'support.open'::character varying, 'support.reply'::character varying, 'sale.completed'::character varying, 'workspace.changed'::character varying, 'bidding.paused'::character varying, 'bidding.resumed'::character varying, 'risk.flag'::character varying, 'email-group.review'::character varying, 'system.disk'::character varying, 'expense.review'::character varying, 'reconciliation.exceptions'::character varying, 'ledger.integrity'::character varying, 'refund.review'::character varying, 'withdrawal.failed'::character varying, 'payouts.low_balance'::character varying, 'reconciliation.failed'::character varying, 'reconciliation.weekly'::character varying, 'support.sla'::character varying]::text[]))`
 - `staff_activity_events_pkey`: `PRIMARY KEY (id)`
 - `staff_activity_events_source_key_key`: `UNIQUE (source_key)`
 
@@ -3671,7 +3671,7 @@ Indexes (including those backing primary/unique keys):
 
 Relations and constraints:
 
-- `staff_role_permissions`: `CHECK (permissions <@ ARRAY['dashboard.view'::text, 'inventory.read'::text, 'inventory.write'::text, 'auctions.manage'::text, 'pickup.manage'::text, 'buyers.read'::text, 'buyers.manage'::text, 'support.manage'::text, 'finance.read'::text, 'refunds.manage'::text, 'withdrawals.manage'::text, 'wallet.manage'::text, 'fees.manage'::text, 'bids.cancel'::text, 'audit.read'::text, 'records.archive'::text, 'staff.manage'::text, 'records.purge'::text, 'setup.manage'::text, 'setup.read'::text, 'bids.read'::text, 'storage.manage'::text, 'storage.adjust'::text, 'lots.relist'::text, 'lots.delete'::text, 'batches.read'::text, 'batches.receive'::text, 'batches.manage'::text, 'batches.costs'::text, 'suppliers.read'::text, 'suppliers.bank'::text, 'lots.cost'::text, 'invoices.read'::text, 'invoices.manage'::text, 'refunds.request'::text, 'company.manage'::text, 'risk.read'::text, 'risk.manage'::text, 'buyers.contact'::text, 'buyers.export'::text, 'buyers.email'::text, 'buyers.email_group'::text, 'buyers.email_approve'::text, 'email.templates'::text, 'expenses.read'::text, 'expenses.record'::text, 'expenses.approve'::text, 'expenses.budget'::text, 'reconciliation.manage'::text, 'wallets.read'::text, 'wallets.freeze'::text] AND revision > 0)`
+- `staff_role_permissions`: `CHECK (permissions <@ ARRAY['dashboard.view'::text, 'inventory.read'::text, 'inventory.write'::text, 'auctions.manage'::text, 'pickup.manage'::text, 'buyers.read'::text, 'buyers.manage'::text, 'support.manage'::text, 'finance.read'::text, 'refunds.manage'::text, 'withdrawals.manage'::text, 'wallet.manage'::text, 'fees.manage'::text, 'bids.cancel'::text, 'audit.read'::text, 'records.archive'::text, 'staff.manage'::text, 'records.purge'::text, 'setup.manage'::text, 'setup.read'::text, 'bids.read'::text, 'storage.manage'::text, 'storage.adjust'::text, 'lots.relist'::text, 'lots.delete'::text, 'batches.read'::text, 'batches.receive'::text, 'batches.manage'::text, 'batches.costs'::text, 'suppliers.read'::text, 'suppliers.bank'::text, 'lots.cost'::text, 'invoices.read'::text, 'invoices.manage'::text, 'refunds.request'::text, 'company.manage'::text, 'risk.read'::text, 'risk.manage'::text, 'buyers.contact'::text, 'buyers.export'::text, 'buyers.email'::text, 'buyers.email_group'::text, 'buyers.email_approve'::text, 'email.templates'::text, 'expenses.read'::text, 'expenses.record'::text, 'expenses.approve'::text, 'expenses.budget'::text, 'reconciliation.manage'::text, 'wallets.read'::text, 'wallets.freeze'::text, 'support.lead'::text] AND revision > 0)`
 - `staff_role_root_permissions`: `CHECK (key::text = 'admin'::text AND built_in OR NOT permissions && ARRAY['staff.manage'::text, 'records.purge'::text])`
 - `staff_roles_created_by_id_fkey`: `FOREIGN KEY (created_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `staff_roles_pkey`: `PRIMARY KEY (id)`
@@ -3768,6 +3768,32 @@ Indexes (including those backing primary/unique keys):
 - `suppliers_order_idx`: `CREATE INDEX suppliers_order_idx ON public.suppliers USING btree (active, name, id)`
 - `suppliers_pkey`: `CREATE UNIQUE INDEX suppliers_pkey ON public.suppliers USING btree (id)`
 
+## support_agents
+
+| Column           | PostgreSQL type             | Nullable | Default                      |
+| ---------------- | --------------------------- | -------- | ---------------------------- |
+| user_id          | uuid                        | No       | —                            |
+| team_id          | uuid                        | No       | —                            |
+| presence         | character varying(8)        | No       | 'offline'::character varying |
+| chat_limit       | integer                     | No       | 4                            |
+| sound            | boolean                     | No       | true                         |
+| last_active_at   | timestamp(3) with time zone | Yes      | —                            |
+| last_assigned_at | timestamp(3) with time zone | Yes      | —                            |
+| updated_at       | timestamp(3) with time zone | No       | now()                        |
+
+Relations and constraints:
+
+- `support_agents_chat_limit_check`: `CHECK (chat_limit >= 1 AND chat_limit <= 20)`
+- `support_agents_pkey`: `PRIMARY KEY (user_id)`
+- `support_agents_presence_check`: `CHECK (presence::text = ANY (ARRAY['online'::character varying, 'away'::character varying, 'offline'::character varying]::text[]))`
+- `support_agents_team_id_fkey`: `FOREIGN KEY (team_id) REFERENCES support_teams(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `support_agents_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `support_agents_pkey`: `CREATE UNIQUE INDEX support_agents_pkey ON public.support_agents USING btree (user_id)`
+- `support_agents_team_presence_idx`: `CREATE INDEX support_agents_team_presence_idx ON public.support_agents USING btree (team_id, presence, last_assigned_at)`
+
 ## support_attachments
 
 | Column             | PostgreSQL type        | Nullable | Default           |
@@ -3793,37 +3819,89 @@ Indexes (including those backing primary/unique keys):
 - `support_attachments_object_key_key`: `CREATE UNIQUE INDEX support_attachments_object_key_key ON public.support_attachments USING btree (object_key)`
 - `support_attachments_pkey`: `CREATE UNIQUE INDEX support_attachments_pkey ON public.support_attachments USING btree (id)`
 
+## support_categories
+
+| Column | PostgreSQL type       | Nullable | Default |
+| ------ | --------------------- | -------- | ------- |
+| key    | character varying(24) | No       | —       |
+| label  | character varying(60) | No       | —       |
+| sort   | integer               | No       | 0       |
+| active | boolean               | No       | true    |
+
+Relations and constraints:
+
+- `support_categories_key_check`: `CHECK (key::text ~ '^[a-z][a-z0-9_]{1,23}$'::text)`
+- `support_categories_label_check`: `CHECK (btrim(label::text) <> ''::text)`
+- `support_categories_pkey`: `PRIMARY KEY (key)`
+
+Indexes (including those backing primary/unique keys):
+
+- `support_categories_pkey`: `CREATE UNIQUE INDEX support_categories_pkey ON public.support_categories USING btree (key)`
+
 ## support_conversations
 
-| Column                          | PostgreSQL type             | Nullable | Default                        |
-| ------------------------------- | --------------------------- | -------- | ------------------------------ |
-| id                              | uuid                        | No       | gen_random_uuid()              |
-| number                          | character varying(12)       | No       | —                              |
-| buyer_id                        | uuid                        | No       | —                              |
-| created_by_id                   | uuid                        | No       | —                              |
-| assignee_id                     | uuid                        | Yes      | —                              |
-| create_key                      | uuid                        | No       | —                              |
-| request_hash                    | character varying(64)       | No       | —                              |
-| subject_ciphertext              | bytea                       | No       | —                              |
-| reference_ciphertext            | bytea                       | No       | —                              |
-| topic                           | character varying(24)       | No       | —                              |
-| status                          | character varying(24)       | No       | 'open'::character varying      |
-| mode                            | character varying(16)       | No       | 'assistant'::character varying |
-| version                         | integer                     | No       | 0                              |
-| created_at                      | timestamp(3) with time zone | No       | now()                          |
-| updated_at                      | timestamp(3) with time zone | No       | now()                          |
-| bid_cancellation_fee_consent_at | timestamp(3) with time zone | Yes      | —                              |
+| Column                          | PostgreSQL type             | Nullable | Default                                                 |
+| ------------------------------- | --------------------------- | -------- | ------------------------------------------------------- |
+| id                              | uuid                        | No       | gen_random_uuid()                                       |
+| number                          | character varying(12)       | No       | —                                                       |
+| buyer_id                        | uuid                        | No       | —                                                       |
+| created_by_id                   | uuid                        | No       | —                                                       |
+| assignee_id                     | uuid                        | Yes      | —                                                       |
+| create_key                      | uuid                        | No       | —                                                       |
+| request_hash                    | character varying(64)       | No       | —                                                       |
+| subject_ciphertext              | bytea                       | No       | —                                                       |
+| reference_ciphertext            | bytea                       | No       | —                                                       |
+| topic                           | character varying(24)       | No       | —                                                       |
+| status                          | character varying(24)       | No       | 'open'::character varying                               |
+| mode                            | character varying(16)       | No       | 'assistant'::character varying                          |
+| version                         | integer                     | No       | 0                                                       |
+| created_at                      | timestamp(3) with time zone | No       | now()                                                   |
+| updated_at                      | timestamp(3) with time zone | No       | now()                                                   |
+| bid_cancellation_fee_consent_at | timestamp(3) with time zone | Yes      | —                                                       |
+| state                           | character varying(16)       | No       | 'assistant'::character varying                          |
+| ticket_no                       | bigint                      | No       | nextval('support_ticket_no_seq'::regclass)              |
+| channel                         | character varying(12)       | No       | 'live_chat'::character varying                          |
+| priority                        | character varying(8)        | No       | 'normal'::character varying                             |
+| category_key                    | character varying(24)       | Yes      | —                                                       |
+| team_id                         | uuid                        | Yes      | —                                                       |
+| tags                            | character varying(32)[]     | No       | (ARRAY[]::character varying[])::character varying(32)[] |
+| waiting_since                   | timestamp(3) with time zone | Yes      | —                                                       |
+| handed_over_at                  | timestamp(3) with time zone | Yes      | —                                                       |
+| sla_first_due_at                | timestamp(3) with time zone | Yes      | —                                                       |
+| sla_next_due_at                 | timestamp(3) with time zone | Yes      | —                                                       |
+| first_replied_at                | timestamp(3) with time zone | Yes      | —                                                       |
+| solved_at                       | timestamp(3) with time zone | Yes      | —                                                       |
+| closed_at                       | timestamp(3) with time zone | Yes      | —                                                       |
+| snoozed_until                   | timestamp(3) with time zone | Yes      | —                                                       |
+| last_message_at                 | timestamp(3) with time zone | No       | now()                                                   |
+| sla_breached_at                 | timestamp(3) with time zone | Yes      | —                                                       |
+| rating                          | smallint                    | Yes      | —                                                       |
+| rating_comment_ciphertext       | bytea                       | Yes      | —                                                       |
+| rated_at                        | timestamp(3) with time zone | Yes      | —                                                       |
 
 Relations and constraints:
 
 - `support_conversations_assignee_id_fkey`: `FOREIGN KEY (assignee_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `support_conversations_buyer_id_fkey`: `FOREIGN KEY (buyer_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `support_conversations_category_key_fkey`: `FOREIGN KEY (category_key) REFERENCES support_categories(key) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `support_conversations_channel_check`: `CHECK (channel::text = ANY (ARRAY['live_chat'::character varying, 'email'::character varying, 'ticket'::character varying]::text[]))`
+- `support_conversations_closed`: `CHECK ((state::text = 'closed'::text) = (closed_at IS NOT NULL))`
 - `support_conversations_created_by_id_create_key_key`: `UNIQUE (created_by_id, create_key)`
 - `support_conversations_created_by_id_fkey`: `FOREIGN KEY (created_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `support_conversations_mode_check`: `CHECK (mode::text = ANY (ARRAY['assistant'::character varying, 'human'::character varying]::text[]))`
 - `support_conversations_number_key`: `UNIQUE (number)`
 - `support_conversations_pkey`: `PRIMARY KEY (id)`
+- `support_conversations_priority_check`: `CHECK (priority::text = ANY (ARRAY['low'::character varying, 'normal'::character varying, 'high'::character varying, 'urgent'::character varying]::text[]))`
+- `support_conversations_rated`: `CHECK ((rating IS NULL) = (rated_at IS NULL) AND (rating IS NOT NULL OR rating_comment_ciphertext IS NULL))`
+- `support_conversations_rating_check`: `CHECK (rating >= 1 AND rating <= 5)`
+- `support_conversations_snooze`: `CHECK ((state::text = 'snoozed'::text) = (snoozed_until IS NOT NULL))`
+- `support_conversations_state_check`: `CHECK (state::text = ANY (ARRAY['assistant'::character varying, 'waiting'::character varying, 'open'::character varying, 'waiting_buyer'::character varying, 'snoozed'::character varying, 'solved'::character varying, 'closed'::character varying]::text[]))`
+- `support_conversations_state_legacy`: `CHECK (state::text = 'assistant'::text AND status::text = 'open'::text AND mode::text = 'assistant'::text OR state::text = 'waiting'::text AND status::text = 'open'::text AND mode::text = 'human'::text OR (state::text = ANY (ARRAY['open'::character varying, 'waiting_buyer'::character varying, 'snoozed'::character varying]::text[])) AND status::text = 'in_progress'::text AND mode::text = 'human'::text OR (state::text = ANY (ARRAY['solved'::character varying, 'closed'::character varying]::text[])) AND status::text = 'resolved'::text)`
 - `support_conversations_status_check`: `CHECK (status::text = ANY (ARRAY['open'::character varying, 'in_progress'::character varying, 'resolved'::character varying]::text[]))`
+- `support_conversations_tags`: `CHECK (array_position(tags, ''::character varying) IS NULL)`
+- `support_conversations_tags_check`: `CHECK (cardinality(tags) <= 10)`
+- `support_conversations_team_id_fkey`: `FOREIGN KEY (team_id) REFERENCES support_teams(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `support_conversations_ticket_no_key`: `UNIQUE (ticket_no)`
 - `support_conversations_topic_check`: `CHECK (topic::text = ANY (ARRAY['bidding'::character varying, 'payments'::character varying, 'wallet'::character varying, 'withdrawals'::character varying, 'pickup'::character varying, 'condition'::character varying, 'account'::character varying, 'other'::character varying]::text[]))`
 - `support_conversations_version_check`: `CHECK (version >= 0)`
 
@@ -3832,10 +3910,17 @@ Indexes (including those backing primary/unique keys):
 - `support_conversations_assignee_id_status_id_idx`: `CREATE INDEX support_conversations_assignee_id_status_id_idx ON public.support_conversations USING btree (assignee_id, status, id)`
 - `support_conversations_buyer_id_status_updated_at_id_idx`: `CREATE INDEX support_conversations_buyer_id_status_updated_at_id_idx ON public.support_conversations USING btree (buyer_id, status, updated_at, id)`
 - `support_conversations_buyer_id_updated_at_id_idx`: `CREATE INDEX support_conversations_buyer_id_updated_at_id_idx ON public.support_conversations USING btree (buyer_id, updated_at, id)`
+- `support_conversations_category_idx`: `CREATE INDEX support_conversations_category_idx ON public.support_conversations USING btree (category_key, state)`
 - `support_conversations_created_by_id_create_key_key`: `CREATE UNIQUE INDEX support_conversations_created_by_id_create_key_key ON public.support_conversations USING btree (created_by_id, create_key)`
+- `support_conversations_inbox_idx`: `CREATE INDEX support_conversations_inbox_idx ON public.support_conversations USING btree (state, assignee_id, last_message_at DESC, id)`
+- `support_conversations_next_sla_idx`: `CREATE INDEX support_conversations_next_sla_idx ON public.support_conversations USING btree (sla_next_due_at) WHERE (sla_next_due_at IS NOT NULL)`
 - `support_conversations_number_key`: `CREATE UNIQUE INDEX support_conversations_number_key ON public.support_conversations USING btree (number)`
 - `support_conversations_pkey`: `CREATE UNIQUE INDEX support_conversations_pkey ON public.support_conversations USING btree (id)`
+- `support_conversations_sla_idx`: `CREATE INDEX support_conversations_sla_idx ON public.support_conversations USING btree (sla_first_due_at) WHERE (sla_first_due_at IS NOT NULL)`
+- `support_conversations_snooze_idx`: `CREATE INDEX support_conversations_snooze_idx ON public.support_conversations USING btree (snoozed_until) WHERE (snoozed_until IS NOT NULL)`
+- `support_conversations_solved_idx`: `CREATE INDEX support_conversations_solved_idx ON public.support_conversations USING btree (solved_at) WHERE ((state)::text = 'solved'::text)`
 - `support_conversations_status_updated_at_id_idx`: `CREATE INDEX support_conversations_status_updated_at_id_idx ON public.support_conversations USING btree (status, updated_at, id)`
+- `support_conversations_ticket_no_key`: `CREATE UNIQUE INDEX support_conversations_ticket_no_key ON public.support_conversations USING btree (ticket_no)`
 - `support_conversations_updated_at_id_idx`: `CREATE INDEX support_conversations_updated_at_id_idx ON public.support_conversations USING btree (updated_at, id)`
 
 ## support_messages
@@ -3891,6 +3976,92 @@ Indexes (including those backing primary/unique keys):
 
 - `support_presence_accepting_expires_at_idx`: `CREATE INDEX support_presence_accepting_expires_at_idx ON public.support_presence USING btree (accepting, expires_at)`
 - `support_presence_pkey`: `CREATE UNIQUE INDEX support_presence_pkey ON public.support_presence USING btree (user_id)`
+
+## support_settings
+
+| Column                     | PostgreSQL type             | Nullable | Default                                                                                                        |
+| -------------------------- | --------------------------- | -------- | -------------------------------------------------------------------------------------------------------------- |
+| id                         | smallint                    | No       | 1                                                                                                              |
+| opens_minute               | integer                     | No       | 480                                                                                                            |
+| closes_minute              | integer                     | No       | 1200                                                                                                           |
+| open_days                  | smallint[]                  | No       | ARRAY[(0)::smallint, (1)::smallint, (2)::smallint, (3)::smallint, (4)::smallint, (5)::smallint, (6)::smallint] |
+| chat_first_reply_minutes   | integer                     | No       | 5                                                                                                              |
+| ticket_first_reply_minutes | integer                     | No       | 120                                                                                                            |
+| next_reply_minutes         | integer                     | No       | 240                                                                                                            |
+| default_chat_limit         | integer                     | No       | 4                                                                                                              |
+| auto_close_hours           | integer                     | No       | 72                                                                                                             |
+| away_after_minutes         | integer                     | No       | 10                                                                                                             |
+| updated_by_id              | uuid                        | Yes      | —                                                                                                              |
+| updated_at                 | timestamp(3) with time zone | No       | now()                                                                                                          |
+
+Relations and constraints:
+
+- `support_settings_auto_close_hours_check`: `CHECK (auto_close_hours >= 1 AND auto_close_hours <= 720)`
+- `support_settings_away_after_minutes_check`: `CHECK (away_after_minutes >= 1 AND away_after_minutes <= 240)`
+- `support_settings_chat_first_reply_minutes_check`: `CHECK (chat_first_reply_minutes >= 1 AND chat_first_reply_minutes <= 1440)`
+- `support_settings_check`: `CHECK (opens_minute < closes_minute)`
+- `support_settings_closes_minute_check`: `CHECK (closes_minute >= 1 AND closes_minute <= 1440)`
+- `support_settings_default_chat_limit_check`: `CHECK (default_chat_limit >= 1 AND default_chat_limit <= 20)`
+- `support_settings_id_check`: `CHECK (id = 1)`
+- `support_settings_next_reply_minutes_check`: `CHECK (next_reply_minutes >= 1 AND next_reply_minutes <= 10080)`
+- `support_settings_open_days_check`: `CHECK (open_days <@ ARRAY[0::smallint, 1::smallint, 2::smallint, 3::smallint, 4::smallint, 5::smallint, 6::smallint] AND cardinality(open_days) >= 1 AND cardinality(open_days) <= 7)`
+- `support_settings_opens_minute_check`: `CHECK (opens_minute >= 0 AND opens_minute <= 1439)`
+- `support_settings_pkey`: `PRIMARY KEY (id)`
+- `support_settings_ticket_first_reply_minutes_check`: `CHECK (ticket_first_reply_minutes >= 1 AND ticket_first_reply_minutes <= 10080)`
+- `support_settings_updated_by_id_fkey`: `FOREIGN KEY (updated_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `support_settings_pkey`: `CREATE UNIQUE INDEX support_settings_pkey ON public.support_settings USING btree (id)`
+
+## support_teams
+
+| Column     | PostgreSQL type             | Nullable | Default           |
+| ---------- | --------------------------- | -------- | ----------------- |
+| id         | uuid                        | No       | gen_random_uuid() |
+| key        | character varying(40)       | No       | —                 |
+| name       | character varying(80)       | No       | —                 |
+| created_at | timestamp(3) with time zone | No       | now()             |
+
+Relations and constraints:
+
+- `support_teams_key_check`: `CHECK (key::text ~ '^[a-z][a-z0-9-]{1,39}$'::text)`
+- `support_teams_key_key`: `UNIQUE (key)`
+- `support_teams_name_check`: `CHECK (btrim(name::text) <> ''::text)`
+- `support_teams_pkey`: `PRIMARY KEY (id)`
+
+Indexes (including those backing primary/unique keys):
+
+- `support_teams_key_key`: `CREATE UNIQUE INDEX support_teams_key_key ON public.support_teams USING btree (key)`
+- `support_teams_pkey`: `CREATE UNIQUE INDEX support_teams_pkey ON public.support_teams USING btree (id)`
+
+## support_ticket_events
+
+| Column          | PostgreSQL type             | Nullable | Default           |
+| --------------- | --------------------------- | -------- | ----------------- |
+| id              | uuid                        | No       | gen_random_uuid() |
+| conversation_id | uuid                        | No       | —                 |
+| type            | character varying(24)       | No       | —                 |
+| actor_id        | uuid                        | Yes      | —                 |
+| data            | jsonb                       | No       | '{}'::jsonb       |
+| request_key     | uuid                        | Yes      | —                 |
+| created_at      | timestamp(3) with time zone | No       | now()             |
+
+Relations and constraints:
+
+- `support_ticket_events_actor_id_fkey`: `FOREIGN KEY (actor_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `support_ticket_events_conversation_id_fkey`: `FOREIGN KEY (conversation_id) REFERENCES support_conversations(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `support_ticket_events_conversation_id_request_key_key`: `UNIQUE (conversation_id, request_key)`
+- `support_ticket_events_pkey`: `PRIMARY KEY (id)`
+- `support_ticket_events_type_check`: `CHECK (type::text = ANY (ARRAY['created'::character varying, 'state'::character varying, 'assigned'::character varying, 'transferred'::character varying, 'priority'::character varying, 'category'::character varying, 'tags'::character varying, 'snoozed'::character varying, 'sla_breached'::character varying, 'first_reply'::character varying, 'reopened'::character varying, 'closed'::character varying]::text[]))`
+
+Indexes (including those backing primary/unique keys):
+
+- `support_ticket_events_actor_idx`: `CREATE INDEX support_ticket_events_actor_idx ON public.support_ticket_events USING btree (actor_id)`
+- `support_ticket_events_conversation_id_request_key_key`: `CREATE UNIQUE INDEX support_ticket_events_conversation_id_request_key_key ON public.support_ticket_events USING btree (conversation_id, request_key)`
+- `support_ticket_events_conversation_idx`: `CREATE INDEX support_ticket_events_conversation_idx ON public.support_ticket_events USING btree (conversation_id, created_at)`
+- `support_ticket_events_pkey`: `CREATE UNIQUE INDEX support_ticket_events_pkey ON public.support_ticket_events USING btree (id)`
+- `support_ticket_events_type_idx`: `CREATE INDEX support_ticket_events_type_idx ON public.support_ticket_events USING btree (type, created_at)`
 
 ## unsold_dismissals
 
