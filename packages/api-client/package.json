@@ -40,6 +40,7 @@
     "./realtime": "./src/realtime.ts",
     "./realtime-hook": "./src/realtime-hook.ts",
     "./withdrawals": "./src/withdrawals.ts",
+    "./withdrawal-attention": "./src/withdrawal-attention.ts",
     "./wallet-controls": "./src/wallet-controls.ts",
     "./pickup-arrivals": "./src/pickup-arrivals.ts",
     "./pickup-visits": "./src/pickup-visits.ts",

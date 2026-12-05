@@ -57,6 +57,7 @@
     "./auction-rules": "./src/auction-rules.ts",
     "./fees": "./src/fees.ts",
     "./withdrawal-schemas": "./src/withdrawal-schemas.ts",
+    "./withdrawal-attention": "./src/withdrawal-attention.ts",
     "./wallet-controls-schemas": "./src/wallet-controls-schemas.ts",
     "./pickup-arrival-schemas": "./src/pickup-arrival-schemas.ts",
     "./pickup-visit-schemas": "./src/pickup-visit-schemas.ts",

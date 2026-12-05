@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { twoFactorProofSchema } from './two-factor-schemas';
 import { koboSchema } from './kobo-schema';
+export * from './withdrawal-attention';
 export const withdrawalIdSchema = z.uuid();
 export const withdrawalProcessReportSchema = z
   .object({
@@ -153,24 +154,6 @@ export const withdrawalOverviewSchema = z
       .optional(),
   })
   .strict();
-/**
- * What the buyer must do about a withdrawal (2026-12-05): finance asked for
- * ID and hasn't recorded it yet. A separate endpoint, so installed mobile
- * apps that parse the withdrawal schemas strictly are unaffected.
- */
-export const withdrawalAttentionSchema = z
-  .object({
-    idRequest: z
-      .object({
-        reference: z.string().min(1).max(160),
-        amountKobo: koboSchema,
-        requestedAt: z.iso.datetime(),
-      })
-      .strict()
-      .nullable(),
-  })
-  .strict();
-export type WithdrawalAttention = z.infer<typeof withdrawalAttentionSchema>;
 export const withdrawalPageSchema = z
   .object({
     items: z.array(withdrawalSchema).max(50),

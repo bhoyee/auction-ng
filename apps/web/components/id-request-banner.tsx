@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { IdCard } from '@auction-ng/ui/web/icons';
 import { formatNaira } from '@auction-ng/shared/money';
 import { ApiError } from '@auction-ng/api-client/auth';
-import { createWithdrawalClient } from '@auction-ng/api-client/withdrawals';
-import type { WithdrawalAttention } from '@auction-ng/shared/withdrawal-schemas';
+import { fetchWithdrawalAttention } from '@auction-ng/api-client/withdrawal-attention';
+import type { WithdrawalAttention } from '@auction-ng/shared/withdrawal-attention';
 import { apiUrl, useBuyer } from '../lib/session';
 
 const REFRESH_MS = 5 * 60_000;
@@ -36,10 +36,10 @@ export function IdRequestBanner() {
         const current = latest.current;
         if (current.tokens?.user.id !== owner) return;
         const fetchOnce = (accessToken: string) =>
-          createWithdrawalClient(apiUrl, {
+          fetchWithdrawalAttention(apiUrl, {
             accessToken,
             deviceId: current.deviceId,
-          }).attention();
+          });
         let value;
         try {
           value = await fetchOnce(current.tokens.accessToken);
