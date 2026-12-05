@@ -79,4 +79,6 @@ export {
   KeyRound,
   LogIn,
   Mail,
+  ExternalLink,
+  Paperclip,
 } from 'lucide-react';
