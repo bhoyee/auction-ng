@@ -2489,12 +2489,23 @@ model ReconciliationDay {
   closedById       String?   @map("closed_by_id") @db.Uuid
   closedAt         DateTime? @map("closed_at") @db.Timestamptz(3)
   closeNote        String?   @map("close_note") @db.VarChar(500)
+  failedAt         DateTime? @map("failed_at") @db.Timestamptz(3)
+  failures         Int       @default(0)
+  reopenedById     String?   @map("reopened_by_id") @db.Uuid
+  reopenedAt       DateTime? @map("reopened_at") @db.Timestamptz(3)
+  reopenReason     String?   @map("reopen_reason") @db.VarChar(500)
+  adjustedAt       DateTime? @map("adjusted_at") @db.Timestamptz(3)
+  adjustedById     String?   @map("adjusted_by_id") @db.Uuid
+  adjustedNote     String?   @map("adjusted_note") @db.VarChar(300)
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt        DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
   exceptions       ReconciliationException[]
+  paystackItems    ReconciliationPaystackItem[]
 
   @@index([status, day], map: "reconciliation_days_status_idx")
   @@index([closedById], map: "reconciliation_days_closed_by_idx")
+  @@index([reopenedById], map: "reconciliation_days_reopened_by_idx")
+  @@index([adjustedById], map: "reconciliation_days_adjusted_by_idx")
   @@map("reconciliation_days")
 }
 
@@ -2514,15 +2525,84 @@ model ReconciliationException {
   note         String?           @db.VarChar(500)
   resolvedById String?           @map("resolved_by_id") @db.Uuid
   resolvedAt   DateTime?         @map("resolved_at") @db.Timestamptz(3)
+  ledgerKobo   BigInt?           @map("ledger_kobo")
+  paystackFeeKobo BigInt?        @map("paystack_fee_kobo")
+  originDay    DateTime?         @map("origin_day") @db.Date
+  ledgerTransactionId   String?   @map("ledger_transaction_id") @db.Uuid
+  supportConversationId String?   @map("support_conversation_id") @db.Uuid
+  refundId              String?   @map("refund_id") @db.VarChar(64)
+  refundStatus          String?   @map("refund_status") @db.VarChar(20)
+  refundRequestedById   String?   @map("refund_requested_by_id") @db.Uuid
+  refundRequestedAt     DateTime? @map("refund_requested_at") @db.Timestamptz(3)
   createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime          @default(now()) @map("updated_at") @db.Timestamptz(3)
+  correction   LedgerCorrection?
+  attachment   ReconciliationAttachment?
 
   @@unique([day, reference, kind])
   @@index([day, status, id], map: "reconciliation_exceptions_day_idx")
   @@index([status, day], map: "reconciliation_exceptions_status_idx")
   @@index([userId], map: "reconciliation_exceptions_user_idx")
   @@index([resolvedById], map: "reconciliation_exceptions_resolver_idx")
+  @@index([ledgerTransactionId], map: "reconciliation_exceptions_ledger_idx")
+  @@index([supportConversationId], map: "reconciliation_exceptions_conversation_idx")
+  @@index([refundRequestedById], map: "reconciliation_exceptions_refund_by_idx")
   @@map("reconciliation_exceptions")
+}
+
+// Reconciliation redesign (2026-12-05): what Paystack said, as each check
+// read it. Insert-only; see the migration.
+model ReconciliationPaystackItem {
+  id                String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  day               DateTime          @db.Date
+  dayRow            ReconciliationDay @relation(fields: [day], references: [day], onDelete: Restrict, onUpdate: Restrict)
+  kind              String            @db.VarChar(12)
+  reference         String            @db.VarChar(160)
+  found             Boolean
+  amountKobo        BigInt?           @map("amount_kobo")
+  feeKobo           BigInt?           @map("fee_kobo")
+  status            String?           @db.VarChar(40)
+  payloadHash       String            @map("payload_hash") @db.Char(64)
+  payloadCiphertext Bytes             @map("payload_ciphertext")
+  fetchedAt         DateTime          @default(now()) @map("fetched_at") @db.Timestamptz(3)
+
+  @@unique([day, kind, reference, payloadHash])
+  @@index([reference, fetchedAt], map: "reconciliation_paystack_items_reference_idx")
+  @@map("reconciliation_paystack_items")
+}
+
+// Wallet corrections (2026-12-05): one admin approves and posts for now.
+model LedgerCorrection {
+  id                  String                   @id @db.Uuid
+  exceptionId         String?                  @unique @map("exception_id") @db.Uuid
+  exception           ReconciliationException? @relation(fields: [exceptionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  walletId            String                   @map("wallet_id") @db.Uuid
+  amountKobo          BigInt                   @map("amount_kobo")
+  reason              String                   @db.VarChar(500)
+  status              String                   @default("posted") @db.VarChar(10)
+  requestedById       String                   @map("requested_by_id") @db.Uuid
+  approvedById        String                   @map("approved_by_id") @db.Uuid
+  ledgerTransactionId String                   @unique @map("ledger_transaction_id") @db.Uuid
+  createdAt           DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([walletId, createdAt], map: "ledger_corrections_wallet_idx")
+  @@index([requestedById], map: "ledger_corrections_requested_by_idx")
+  @@index([approvedById], map: "ledger_corrections_approved_by_idx")
+  @@map("ledger_corrections")
+}
+
+model ReconciliationAttachment {
+  exceptionId       String                  @id @map("exception_id") @db.Uuid
+  exception         ReconciliationException @relation(fields: [exceptionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  name              String                  @db.VarChar(160)
+  contentType       String                  @map("content_type") @db.VarChar(40)
+  bytes             Int
+  contentCiphertext Bytes                   @map("content_ciphertext")
+  createdById       String                  @map("created_by_id") @db.Uuid
+  createdAt         DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([createdById], map: "reconciliation_attachments_created_by_idx")
+  @@map("reconciliation_attachments")
 }
 
 // Finance › Wallets and ledger (2026-12-03). Read rows written by the ledger
