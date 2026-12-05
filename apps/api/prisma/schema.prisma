@@ -2576,6 +2576,7 @@ model LedgerCorrection {
   id                  String                   @id @db.Uuid
   exceptionId         String?                  @unique @map("exception_id") @db.Uuid
   exception           ReconciliationException? @relation(fields: [exceptionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reference           String                   @unique @db.VarChar(160)
   walletId            String                   @map("wallet_id") @db.Uuid
   amountKobo          BigInt                   @map("amount_kobo")
   reason              String                   @db.VarChar(500)

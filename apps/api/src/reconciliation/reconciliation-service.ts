@@ -80,6 +80,15 @@ import {
 
 const asDate = (day: string) => new Date(day + 'T00:00:00.000Z');
 const dayText = (d: Date) => d.toISOString().slice(0, 10);
+/** "Fri 4 Dec 2026", for messages. */
+const onLongDay = (day: string) =>
+  new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'UTC',
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).format(new Date(day + 'T00:00:00Z'));
 const json = (value: unknown) =>
   JSON.stringify(value, (_, v: unknown) =>
     typeof v === 'bigint' ? v.toString() : v,
@@ -391,12 +400,52 @@ export class ReconciliationService extends LotSetupBase {
         opened++;
       }
     }
+    // A credit we took back that Paystack now shows as received: someone
+    // must decide whether the buyer gets it back; it never happens silently.
+    const reversedRefs = new Set(
+      rows
+        .filter(
+          (r) =>
+            r.status === 'corrected' &&
+            r.kind !== 'amount' &&
+            !found.some((e) => e.reference === r.reference),
+        )
+        .map((r) => r.reference),
+    );
+    const reversed = rows.filter(
+      (r) =>
+        r.status === 'corrected' &&
+        reversedRefs.has(r.reference) &&
+        !byKey.has(r.reference + '|other'),
+    );
+    for (const r of reversed) {
+      await tx.reconciliationException.create({
+        data: {
+          day: day.day,
+          reference: r.reference,
+          kind: 'other',
+          direction: r.direction,
+          source: r.source,
+          reason:
+            'This credit was taken back, but Paystack now shows the payment as received. Check whether the buyer should be credited again.',
+          paystackKobo: r.paystackKobo,
+          paystackFeeKobo: r.paystackFeeKobo,
+          oursKobo: r.oursKobo,
+          ledgerKobo: r.ledgerKobo,
+          userId: r.userId,
+          updatedAt: now,
+        },
+      });
+      opened++;
+    }
     const fixed = rows.filter(
       (r) =>
         r.status === 'open' &&
         !seen.has(r.reference + '|' + r.kind) &&
         // A refund already asked for is tracked to the end, not cleared.
-        !r.refundStatus,
+        !r.refundStatus &&
+        // Nor is a taken-back credit Paystack now shows as received.
+        !(r.kind === 'other' && reversedRefs.has(r.reference)),
     );
     if (fixed.length)
       await tx.reconciliationException.updateMany({
@@ -869,6 +918,43 @@ export class ReconciliationService extends LotSetupBase {
   }
 
   /**
+   * One Paystack payment can have an exception on two days (started before
+   * midnight, paid after). Every fix for it waits for the others here, then
+   * sees what was already done for it on any day.
+   */
+  private async paymentFixes(tx: Tx, reference: string, selfId: string) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'reconciliation-ref:' + reference},0))`;
+    const [others, correction, credit] = await Promise.all([
+      tx.reconciliationException.findMany({
+        where: { reference, id: { not: selfId } },
+        select: { day: true, status: true, refundStatus: true },
+      }),
+      tx.ledgerCorrection.findUnique({
+        where: { reference },
+        select: { id: true },
+      }),
+      tx.ledgerTransaction.findUnique({
+        where: { idempotencyKey: topupKey(reference) },
+        select: { id: true },
+      }),
+    ]);
+    const refunding = others.find(
+      (o) =>
+        o.status === 'refunded' ||
+        (!!o.refundStatus && o.refundStatus !== 'failed'),
+    );
+    const fixed = others.find((o) =>
+      ['credited', 'corrected', 'refunded'].includes(o.status),
+    );
+    return {
+      corrected: !!correction,
+      credited: !!credit,
+      refunding: refunding ? dayText(refunding.day) : null,
+      fixedOn: fixed ? dayText(fixed.day) : null,
+    };
+  }
+
+  /**
    * A fix for a payment that belongs to a closed day: the fix stays on the
    * day it was made, and the closed day says it was adjusted later.
    */
@@ -1010,6 +1096,12 @@ export class ReconciliationService extends LotSetupBase {
           throw blocked(
             'Only a payment Paystack received that isn’t recorded here can be applied.',
           );
+        const earlier = await this.paymentFixes(tx, row.reference, row.id);
+        // Money sent back to the sender can't also go to a wallet.
+        if (earlier.refunding)
+          throw blocked(
+            `This payment is being refunded to the sender (from ${onLongDay(earlier.refunding)}), so it can’t be credited too. Explain and close this one.`,
+          );
         let failure: unknown = null;
         try {
           await this.payments.applyProviderPayment(row.reference);
@@ -1149,6 +1241,12 @@ export class ReconciliationService extends LotSetupBase {
           };
         if (row.status !== 'open')
           throw blocked('This was already dealt with. Reload the page.');
+        const earlier = await this.paymentFixes(tx, row.reference, row.id);
+        // One correction per payment, whichever day it shows on.
+        if (earlier.corrected || earlier.fixedOn || earlier.refunding)
+          throw blocked(
+            `This payment was already fixed${earlier.fixedOn || earlier.refunding ? ` on ${onLongDay(earlier.fixedOn ?? earlier.refunding ?? '')}` : ''}. Check it there, then explain and close this one.`,
+          );
         const fix = exceptionFix({
           kind: row.kind,
           direction: row.direction,
@@ -1188,6 +1286,7 @@ export class ReconciliationService extends LotSetupBase {
           data: {
             id: row.id,
             exceptionId: row.id,
+            reference: row.reference,
             walletId: wallet.id,
             amountKobo: fix.fixKobo,
             reason: v.note,
@@ -1320,6 +1419,16 @@ export class ReconciliationService extends LotSetupBase {
           throw blocked('Only money with no wallet to go to is refunded.');
         if (row.refundStatus && row.refundStatus !== 'failed')
           throw blocked('A refund was already asked for. Check it instead.');
+        const earlier = await this.paymentFixes(tx, row.reference, row.id);
+        // Money already in a wallet can't also go back to the sender.
+        if (earlier.credited || earlier.corrected || earlier.fixedOn)
+          throw blocked(
+            'This payment already reached a wallet or was fixed on another day, so it can’t be refunded too. Check it, then explain and close this one.',
+          );
+        if (earlier.refunding)
+          throw blocked(
+            `A refund for this payment was already asked for on ${onLongDay(earlier.refunding)}.`,
+          );
         await tx.reconciliationException.update({
           where: { id: row.id },
           data: {
@@ -1404,7 +1513,24 @@ export class ReconciliationService extends LotSetupBase {
         found = await provider.getRefund(row.refundId);
       else if (provider.findRefunds)
         found = (await provider.findRefunds(row.reference))[0] ?? null;
-      if (!found && row.refundStatus === 'requesting' && provider.refundPayment)
+      // The first request may still be on its way: ask again only once it
+      // is two minutes old, and only whoever claims the retry first.
+      if (
+        !found &&
+        row.refundStatus === 'requesting' &&
+        provider.refundPayment &&
+        (
+          await this.db.reconciliationException.updateMany({
+            where: {
+              id: row.id,
+              status: 'open',
+              refundStatus: 'requesting',
+              refundRequestedAt: { lt: new Date(Date.now() - 120_000) },
+            },
+            data: { refundRequestedAt: new Date(), updatedAt: new Date() },
+          })
+        ).count === 1
+      )
         found = await provider.refundPayment({
           reference: row.reference,
           note: row.note ?? 'Refund to sender',

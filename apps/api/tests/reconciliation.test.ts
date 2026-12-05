@@ -984,10 +984,23 @@ describe('refund to sender', () => {
     expect((await detail(day)).exceptions[0]?.refund?.status).toBe(
       'requesting',
     );
-    await ok(reconciliationResultSchema, admin, 'refund/check', {
-      idempotencyKey: randomUUID(),
-      id: item?.id,
+    const checkIt = () =>
+      ok(reconciliationResultSchema, admin, 'refund/check', {
+        idempotencyKey: randomUUID(),
+        id: item?.id,
+      });
+    // The first request may still reach Paystack: no second one yet.
+    const sent = refundCalls.filter((r) => r === reference).length;
+    await checkIt();
+    expect(refundCalls.filter((r) => r === reference).length).toBe(sent);
+    expect(refunds.has(reference)).toBe(false);
+    // Two minutes on, it's asked again once, however many checks run.
+    await ledger.db.reconciliationException.update({
+      where: { id: item?.id ?? '' },
+      data: { refundRequestedAt: new Date(Date.now() - 180_000) },
     });
+    await Promise.all([checkIt(), checkIt(), checkIt()]);
+    expect(refundCalls.filter((r) => r === reference).length).toBe(sent + 1);
     expect(refunds.has(reference)).toBe(true);
     expect((await detail(day)).exceptions[0]?.refund?.status).toBe('pending');
     // Asked once more after the failure, never again after Paystack answered.
@@ -1105,5 +1118,133 @@ describe('failed checks, the calendar and files', () => {
         where: { kind: 'reconciliation.weekly' },
       }),
     ).toBe(1);
+  });
+});
+
+describe('one payment on two days', () => {
+  /** Copies an exception onto another day, as a payment across midnight. */
+  async function onAnotherDay(id: string | undefined) {
+    const day = freshDay();
+    await check(day);
+    const row = await ledger.db.reconciliationException.findUniqueOrThrow({
+      where: { id: id ?? '' },
+    });
+    return ledger.db.reconciliationException.create({
+      data: {
+        day: new Date(day + 'T00:00:00Z'),
+        reference: row.reference,
+        kind: row.kind,
+        direction: row.direction,
+        source: row.source,
+        reason: row.reason,
+        paystackKobo: row.paystackKobo,
+        paystackFeeKobo: row.paystackFeeKobo,
+        oursKobo: row.oursKobo,
+        ledgerKobo: row.ledgerKobo,
+        userId: row.userId,
+      },
+    });
+  }
+
+  it('is corrected once, even when both days are corrected at once', async () => {
+    const day = freshDay();
+    const t = await cardTopup(day, true);
+    charges.delete(t.reference);
+    await check(day);
+    const [first] = (await detail(day)).exceptions;
+    const second = await onAnotherDay(first?.id);
+    const body = (id: string | undefined) => ({
+      idempotencyKey: randomUUID(),
+      id,
+      note: 'Credited without a Paystack payment; taken back.',
+      openTicket: false,
+    });
+    const results = await Promise.all([
+      call(admin, 'correct', body(first?.id)),
+      call(admin2, 'correct', body(second.id)),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(String(results.find((r) => r.status === 409)?.json.message)).toMatch(
+      /already fixed/,
+    );
+    expect(
+      await ledger.db.ledgerCorrection.count({
+        where: { reference: t.reference },
+      }),
+    ).toBe(1);
+    expect((await ledger.balances(t.wallet.id)).availableKobo).toBe(0n);
+  });
+
+  it('money being refunded to the sender can’t also be credited', async () => {
+    const day = freshDay();
+    strayTransfer(day);
+    await check(day);
+    const [item] = (await detail(day)).exceptions;
+    await ok(reconciliationResultSchema, admin, 'refund', {
+      idempotencyKey: randomUUID(),
+      id: item?.id,
+      note: 'No wallet owns this account; returning it to the sender.',
+    });
+    const later = await onAnotherDay(item?.id);
+    await ledger.db
+      .$executeRaw`UPDATE reconciliation_exceptions SET kind = 'missing_ours' WHERE id = ${later.id}::uuid`;
+    const r = await call(admin, 'apply', {
+      idempotencyKey: randomUUID(),
+      id: later.id,
+    });
+    expect(r.status).toBe(409);
+    expect(String(r.json.message)).toMatch(/being refunded to the sender/);
+  });
+
+  it('money already in a wallet can’t be refunded to the sender', async () => {
+    const day = freshDay();
+    const t = await cardTopup(day, true);
+    await check(day);
+    const row = await ledger.db.reconciliationException.create({
+      data: {
+        day: new Date(day + 'T00:00:00Z'),
+        reference: t.reference,
+        kind: 'no_wallet',
+        direction: 'in',
+        source: 'topup',
+        reason:
+          'Paid into a top-up account that isn’t linked to any wallet here.',
+        paystackKobo: 1_000_000n,
+      },
+    });
+    const r = await call(admin, 'refund', {
+      idempotencyKey: randomUUID(),
+      id: row.id,
+      note: 'Trying to refund money that already reached a wallet.',
+    });
+    expect(r.status).toBe(409);
+    expect(refundCalls).not.toContain(t.reference);
+  });
+
+  it('a credit taken back that Paystack later shows as received needs a look', async () => {
+    const day = freshDay();
+    const t = await cardTopup(day, true);
+    const charge = charges.get(t.reference);
+    charges.delete(t.reference);
+    await check(day);
+    const [item] = (await detail(day)).exceptions;
+    await ok(reconciliationResultSchema, admin, 'correct', {
+      idempotencyKey: randomUUID(),
+      id: item?.id,
+      note: 'Credited without a Paystack payment; taken back.',
+      openTicket: false,
+    });
+    if (charge) charges.set(t.reference, charge);
+    for (let i = 0; i < 2; i++) {
+      await check(day);
+      const open = (await detail(day)).exceptions.filter(
+        (e) => e.status === 'open',
+      );
+      expect(open).toHaveLength(1);
+      expect(open[0]).toMatchObject({ kind: 'other', reference: t.reference });
+      expect(open[0]?.cause).toMatch(/credited again/);
+    }
+    // Nothing moved by itself.
+    expect((await ledger.balances(t.wallet.id)).availableKobo).toBe(0n);
   });
 });

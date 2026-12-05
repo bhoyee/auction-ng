@@ -1807,6 +1807,7 @@ Indexes (including those backing primary/unique keys):
 | approved_by_id        | uuid                        | No       | —                           |
 | ledger_transaction_id | uuid                        | No       | —                           |
 | created_at            | timestamp(3) with time zone | No       | now()                       |
+| reference             | character varying(160)      | No       | —                           |
 
 Relations and constraints:
 
@@ -1818,6 +1819,7 @@ Relations and constraints:
 - `ledger_corrections_ledger_transaction_id_key`: `UNIQUE (ledger_transaction_id)`
 - `ledger_corrections_pkey`: `PRIMARY KEY (id)`
 - `ledger_corrections_reason_check`: `CHECK (length(btrim(reason::text)) >= 10)`
+- `ledger_corrections_reference_key`: `UNIQUE (reference)`
 - `ledger_corrections_requested_by_id_fkey`: `FOREIGN KEY (requested_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `ledger_corrections_status_check`: `CHECK (status::text = 'posted'::text)`
 - `ledger_corrections_wallet_id_fkey`: `FOREIGN KEY (wallet_id) REFERENCES wallets(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
@@ -1828,6 +1830,7 @@ Indexes (including those backing primary/unique keys):
 - `ledger_corrections_exception_id_key`: `CREATE UNIQUE INDEX ledger_corrections_exception_id_key ON public.ledger_corrections USING btree (exception_id)`
 - `ledger_corrections_ledger_transaction_id_key`: `CREATE UNIQUE INDEX ledger_corrections_ledger_transaction_id_key ON public.ledger_corrections USING btree (ledger_transaction_id)`
 - `ledger_corrections_pkey`: `CREATE UNIQUE INDEX ledger_corrections_pkey ON public.ledger_corrections USING btree (id)`
+- `ledger_corrections_reference_key`: `CREATE UNIQUE INDEX ledger_corrections_reference_key ON public.ledger_corrections USING btree (reference)`
 - `ledger_corrections_requested_by_idx`: `CREATE INDEX ledger_corrections_requested_by_idx ON public.ledger_corrections USING btree (requested_by_id)`
 - `ledger_corrections_wallet_idx`: `CREATE INDEX ledger_corrections_wallet_idx ON public.ledger_corrections USING btree (wallet_id, created_at)`
 
@@ -3531,8 +3534,8 @@ Indexes (including those backing primary/unique keys):
 - `staff_activity_pending_idx`: `CREATE INDEX staff_activity_pending_idx ON public.staff_activity_events USING btree (processed_at, created_at, id)`
 - `staff_activity_priority_idx`: `CREATE INDEX staff_activity_priority_idx ON public.staff_activity_events USING btree ((
 CASE
-  WHEN ((kind)::text = 'workspace.changed'::text) THEN 1
-  ELSE 0
+WHEN ((kind)::text = 'workspace.changed'::text) THEN 1
+ELSE 0
 END), created_at, id) WHERE (processed_at IS NULL)`
 
 ## staff_credentials
