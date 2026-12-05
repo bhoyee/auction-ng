@@ -13,6 +13,8 @@ import { authStyles as a } from '../components/ui/auth-styles';
 import { verifyLoginStep } from '../lib/login-verification';
 import { ApiError } from '@auction-ng/api-client/auth';
 import { nigerianPhoneSchema } from '@auction-ng/shared/auth-schemas';
+import { passwordProblem } from '@auction-ng/shared/password';
+import { PasswordGuide } from '../components/ui/password-guide';
 function AuthInput(props: React.ComponentProps<typeof Input>) {
   const reveal = useKeyboardFieldFocus();
   return (
@@ -145,8 +147,6 @@ export default function AuthScreen() {
     setError('');
     try {
       if (!challenge) {
-        if (mode === 'signup' && password !== confirm)
-          throw Error('Passwords must match.');
         if (mode === 'signup') {
           // A Nigerian mobile number is required (owner, 2026-12-02).
           const checked = nigerianPhoneSchema.safeParse(phone);
@@ -155,6 +155,8 @@ export default function AuthScreen() {
               checked.error.issues[0]?.message ??
                 'Enter your 11-digit Nigerian phone number, for example 08031234567.',
             );
+          const problem = passwordProblem(password, confirm);
+          if (problem) throw Error(problem);
         }
         const result = await manager.auth.requestCode(
           email,
@@ -173,7 +175,8 @@ export default function AuthScreen() {
         setFactorRequired(false);
         setRecovery(false);
       } else if (mode === 'reset') {
-        if (password !== confirm) throw Error('Passwords must match.');
+        const problem = passwordProblem(password, confirm);
+        if (problem) throw Error(problem);
         await manager.auth.resetPassword(
           challenge,
           code,
@@ -351,6 +354,17 @@ export default function AuthScreen() {
               />
             )}
             {mode === 'signup' && (
+              <PasswordGuide
+                password={password}
+                confirm={confirm}
+                disabled={busy}
+                onSuggest={(value) => {
+                  setPassword(value);
+                  setConfirm(value);
+                }}
+              />
+            )}
+            {mode === 'signup' && (
               <View style={n.between}>
                 <Body style={n.grow}>Send me news and offers</Body>
                 <Switch
@@ -375,6 +389,15 @@ export default function AuthScreen() {
                   label="Confirm password"
                   value={confirm}
                   onChange={setConfirm}
+                />
+                <PasswordGuide
+                  password={password}
+                  confirm={confirm}
+                  disabled={busy}
+                  onSuggest={(value) => {
+                    setPassword(value);
+                    setConfirm(value);
+                  }}
                 />
               </>
             )}

@@ -8,6 +8,7 @@ export * from './auction-fee-schemas';
 export * from './proxy';
 export * from './schemas';
 export * from './auth-schemas';
+export * from './password';
 export * from './wallet-schemas';
 export * from './payment-schemas';
 export * from './catalogue-schemas';

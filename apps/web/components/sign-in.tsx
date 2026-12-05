@@ -5,6 +5,8 @@ import { BuyerStack } from '@auction-ng/ui/web/buyer';
 import { FormError } from '@auction-ng/ui/web/form-error';
 import { Button } from '@auction-ng/ui/web/button';
 import { PasswordInput } from '@auction-ng/ui/web/password-input';
+import { PasswordGuide } from '@auction-ng/ui/web/password-guide';
+import { passwordProblem } from '@auction-ng/shared/password';
 import { Input } from '@auction-ng/ui/web/input';
 import { OtpInput } from '@auction-ng/ui/web/otp-input';
 import { TwoFactorInput } from '@auction-ng/ui/web/two-factor-input';
@@ -70,10 +72,6 @@ export function SignIn({
     event.preventDefault();
     if (!auth || busy || leaving) return;
     setError('');
-    if ((signup || (forgot && challenge)) && password !== confirm) {
-      showError('The passwords do not match. Enter them again.');
-      return;
-    }
     if (signup && !challenge) {
       // A Nigerian mobile number is required (owner, 2026-12-02).
       const { nigerianPhoneSchema } =
@@ -84,6 +82,15 @@ export function SignIn({
           checked.error.issues[0]?.message ??
             'Enter your 11-digit Nigerian phone number, for example 08031234567.',
         );
+        return;
+      }
+    }
+    // Checked here, with the reason, rather than by the browser, whose
+    // "too short" can't say which field it means.
+    if ((signup && !challenge) || (forgot && challenge)) {
+      const problem = passwordProblem(password, confirm);
+      if (problem) {
+        showError(problem);
         return;
       }
     }
@@ -208,16 +215,25 @@ export function SignIn({
           onInvalidCapture={(event) => {
             event.preventDefault();
             const input = event.target;
-            if (input instanceof HTMLInputElement)
-              showError(
-                input.validity.valueMissing
-                  ? 'Complete all required fields before continuing.'
-                  : input.validity.typeMismatch
-                    ? 'Enter a valid email address.'
-                    : input.validity.tooShort
-                      ? 'Use at least 12 characters for your password.'
-                      : input.validationMessage,
-              );
+            if (!(input instanceof HTMLInputElement)) return;
+            // Name the field that is wrong; a short phone number once showed
+            // the password message.
+            const messages: Record<string, string> = {
+              name: 'Enter your full name.',
+              phone:
+                'Enter your 11-digit Nigerian phone number, for example 08031234567.',
+              email: 'Enter a valid email address, for example ada@gmail.com.',
+              password: 'Use at least 12 characters for your password.',
+              confirm: 'Enter your password again in Confirm password.',
+            };
+            const field = messages[input.name];
+            showError(
+              input.validity.valueMissing && !field
+                ? 'Complete all required fields before continuing.'
+                : input.validity.valueMissing && input.name === 'password'
+                  ? 'Enter a password, or use Suggest a strong password.'
+                  : (field ?? input.validationMessage),
+            );
           }}
         >
           <BuyerStack>
@@ -245,6 +261,7 @@ export function SignIn({
                 {signup && (
                   <Input
                     label="Full name"
+                    name="name"
                     autoComplete="name"
                     value={name}
                     onChange={(event) => setName(event.target.value)}
@@ -256,6 +273,7 @@ export function SignIn({
                 {signup && (
                   <Input
                     label="Phone number"
+                    name="phone"
                     type="tel"
                     inputMode="numeric"
                     autoComplete="tel-national"
@@ -275,6 +293,7 @@ export function SignIn({
                 )}
                 <Input
                   label="Email address"
+                  name="email"
                   type="email"
                   autoComplete="email"
                   value={email}
@@ -302,16 +321,17 @@ export function SignIn({
               ((!challenge && !forgot) || (challenge && forgot)) && (
                 <PasswordInput
                   label={forgot ? 'New password' : 'Password'}
+                  name="password"
                   autoComplete={
                     signup || forgot ? 'new-password' : 'current-password'
                   }
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
-                  minLength={12}
+                  minLength={signup || forgot ? undefined : 12}
                   maxLength={128}
                   hint={
                     signup || forgot
-                      ? 'Use at least 12 characters. A long, unique passphrase is easier to remember.'
+                      ? 'A long, unique passphrase is easier to remember.'
                       : undefined
                   }
                   required
@@ -321,12 +341,24 @@ export function SignIn({
               ((signup && !challenge) || (forgot && challenge)) && (
                 <PasswordInput
                   label="Confirm password"
+                  name="confirm"
                   autoComplete="new-password"
                   value={confirm}
                   onChange={(event) => setConfirm(event.target.value)}
-                  minLength={12}
                   maxLength={128}
                   required
+                />
+              )}
+            {!factorStep &&
+              ((signup && !challenge) || (forgot && challenge)) && (
+                <PasswordGuide
+                  password={password}
+                  confirm={confirm}
+                  disabled={busy || leaving}
+                  onSuggest={(value) => {
+                    setPassword(value);
+                    setConfirm(value);
+                  }}
                 />
               )}
             {signup && !challenge && (
