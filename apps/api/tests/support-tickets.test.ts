@@ -29,7 +29,7 @@ let app: Awaited<ReturnType<typeof createApi>>,
   url: string;
 const inbox = new Map<string, string>();
 beforeAll(async () => {
-  const databaseUrl = process.env.SUPPORT_TEST_DATABASE_URL;
+  const databaseUrl = process.env.SUPPORT_TICKETS_TEST_DATABASE_URL;
   if (
     !databaseUrl ||
     !/^\/auction_ng_test_[a-f0-9]{16}$/.test(new URL(databaseUrl).pathname)
