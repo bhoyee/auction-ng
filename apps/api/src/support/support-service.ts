@@ -6,7 +6,12 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
+import {
+  createHash,
+  randomInt,
+  randomUUID,
+  timingSafeEqual,
+} from 'node:crypto';
 import { createClient } from 'redis';
 import sharp from 'sharp';
 import { z } from 'zod';
@@ -34,13 +39,27 @@ import {
   supportCardRefSchema,
   supportEditableUntil,
   supportMessageEditSchema,
+  supportQuickReplySchema,
+  supportRatingInputSchema,
+  supportChatStatusSchema,
+  supportAssistantGreetingSchema,
+  supportClosedNote,
+  formatTicketNo,
+  type SupportCardRef,
+  type AssistantAction,
+  type AssistantOutcome,
 } from '@auction-ng/shared';
-import { BID_STREAM_NAMESPACE } from '@auction-ng/shared';
+import {
+  BID_STREAM_NAMESPACE,
+  LIVE_BIDDER_HASH_DOMAIN,
+  liveMonitorPrefix,
+} from '@auction-ng/shared';
 import type { Prisma } from '../generated/prisma/client';
 import { AuthService, type AuthIdentity } from '../auth/auth-service';
 import type { ImageStore } from '../catalogue/image-store';
 import { encryptPii, decryptPii, hashPii } from '../security/pii';
 import { bidRequestKey } from './bid-request-key';
+import type { SupportAssistantService } from './support-assistant-service';
 import {
   categoryForTopic,
   defaultTeamId,
@@ -48,6 +67,7 @@ import {
   onHandoff,
   onStaffReply,
   ticketEvent,
+  ticketRules,
 } from './support-ticket-flow';
 type Tx = Prisma.TransactionClient;
 const staff = (identity: AuthIdentity) =>
@@ -101,6 +121,7 @@ function next(at: Date, id: string, scope: string, n?: number) {
   return body + '.' + hashPii(scope + ':' + body, 'support-cursor');
 }
 const storedCards = z.array(supportCardRefSchema).max(5).catch([]);
+const storedActions = z.array(supportQuickReplySchema).max(8).catch([]);
 /**
  * A PDF we keep: the right signature, an end marker, and none of the parts
  * that run things (scripts, launch actions, embedded files). There is no
@@ -129,10 +150,20 @@ const messageInclude = {
     orderBy: { id: 'asc' },
   },
 } as const;
+/** Replies to one ticket are emailed at most once in this time. */
+export const SUPPORT_EMAIL_BUNDLE_MS = 10 * 60_000;
+// Chats can queue on the buyer lock (exact retries) and the assistant does a
+// few reads, so allow more than the 5 s default.
+const SUPPORT_CHAT_TX = { maxWait: 15_000, timeout: 15_000 };
+const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? '';
 export class SupportService {
   private redis: ReturnType<typeof createClient> | undefined;
   /** Give waiting tickets out straight after a hand-over (set by the app). */
   afterHandoff?: () => Promise<unknown>;
+  /** The guided assistant (part 3a, set by the app). */
+  assistant?: SupportAssistantService;
+  /** Whether the buyer has the site or app open (part 3a, set by the app). */
+  buyerOnline?: (buyerId: string) => Promise<boolean>;
   private async routed(handoff: boolean) {
     if (!handoff || !this.afterHandoff) return;
     try {
@@ -279,6 +310,7 @@ export class SupportService {
       deleted,
       cards: deleted ? [] : storedCards.parse(row.cards),
       editableUntil: editable ? until.toISOString() : null,
+      actions: row.kind === 'assistant' ? storedActions.parse(row.actions) : [],
     });
   }
   private bidRequestKey(lotId: string) {
@@ -582,11 +614,75 @@ export class SupportService {
       name,
     };
   }
+  /** The quick reply, if the assistant's latest message offered it. */
+  private async offeredChoice(tx: Tx, id: string, choice: string) {
+    const last = await tx.supportMessage.findFirst({
+      where: { conversationId: id, kind: 'assistant' },
+      orderBy: { sequence: 'desc' },
+      select: { actions: true },
+    });
+    const found = storedActions
+      .parse(last?.actions ?? [])
+      .find((a) => a.id === choice);
+    if (found) return found;
+    return choice === 'human' || choice === 'menu'
+      ? {
+          id: choice,
+          label: choice === 'human' ? 'Talk to a person' : 'Show topics',
+        }
+      : null;
+  }
+  /** Save what the assistant said and do what it decided. */
+  private async applyAssistant(tx: Tx, id: string, outcome: AssistantOutcome) {
+    for (const m of outcome.messages)
+      await this.record(tx, id, 'assistant', m.text, {
+        cards: m.cards,
+        actions: m.actions,
+      });
+    const row = await tx.supportConversation.findUniqueOrThrow({
+      where: { id },
+      select: { tags: true, priority: true },
+    });
+    const extra = { ...outcome.flags, ...outcome.handoff };
+    const category =
+      extra.category &&
+      (await tx.supportCategory.findUnique({ where: { key: extra.category } }))
+        ? extra.category
+        : undefined;
+    const tags = [...new Set([...row.tags, ...(extra.tags ?? [])])].slice(
+      0,
+      10,
+    );
+    await tx.supportConversation.update({
+      where: { id },
+      data: {
+        assistantState: outcome.state as Prisma.InputJsonValue,
+        tags,
+        ...(category ? { categoryKey: category } : {}),
+        // Never lower an urgent ticket.
+        ...(extra.priority && row.priority !== 'urgent'
+          ? { priority: extra.priority }
+          : {}),
+        ...(outcome.handoff ? { state: 'waiting' } : {}),
+        ...(outcome.solved ? { state: 'solved' } : {}),
+        version: { increment: 1 },
+        updatedAt: new Date(),
+      },
+    });
+    if (outcome.handoff) await onHandoff(tx, id);
+    if (outcome.event)
+      await ticketEvent(tx, id, 'assistant', null, {
+        flow: outcome.event.flow,
+        outcome: outcome.event.outcome,
+      });
+    return !!outcome.handoff;
+  }
   private async record(
     tx: Tx,
     id: string,
     kind: 'assistant' | 'system',
     body: string,
+    extra: { cards?: SupportCardRef[]; actions?: AssistantAction[] } = {},
   ) {
     return tx.supportMessage.create({
       data: {
@@ -594,6 +690,12 @@ export class SupportService {
         conversationId: id,
         kind,
         bodyCiphertext: envelope(body),
+        ...(extra.cards?.length
+          ? { cards: extra.cards.map((c) => ({ ...c })) }
+          : {}),
+        ...(kind === 'assistant' && extra.actions?.length
+          ? { actions: extra.actions.map((a) => ({ ...a })) }
+          : {}),
         requestKey: randomUUID(),
         requestHash: hashPii(body, 'support-request'),
       },
@@ -636,6 +738,7 @@ export class SupportService {
       : null;
     const value = staffInput ?? supportCreateSchema.parse(input);
     const hash = this.hash(identity, value);
+    await this.assistant?.warm();
     const created = await this.db.$transaction(async (tx) => {
       await this.identity(tx, identity);
       const existing = await tx.supportConversation.findUnique({
@@ -726,14 +829,38 @@ export class SupportService {
           requestHash: hash,
         },
       });
-      await this.record(
-        tx,
-        row.id,
-        'assistant',
-        human
-          ? 'Your conversation has been sent to our team. You can leave this page and return to the same conversation; we will notify you when someone replies.'
-          : 'I am GiddyDeal’s guided support assistant. Choose a help topic below, or select Talk to a person at any time. Never share passwords, verification codes, BVN, full card details or pickup passes.',
-      );
+      let handedOver = false;
+      if (!human && this.assistant) {
+        // The assistant greets, then answers the buyer's first message.
+        const name = firstName(buyer.name);
+        const greeting = await this.assistant.greeting(tx, name);
+        await this.record(tx, row.id, 'assistant', greeting.message.text, {
+          actions: greeting.message.actions,
+        });
+        handedOver = await this.applyAssistant(
+          tx,
+          row.id,
+          await this.assistant.respond(
+            tx,
+            { buyerId: buyer.id, assistantState: {} },
+            name,
+            {
+              choice: value.choice,
+              text: value.choice ? '' : value.text,
+              files: 0,
+              wantsPerson: false,
+            },
+          ),
+        );
+      } else
+        await this.record(
+          tx,
+          row.id,
+          'assistant',
+          human
+            ? 'Your conversation has been sent to our team. You can leave this page and return to the same conversation; we will notify you when someone replies.'
+            : 'I am GiddyDeal’s guided support assistant. Choose a help topic below, or select Talk to a person at any time. Never share passwords, verification codes, BVN, full card details or pickup passes.',
+        );
       if (human && !staffInput) await onHandoff(tx, row.id);
       if (staff(identity))
         await this.notify(
@@ -743,8 +870,8 @@ export class SupportService {
           'A support conversation was opened for you',
         );
       await this.audit(tx, identity, row.id, 'created');
-      return { id: row.id, human };
-    });
+      return { id: row.id, human: human || handedOver };
+    }, SUPPORT_CHAT_TX);
     await this.signal(created.id, false, 'message');
     await this.routed(created.human && !staffInput);
     return this.get(identity, created.id);
@@ -871,6 +998,7 @@ export class SupportService {
         nameCiphertext: encryptPii(name, 'support-file-name'),
       });
     let handoff = false;
+    if (!staff(identity)) await this.assistant?.warm();
     await this.db.$transaction(async (tx) => {
       await this.identity(tx, identity);
       const row = await this.conversation(tx, identity, id, true);
@@ -920,6 +1048,15 @@ export class SupportService {
         throw new BadRequestException(
           'This conversation has reached its limit of 30 files. Start a new conversation for more.',
         );
+      // A quick reply counts only if the assistant just offered it.
+      const offered =
+        value.choice && !staff(identity)
+          ? await this.offeredChoice(tx, id, value.choice)
+          : null;
+      if (value.choice && !offered && !value.text && !files.length)
+        throw new ConflictException(
+          'That option is no longer available. Choose again.',
+        );
       const message = await tx.supportMessage.create({
         data: {
           sequence: await this.sequence(tx, id),
@@ -929,6 +1066,7 @@ export class SupportService {
           internal: value.internal,
           bodyCiphertext: envelope(
             value.text ||
+              offered?.label ||
               supportFaqs.find((faq) => faq.id === value.faqId)?.title ||
               (pdfs.length && !images.length
                 ? 'File attachment'
@@ -952,6 +1090,22 @@ export class SupportService {
           data: { version: { increment: 1 }, updatedAt: new Date() },
         });
         if (
+          !staff(identity) &&
+          row.mode === 'assistant' &&
+          this.assistant &&
+          !value.faqId
+        )
+          handoff = await this.applyAssistant(
+            tx,
+            id,
+            await this.assistant.respond(tx, row, firstName(row.buyer.name), {
+              choice: offered?.id,
+              text: offered ? '' : value.text,
+              files: files.length,
+              wantsPerson: requestsSupportHuman(value.text),
+            }),
+          );
+        else if (
           !staff(identity) &&
           row.mode === 'assistant' &&
           requestsSupportHuman(value.text)
@@ -978,7 +1132,18 @@ export class SupportService {
           );
         if (staff(identity)) {
           await onStaffReply(tx, id, identity.user.id);
-          await this.notify(tx, id, message.id, 'Our support team replied');
+          await this.notify(
+            tx,
+            id,
+            message.id,
+            `${firstName(identity.user.name)} replied to your support chat`,
+            {
+              reply: {
+                agent: identity.user.name,
+                text: value.text || 'Sent you a file.',
+              },
+            },
+          );
         } else if (!handoff) await onBuyerMessage(tx, id);
       }
       if (staff(identity))
@@ -988,7 +1153,7 @@ export class SupportService {
           id,
           value.internal ? 'internal_note' : 'replied',
         );
-    });
+    }, SUPPORT_CHAT_TX);
     await this.signal(id, value.internal, 'message');
     await this.routed(handoff);
     return this.get(identity, id);
@@ -1101,7 +1266,7 @@ export class SupportService {
             ? { to: identity.user.id }
             : { to: 'solved' },
         );
-      const event = await tx.supportMessage.create({
+      await tx.supportMessage.create({
         data: {
           sequence: await this.sequence(tx, id),
           conversationId: id,
@@ -1113,10 +1278,9 @@ export class SupportService {
       });
       await this.audit(tx, identity, id, value.action);
       if (staff(identity) && value.action === 'resolve')
-        await this.notify(
+        await this.notifyBuyer(
           tx,
           id,
-          event.id,
           'Your support conversation was resolved',
         );
     });
@@ -1317,18 +1481,176 @@ export class SupportService {
     return this.record(tx, id, 'system', body);
   }
   /** Email the buyer about the latest message (bundled by the outbox). */
+  // ── Buyer chat extras (part 3a) ─────────────────────────────────────────
+  /** The assistant's greeting, before the buyer starts a chat. */
+  async assistantGreeting(identity: AuthIdentity) {
+    if (staff(identity)) throw new ForbiddenException();
+    return this.db.$transaction(async (tx) => {
+      const buyer = await tx.user.findUniqueOrThrow({
+        where: { id: identity.user.id },
+        select: { name: true },
+      });
+      if (!this.assistant)
+        return supportAssistantGreetingSchema.parse({
+          text: 'Hi, how can we help today?',
+          actions: [{ id: 'human', label: 'Talk to a person' }],
+          closedNote: supportClosedNote(new Date(), await ticketRules(tx)),
+        });
+      const { message, closedNote } = await this.assistant.greeting(
+        tx,
+        firstName(buyer.name),
+      );
+      return supportAssistantGreetingSchema.parse({
+        text: message.text,
+        actions: message.actions,
+        closedNote,
+      });
+    });
+  }
+  /** Place in line, support hours and rating, beside the messages. */
+  async chatStatus(identity: AuthIdentity, id: string) {
+    const row = await this.conversation(this.db, identity, id);
+    let queue: { position: number; waitMinutes: number | null } | null = null;
+    if (row.state === 'waiting' && row.waitingSince) {
+      const [ahead, waits] = await Promise.all([
+        this.db.supportConversation.count({
+          where: {
+            state: 'waiting',
+            OR: [
+              { waitingSince: { lt: row.waitingSince } },
+              { waitingSince: row.waitingSince, id: { lt: row.id } },
+            ],
+          },
+        }),
+        // How long the last 20 hand-overs waited for a first reply.
+        this.db.$queryRaw<{ minutes: number | null }[]>`
+          SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM first_replied_at - handed_over_at) / 60)::float AS minutes
+          FROM (
+            SELECT first_replied_at, handed_over_at FROM support_conversations
+            WHERE handed_over_at IS NOT NULL AND first_replied_at > handed_over_at
+              AND handed_over_at > now() - interval '7 days'
+            ORDER BY handed_over_at DESC LIMIT 20
+          ) recent`,
+      ]);
+      const median = waits[0]?.minutes;
+      queue = {
+        position: ahead + 1,
+        waitMinutes:
+          median === null || median === undefined
+            ? null
+            : Math.max(1, Math.round(median)),
+      };
+    }
+    const done = row.state === 'solved' || row.state === 'closed';
+    return supportChatStatusSchema.parse({
+      ticketNo: formatTicketNo(row.ticketNo),
+      state: row.state,
+      queue,
+      closedNote: ['waiting', 'open'].includes(row.state)
+        ? supportClosedNote(new Date(), await ticketRules(this.db))
+        : null,
+      rating: {
+        canRate: !staff(identity) && done && row.rating === null,
+        stars: row.rating,
+      },
+    });
+  }
+  /** The buyer rates a solved conversation, once. */
+  async rate(identity: AuthIdentity, id: string, input: unknown) {
+    if (staff(identity)) throw new ForbiddenException();
+    const parsed = supportRatingInputSchema.safeParse(input);
+    if (!parsed.success)
+      throw new BadRequestException(
+        parsed.error.issues[0]?.message ?? 'Choose 1 to 5 stars.',
+      );
+    const value = parsed.data;
+    await this.db.$transaction(async (tx) => {
+      const row = await this.conversation(tx, identity, id, true);
+      if (row.rating !== null) {
+        if (row.rating === value.stars) return;
+        throw new ConflictException('You’ve already rated this conversation.');
+      }
+      if (row.state !== 'solved' && row.state !== 'closed')
+        throw new ConflictException(
+          'You can rate this conversation once it’s solved.',
+        );
+      await tx.supportConversation.update({
+        where: { id },
+        data: {
+          rating: value.stars,
+          ratingCommentCiphertext: value.comment
+            ? envelope(value.comment)
+            : null,
+          ratedAt: new Date(),
+          version: { increment: 1 },
+        },
+      });
+      await ticketEvent(
+        tx,
+        id,
+        'rated',
+        identity.user.id,
+        { stars: value.stars, comment: !!value.comment },
+        value.idempotencyKey,
+      );
+    });
+    await this.signal(id, false, 'ticket');
+    return this.chatStatus(identity, id);
+  }
   async notifyBuyer(tx: Tx, id: string, heading: string) {
+    const solved = heading === 'Your support conversation was resolved';
+    // Part 3a: a solved chat asks "How did we do?" in the chat as well.
+    if (solved)
+      await this.record(
+        tx,
+        id,
+        'assistant',
+        'This conversation is solved. How did we do? Choose 1 to 5 stars below; you can add a comment.',
+      );
     const last = await tx.supportMessage.findFirst({
       where: { conversationId: id },
       orderBy: { sequence: 'desc' },
       select: { id: true },
     });
-    if (last) await this.notify(tx, id, last.id, heading);
+    if (last) await this.notify(tx, id, last.id, heading, { rate: solved });
   }
-  private async notify(tx: Tx, id: string, eventId: string, heading: string) {
+  /**
+   * Email the buyer. A staff reply is skipped while the buyer has the site
+   * or app open, and replies are bundled: at most one email per ticket in
+   * ten minutes (part 3a).
+   */
+  private async notify(
+    tx: Tx,
+    id: string,
+    eventId: string,
+    heading: string,
+    options: {
+      reply?: { agent: string; text: string };
+      rate?: boolean;
+    } = {},
+  ) {
     const row = await tx.supportConversation.findUniqueOrThrow({
       where: { id },
       include: { buyer: { select: { emailCiphertext: true } } },
+    });
+    const now = new Date();
+    if (options.reply) {
+      if (
+        row.notifiedAt &&
+        now.getTime() - row.notifiedAt.getTime() < SUPPORT_EMAIL_BUNDLE_MS
+      )
+        return;
+      let online = false;
+      try {
+        online = await this.isBuyerOnline(row.buyerId);
+      } catch {
+        online = false;
+      }
+      if (online) return;
+    }
+    await tx.supportConversation.update({
+      where: { id },
+      data: { notifiedAt: now },
     });
     await tx.notification.createMany({
       skipDuplicates: true,
@@ -1343,7 +1665,21 @@ export class SupportService {
               emailCiphertext: row.buyer.emailCiphertext
                 ? Buffer.from(row.buyer.emailCiphertext).toString('base64')
                 : null,
-              message: { heading, number: row.number, conversationId: id },
+              message: {
+                heading,
+                number: row.number,
+                conversationId: id,
+                ...(options.reply
+                  ? {
+                      agent: options.reply.agent.slice(0, 80),
+                      excerpt:
+                        options.reply.text.length > 300
+                          ? options.reply.text.slice(0, 299) + '…'
+                          : options.reply.text,
+                    }
+                  : {}),
+                ...(options.rate ? { rate: true } : {}),
+              },
             }),
             'notification',
           ),
@@ -1351,18 +1687,40 @@ export class SupportService {
       ],
     });
   }
+  private async client() {
+    if (!this.redis) {
+      this.redis = createClient({
+        url: process.env.REDIS_URL,
+        socket: { connectTimeout: 1000, reconnectStrategy: false },
+      });
+      this.redis.on('error', () => {});
+    }
+    if (!this.redis.isOpen) await this.redis.connect();
+    return this.redis;
+  }
+  /**
+   * Whether the buyer has the site or app open: a live socket lease in the
+   * realtime server's presence (buyer ids are stored hashed there).
+   */
+  private async isBuyerOnline(buyerId: string) {
+    if (this.buyerOnline) return this.buyerOnline(buyerId);
+    if (!process.env.REDIS_URL) return false;
+    const redis = await this.client();
+    const p =
+      liveMonitorPrefix(process.env.BID_NAMESPACE || BID_STREAM_NAMESPACE) +
+      'presence:';
+    const ids = await redis.zRangeByScore(p + 'leases', Date.now() + 1, '+inf');
+    if (!ids.length) return false;
+    const mine = createHash('sha256')
+      .update(LIVE_BIDDER_HASH_DOMAIN + buyerId)
+      .digest('hex');
+    return (await redis.hmGet(p + 'buyers', ids.slice(0, 5000))).includes(mine);
+  }
   private async publish(channel: string, payload: unknown) {
     if (!process.env.REDIS_URL) return;
     try {
-      if (!this.redis) {
-        this.redis = createClient({
-          url: process.env.REDIS_URL,
-          socket: { connectTimeout: 1000, reconnectStrategy: false },
-        });
-        this.redis.on('error', () => {});
-      }
-      if (!this.redis.isOpen) await this.redis.connect();
-      await this.redis.publish(
+      const redis = await this.client();
+      await redis.publish(
         `${process.env.BID_NAMESPACE || BID_STREAM_NAMESPACE}${channel}`,
         JSON.stringify(payload),
       );

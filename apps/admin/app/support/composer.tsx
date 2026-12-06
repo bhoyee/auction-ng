@@ -679,7 +679,9 @@ function LinkPicker({
                     ? 'Lot'
                     : item.type === 'invoice'
                       ? 'Invoice'
-                      : 'Wallet'}{' '}
+                      : item.type === 'article'
+                        ? 'Help article'
+                        : 'Wallet'}{' '}
                   · {item.detail}
                 </small>
               </button>

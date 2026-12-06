@@ -1585,6 +1585,44 @@ Indexes (including those backing primary/unique keys):
 - `fulfilments_user_id_created_at_id_idx`: `CREATE INDEX fulfilments_user_id_created_at_id_idx ON public.fulfilments USING btree (user_id, created_at, id)`
 - `fulfilments_user_open_idx`: `CREATE INDEX fulfilments_user_open_idx ON public.fulfilments USING btree (user_id) WHERE (((type)::text = 'pickup'::text) AND ((status)::text = ANY ((ARRAY['pending'::character varying, 'booked'::character varying, 'ready'::character varying])::text[])))`
 
+## help_articles
+
+| Column        | PostgreSQL type             | Nullable | Default                                                                                                                                                                                                                                                                                                                                         |
+| ------------- | --------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| id            | uuid                        | No       | gen_random_uuid()                                                                                                                                                                                                                                                                                                                               |
+| slug          | character varying(80)       | No       | —                                                                                                                                                                                                                                                                                                                                               |
+| topic         | character varying(24)       | No       | —                                                                                                                                                                                                                                                                                                                                               |
+| title         | character varying(120)      | No       | —                                                                                                                                                                                                                                                                                                                                               |
+| summary       | character varying(240)      | No       | ''::character varying                                                                                                                                                                                                                                                                                                                           |
+| body          | jsonb                       | No       | —                                                                                                                                                                                                                                                                                                                                               |
+| keywords      | character varying(240)      | No       | ''::character varying                                                                                                                                                                                                                                                                                                                           |
+| sort          | integer                     | No       | 0                                                                                                                                                                                                                                                                                                                                               |
+| published     | boolean                     | No       | false                                                                                                                                                                                                                                                                                                                                           |
+| version       | integer                     | No       | 0                                                                                                                                                                                                                                                                                                                                               |
+| created_by_id | uuid                        | Yes      | —                                                                                                                                                                                                                                                                                                                                               |
+| updated_by_id | uuid                        | Yes      | —                                                                                                                                                                                                                                                                                                                                               |
+| created_at    | timestamp(3) with time zone | No       | now()                                                                                                                                                                                                                                                                                                                                           |
+| updated_at    | timestamp(3) with time zone | No       | now()                                                                                                                                                                                                                                                                                                                                           |
+| archived_at   | timestamp(3) with time zone | Yes      | —                                                                                                                                                                                                                                                                                                                                               |
+| search        | tsvector                    | Yes      | (((setweight(to_tsvector('english'::regconfig, (title)::text), 'A'::"char") \|\| setweight(to_tsvector('english'::regconfig, (keywords)::text), 'A'::"char")) \|\| setweight(to_tsvector('english'::regconfig, (summary)::text), 'B'::"char")) \|\| setweight(jsonb_to_tsvector('english'::regconfig, body, '["string"]'::jsonb), 'C'::"char")) |
+
+Relations and constraints:
+
+- `help_articles_body_check`: `CHECK (jsonb_typeof(body) = 'array'::text AND jsonb_array_length(body) >= 1 AND jsonb_array_length(body) <= 30)`
+- `help_articles_created_by_id_fkey`: `FOREIGN KEY (created_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `help_articles_pkey`: `PRIMARY KEY (id)`
+- `help_articles_slug_check`: `CHECK (slug::text ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::text)`
+- `help_articles_slug_key`: `UNIQUE (slug)`
+- `help_articles_title_check`: `CHECK (length(btrim(title::text)) >= 3)`
+- `help_articles_updated_by_id_fkey`: `FOREIGN KEY (updated_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `help_articles_list_idx`: `CREATE INDEX help_articles_list_idx ON public.help_articles USING btree (topic, sort, id) WHERE (archived_at IS NULL)`
+- `help_articles_pkey`: `CREATE UNIQUE INDEX help_articles_pkey ON public.help_articles USING btree (id)`
+- `help_articles_search_idx`: `CREATE INDEX help_articles_search_idx ON public.help_articles USING gin (search)`
+- `help_articles_slug_key`: `CREATE UNIQUE INDEX help_articles_slug_key ON public.help_articles USING btree (slug)`
+
 ## idempotency_keys
 
 | Column              | PostgreSQL type             | Nullable | Default                      |
@@ -3795,6 +3833,28 @@ Indexes (including those backing primary/unique keys):
 - `support_agents_pkey`: `CREATE UNIQUE INDEX support_agents_pkey ON public.support_agents USING btree (user_id)`
 - `support_agents_team_presence_idx`: `CREATE INDEX support_agents_team_presence_idx ON public.support_agents USING btree (team_id, presence, last_assigned_at)`
 
+## support_assistant_flows
+
+| Column        | PostgreSQL type             | Nullable | Default     |
+| ------------- | --------------------------- | -------- | ----------- |
+| key           | character varying(16)       | No       | —           |
+| enabled       | boolean                     | No       | true        |
+| copy          | jsonb                       | No       | '{}'::jsonb |
+| version       | integer                     | No       | 0           |
+| updated_by_id | uuid                        | Yes      | —           |
+| updated_at    | timestamp(3) with time zone | No       | now()       |
+
+Relations and constraints:
+
+- `support_assistant_flows_copy_check`: `CHECK (jsonb_typeof(copy) = 'object'::text)`
+- `support_assistant_flows_key_check`: `CHECK (key::text = ANY (ARRAY['greeting'::character varying, 'topup'::character varying, 'pickup'::character varying, 'refund'::character varying, 'bidding'::character varying, 'account'::character varying, 'articles'::character varying]::text[]))`
+- `support_assistant_flows_pkey`: `PRIMARY KEY (key)`
+- `support_assistant_flows_updated_by_id_fkey`: `FOREIGN KEY (updated_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `support_assistant_flows_pkey`: `CREATE UNIQUE INDEX support_assistant_flows_pkey ON public.support_assistant_flows USING btree (key)`
+
 ## support_attachments
 
 | Column             | PostgreSQL type        | Nullable | Default                    |
@@ -3888,10 +3948,13 @@ Indexes (including those backing primary/unique keys):
 | buyer_seen_at                   | timestamp(3) with time zone | Yes      | —                                                       |
 | staff_seen_sequence             | integer                     | Yes      | —                                                       |
 | staff_seen_at                   | timestamp(3) with time zone | Yes      | —                                                       |
+| assistant_state                 | jsonb                       | No       | '{}'::jsonb                                             |
+| notified_at                     | timestamp(3) with time zone | Yes      | —                                                       |
 
 Relations and constraints:
 
 - `support_conversations_assignee_id_fkey`: `FOREIGN KEY (assignee_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `support_conversations_assistant_state_check`: `CHECK (jsonb_typeof(assistant_state) = 'object'::text)`
 - `support_conversations_buyer_id_fkey`: `FOREIGN KEY (buyer_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `support_conversations_buyer_seen_pair`: `CHECK ((buyer_seen_sequence IS NULL) = (buyer_seen_at IS NULL))`
 - `support_conversations_buyer_seen_sequence_check`: `CHECK (buyer_seen_sequence >= 0)`
@@ -3954,9 +4017,11 @@ Indexes (including those backing primary/unique keys):
 | edited_at       | timestamp(3) with time zone | Yes      | —                 |
 | deleted_at      | timestamp(3) with time zone | Yes      | —                 |
 | cards           | jsonb                       | No       | '[]'::jsonb       |
+| actions         | jsonb                       | No       | '[]'::jsonb       |
 
 Relations and constraints:
 
+- `support_messages_actions_shape`: `CHECK (jsonb_typeof(actions) = 'array'::text AND jsonb_array_length(actions) <= 8 AND (jsonb_array_length(actions) = 0 OR kind::text = 'assistant'::text))`
 - `support_messages_author_id_fkey`: `FOREIGN KEY (author_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `support_messages_cards_shape`: `CHECK (jsonb_typeof(cards) = 'array'::text AND jsonb_array_length(cards) <= 5)`
 - `support_messages_check`: `CHECK (NOT internal OR (kind::text = ANY (ARRAY['staff'::character varying, 'system'::character varying]::text[])))`
@@ -4105,7 +4170,7 @@ Relations and constraints:
 - `support_ticket_events_conversation_id_fkey`: `FOREIGN KEY (conversation_id) REFERENCES support_conversations(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `support_ticket_events_conversation_id_request_key_key`: `UNIQUE (conversation_id, request_key)`
 - `support_ticket_events_pkey`: `PRIMARY KEY (id)`
-- `support_ticket_events_type_check`: `CHECK (type::text = ANY (ARRAY['created'::character varying, 'state'::character varying, 'assigned'::character varying, 'transferred'::character varying, 'priority'::character varying, 'category'::character varying, 'tags'::character varying, 'snoozed'::character varying, 'sla_breached'::character varying, 'first_reply'::character varying, 'reopened'::character varying, 'closed'::character varying]::text[]))`
+- `support_ticket_events_type_check`: `CHECK (type::text = ANY (ARRAY['created'::character varying, 'state'::character varying, 'assigned'::character varying, 'transferred'::character varying, 'priority'::character varying, 'category'::character varying, 'tags'::character varying, 'snoozed'::character varying, 'sla_breached'::character varying, 'first_reply'::character varying, 'reopened'::character varying, 'closed'::character varying, 'assistant'::character varying, 'rated'::character varying]::text[]))`
 
 Indexes (including those backing primary/unique keys):
 

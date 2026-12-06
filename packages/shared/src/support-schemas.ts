@@ -6,8 +6,13 @@ import {
   SUPPORT_MESSAGE_FILES_MAX_BYTES,
   SUPPORT_PDF_MAX_BYTES,
   SUPPORT_PDF_NAME_MAX,
+  HELP_SLUG,
   supportCardForPath,
 } from './support-composer';
+import {
+  SUPPORT_ASSISTANT_TEXT_MAX,
+  supportAssistantFlowKeys,
+} from './support-assistant';
 import {
   LIVE_BID_COMMITMENT_NOTICE,
   bidCancellationRequestSchema,
@@ -129,6 +134,11 @@ export const supportCreateSchema = z
     text: z.string().trim().min(1).max(supportRules.maxText),
     reference: z.string().trim().max(80).default(''),
     human: z.boolean().default(false),
+    /** Part 3a: the assistant quick reply tapped to start the chat. */
+    choice: z
+      .string()
+      .regex(/^[a-z_]+(?::[a-z0-9_-]{1,40})?$/)
+      .optional(),
     idempotencyKey: z.uuid(),
   })
   .strict();
@@ -175,6 +185,11 @@ export const supportMessageInputSchema = z
     files: z.array(supportFileInputSchema).max(SUPPORT_MAX_FILES).default([]),
     internal: z.boolean().default(false),
     faqId: supportFaqIdSchema.optional(),
+    /** Part 3a: an assistant quick reply. */
+    choice: z
+      .string()
+      .regex(/^[a-z_]+(?::[a-z0-9_-]{1,40})?$/)
+      .optional(),
     idempotencyKey: z.uuid(),
   })
   .strict()
@@ -183,7 +198,8 @@ export const supportMessageInputSchema = z
       v.text.length > 0 ||
       v.images.length > 0 ||
       v.files.length > 0 ||
-      !!v.faqId,
+      !!v.faqId ||
+      !!v.choice,
     'Enter a message or add a file.',
   )
   .refine((v) => v.images.length + v.files.length <= SUPPORT_MAX_FILES, {
@@ -247,7 +263,32 @@ export const supportCardRefSchema = z.discriminatedUnion('type', [
     .strict(),
   z.object({ type: z.literal('invoice'), ref: z.uuid() }).strict(),
   z.object({ type: z.literal('wallet'), ref: z.literal('me') }).strict(),
+  // Part 3a: help articles and the assistant's look-ups.
+  z
+    .object({
+      type: z.literal('article'),
+      ref: z.string().max(80).regex(HELP_SLUG),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('transfer'),
+      ref: z
+        .string()
+        .regex(
+          /^[pr]-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+        ),
+    })
+    .strict(),
+  z.object({ type: z.literal('pickup'), ref: z.uuid() }).strict(),
 ]);
+/** A quick-reply button under an assistant message. */
+export const supportQuickReplySchema = z
+  .object({
+    id: z.string().regex(/^[a-z_]+(?::[a-z0-9_-]{1,40})?$/),
+    label: z.string().min(1).max(40),
+  })
+  .strict();
 export const supportMessageSchema = z
   .object({
     id: z.uuid(),
@@ -264,6 +305,8 @@ export const supportMessageSchema = z
     cards: z.array(supportCardRefSchema).max(SUPPORT_MAX_CARDS).default([]),
     /** Set for your own staff message while you may still change it. */
     editableUntil: z.iso.datetime().nullable().default(null),
+    /** Part 3a: quick replies under an assistant message. */
+    actions: z.array(supportQuickReplySchema).max(8).default([]),
   })
   .strict();
 export const supportPageSchema = z
@@ -445,6 +488,39 @@ export const supportCardSchema = z.discriminatedUnion('type', [
       path: z.string(),
     })
     .strict(),
+  z
+    .object({
+      type: z.literal('article'),
+      ref: z.string(),
+      title: z.string(),
+      summary: z.string(),
+      path: z.string(),
+    })
+    .strict(),
+  /** A transfer into the buyer's GiddyDeal account, as we recorded it. */
+  z
+    .object({
+      type: z.literal('transfer'),
+      ref: z.string(),
+      amountKobo: money,
+      receivedAt: z.iso.datetime(),
+      credited: z.boolean(),
+      /** Wallet entry number when credited. */
+      entry: z.string().nullable(),
+    })
+    .strict(),
+  /** An order waiting for pickup. The pass code is never shown in chat. */
+  z
+    .object({
+      type: z.literal('pickup'),
+      ref: z.string(),
+      invoiceNumber: z.string(),
+      hub: z.string(),
+      address: z.string(),
+      slotAt: z.iso.datetime().nullable(),
+      path: z.string(),
+    })
+    .strict(),
   /** Not found, or not yours to see: the same answer for both. */
   z.object({ type: z.literal('missing'), ref: z.string() }).strict(),
 ]);
@@ -530,7 +606,7 @@ export const supportLinkSearchInputSchema = z
   .strict();
 export const supportLinkResultSchema = z
   .object({
-    type: z.enum(['lot', 'invoice', 'wallet']),
+    type: z.enum(['lot', 'invoice', 'wallet', 'article']),
     label: z.string(),
     detail: z.string(),
     /** A path on the buyer site, e.g. /lots/…; it becomes a card. */
@@ -556,3 +632,100 @@ export type SupportSavedReplyUpdate = z.input<
   typeof supportSavedReplyUpdateSchema
 >;
 export type SupportLinkResult = z.infer<typeof supportLinkResultSchema>;
+
+// ── Assistant settings, ratings and chat status (support part 3a) ───────
+export const supportAssistantFlowSchema = z
+  .object({
+    key: z.enum(supportAssistantFlowKeys),
+    label: z.string(),
+    enabled: z.boolean(),
+    /** The words in use (defaults with staff changes laid over them). */
+    copy: z.record(z.string(), z.string()),
+    /** The original words, for "Reset". */
+    defaults: z.record(z.string(), z.string()),
+    version: z.number().int().nonnegative(),
+    updatedAt: z.iso.datetime(),
+    updatedByName: z.string().nullable(),
+    /** The last 30 days. */
+    stats: z
+      .object({
+        started: z.number().int().nonnegative(),
+        solved: z.number().int().nonnegative(),
+        handedOver: z.number().int().nonnegative(),
+      })
+      .strict(),
+  })
+  .strict();
+export const supportAssistantPageSchema = z
+  .object({
+    items: z.array(supportAssistantFlowSchema),
+    /** Team leads may change the assistant. */
+    canEdit: z.boolean(),
+  })
+  .strict();
+export const supportAssistantUpdateSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    /** Only the flow's own keys; an empty text goes back to the default. */
+    copy: z
+      .record(
+        z.string().regex(/^[a-zA-Z]{1,24}$/),
+        z.string().trim().max(SUPPORT_ASSISTANT_TEXT_MAX),
+      )
+      .optional(),
+    expectedVersion: z.number().int().nonnegative(),
+  })
+  .strict()
+  .refine((v) => v.enabled !== undefined || v.copy !== undefined, {
+    message: 'Change something first.',
+  });
+/** A buyer's rating once their ticket is solved: 1–5 stars and a comment. */
+export const supportRatingInputSchema = z
+  .object({
+    stars: z.number().int().min(1).max(5),
+    comment: z.string().trim().max(500).default(''),
+    idempotencyKey: z.uuid(),
+  })
+  .strict();
+/** What the buyer's chat shows beside the messages. */
+export const supportChatStatusSchema = z
+  .object({
+    ticketNo: z.string(),
+    state: z.string(),
+    /** While waiting for a person: place in line and a rough wait. */
+    queue: z
+      .object({
+        position: z.number().int().positive(),
+        waitMinutes: z.number().int().nonnegative().nullable(),
+      })
+      .strict()
+      .nullable(),
+    /** Outside support hours: when a person will reply. */
+    closedNote: z.string().nullable(),
+    rating: z
+      .object({
+        canRate: z.boolean(),
+        stars: z.number().int().min(1).max(5).nullable(),
+      })
+      .strict(),
+  })
+  .strict();
+export type SupportAssistantFlow = z.infer<typeof supportAssistantFlowSchema>;
+export type SupportAssistantPage = z.infer<typeof supportAssistantPageSchema>;
+export type SupportAssistantUpdate = z.input<
+  typeof supportAssistantUpdateSchema
+>;
+export type SupportRatingInput = z.input<typeof supportRatingInputSchema>;
+export type SupportChatStatus = z.infer<typeof supportChatStatusSchema>;
+export type SupportQuickReply = z.infer<typeof supportQuickReplySchema>;
+/** The assistant's first message, shown before a chat is started. */
+export const supportAssistantGreetingSchema = z
+  .object({
+    text: z.string(),
+    actions: z.array(supportQuickReplySchema).max(8),
+    closedNote: z.string().nullable(),
+  })
+  .strict();
+export type SupportAssistantGreeting = z.infer<
+  typeof supportAssistantGreetingSchema
+>;

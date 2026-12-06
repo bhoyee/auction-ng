@@ -23,6 +23,7 @@ import {
   supportSavedReplyUpdateSchema,
   type SupportCard,
   type SupportLinkResult,
+  ledgerNumber,
 } from '@auction-ng/shared';
 import { Prisma } from '../generated/prisma/client';
 import type { AuthIdentity } from '../auth/auth-service';
@@ -32,13 +33,15 @@ import { visibleLot } from '../catalogue/public-lots';
 import { bidOutcome } from '../buyers/buyer-service';
 import { decryptPii, encryptPii, hashPii } from '../security/pii';
 import type { SupportService } from './support-service';
+import type { HelpArticleService } from './help-article-service';
+import type { SupportAssistantService } from './support-assistant-service';
 
 // Support part 2b (2026-12-06): link cards built for whoever is reading,
 // saved replies (personal, or shared by team leads), suggestions and the
 // staff "insert link" search.
 
 type Tx = Prisma.TransactionClient;
-function input<T>(schema: z.ZodType<T>, value: unknown): T {
+export function input<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);
   if (!result.success)
     throw new BadRequestException(
@@ -52,7 +55,7 @@ const kobo = (value: bigint) => {
   return n;
 };
 const anchorSchema = z.object({ title: z.string(), id: z.uuid() }).strict();
-function readCursor(value: string | undefined, scope: string) {
+export function readCursor(value: string | undefined, scope: string) {
   if (!value) return undefined;
   const [body, signature] = value.split('.');
   if (
@@ -74,7 +77,10 @@ function readCursor(value: string | undefined, scope: string) {
     throw new BadRequestException('Use the page controls to load this list.');
   }
 }
-function writeCursor(anchor: z.infer<typeof anchorSchema>, scope: string) {
+export function writeCursor(
+  anchor: z.infer<typeof anchorSchema>,
+  scope: string,
+) {
   const body = Buffer.from(JSON.stringify(anchor)).toString('base64url');
   return body + '.' + hashPii(scope + ':' + body, 'support-cursor');
 }
@@ -86,6 +92,9 @@ type ReplyRow = Prisma.SupportSavedReplyGetPayload<{
 const SUGGEST_SCAN = 200;
 
 export class SupportComposerService {
+  /** Part 3a: help articles and the assistant's cards (set by the app). */
+  articles?: HelpArticleService;
+  assistant?: SupportAssistantService;
   constructor(
     private readonly ledger: LedgerService,
     private readonly support: SupportService,
@@ -235,6 +244,14 @@ export class SupportComposerService {
         }),
       ),
     );
+    const slugs = refs.filter((r) => r.type === 'article').map((r) => r.ref);
+    const [articles, extra] = await Promise.all([
+      slugs.length && this.articles ? this.articles.cards(slugs) : [],
+      refs.some((r) => r.type === 'transfer' || r.type === 'pickup') &&
+      this.assistant
+        ? this.assistant.cards(buyerId, refs)
+        : { payments: [], missed: [], pickups: [], journals: [] },
+    ]);
     // No wallet yet reads as ₦0; a wallet that doesn't add up isn't shown.
     let balances: { available: number; held: number } | null = refs.some(
       (r) => r.type === 'wallet',
@@ -274,6 +291,63 @@ export class SupportComposerService {
               totalKobo: kobo(row.totalKobo),
               status: row.status,
               path: `/invoices/${row.id}`,
+            }
+          : missing;
+      }
+      if (ref.type === 'article') {
+        const a = articles.find((x) => x.slug === ref.ref);
+        return a
+          ? {
+              type: 'article',
+              ref: ref.ref,
+              title: a.title,
+              summary: a.summary,
+              path: `/help/${a.slug}`,
+            }
+          : missing;
+      }
+      if (ref.type === 'transfer') {
+        const id = ref.ref.slice(2);
+        const p = ref.ref.startsWith('p-')
+          ? extra.payments.find((x) => x.id === id)
+          : undefined;
+        if (p) {
+          const journal = extra.journals.find((j) => j.subjectId === p.id);
+          return {
+            type: 'transfer',
+            ref: ref.ref,
+            amountKobo: kobo(p.amountKobo),
+            receivedAt: (p.verifiedAt ?? p.createdAt).toISOString(),
+            credited: p.status === 'credited',
+            entry: journal ? ledgerNumber(journal.seq) : null,
+          };
+        }
+        const r = ref.ref.startsWith('r-')
+          ? extra.missed.find((x) => x.id === id)
+          : undefined;
+        return r && r.paystackKobo !== null
+          ? {
+              type: 'transfer',
+              ref: ref.ref,
+              amountKobo: kobo(r.paystackKobo),
+              receivedAt: r.createdAt.toISOString(),
+              // Staff may have credited it since; the item then closes.
+              credited: r.status !== 'open',
+              entry: null,
+            }
+          : missing;
+      }
+      if (ref.type === 'pickup') {
+        const f = extra.pickups.find((x) => x.invoiceId === ref.ref);
+        return f
+          ? {
+              type: 'pickup',
+              ref: ref.ref,
+              invoiceNumber: f.invoice.number,
+              hub: f.location.name,
+              address: f.location.address,
+              slotAt: f.slotAt?.toISOString() ?? null,
+              path: '/pickup-passes',
             }
           : missing;
       }
@@ -385,6 +459,14 @@ export class SupportComposerService {
         detail: invoice.status,
         path: `/invoices/${invoice.id}`,
       });
+    if (this.articles)
+      for (const a of await this.articles.search(q, undefined, q ? 3 : 2))
+        items.push({
+          type: 'article',
+          label: a.title,
+          detail: 'Help article',
+          path: `/help/${a.slug}`,
+        });
     if (!q || 'wallet'.startsWith(q.toLowerCase()))
       items.push({
         type: 'wallet',

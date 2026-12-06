@@ -7,6 +7,7 @@ import {
   pickSupportAgent,
   staffPermissionsFor,
   supportAgentLoadStates,
+  supportJoinedLine,
   type SupportChannel,
   type SupportHours,
   type SupportSlaTargets,
@@ -288,7 +289,7 @@ export async function routeWaiting(tx: Tx, now = new Date(), max = 20) {
           Math.round((now.getTime() - row.waitingSince.getTime()) / 60_000),
         )
       : 0;
-    await systemMessage(tx, id, `${name} has joined the conversation.`);
+    await systemMessage(tx, id, supportJoinedLine(name, now, row.waitingSince));
     await ticketEvent(tx, id, 'assigned', null, {
       to: agent.userId,
       auto: true,

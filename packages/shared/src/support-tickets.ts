@@ -184,6 +184,51 @@ export function nextSupportOpening(at: Date, hours: SupportHours): Date {
   return addSupportMinutes(at, 0, hours);
 }
 
+/** "Tunde joined at 07:14 · waited 3m." for both sides of the chat (part 3a). */
+export function supportJoinedLine(
+  name: string,
+  now: Date,
+  waitingSince: Date | null,
+) {
+  const at = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Lagos',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(now);
+  if (!waitingSince) return `${name} joined at ${at}.`;
+  const waited = Math.max(
+    0,
+    Math.round((now.getTime() - waitingSince.getTime()) / MINUTE_MS),
+  );
+  return `${name} joined at ${at} · waited ${formatSupportMinutes(waited)}.`;
+}
+
+/**
+ * Outside support hours, when a person will reply (support part 3a):
+ * "Our team is away now. A person will reply tomorrow from 8am, and we’ll
+ * also email you." Null while support is open.
+ */
+export function supportClosedNote(now: Date, hours: SupportHours) {
+  if (isWithinSupportHours(now, hours)) return null;
+  const next = nextSupportOpening(now, hours);
+  const days = Math.round(
+    (lagosDayStart(next.getTime()) - lagosDayStart(now.getTime())) / DAY_MS,
+  );
+  const minute = Math.round(
+    (next.getTime() - lagosDayStart(next.getTime())) / MINUTE_MS,
+  );
+  const h = Math.floor(minute / 60),
+    m = minute % 60;
+  const clock = `${h % 12 === 0 ? 12 : h % 12}${m ? ':' + String(m).padStart(2, '0') : ''}${h < 12 ? 'am' : 'pm'}`;
+  const when =
+    days <= 0
+      ? `today from ${clock}`
+      : days === 1
+        ? `tomorrow from ${clock}`
+        : `on ${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][lagosWeekday(lagosDayStart(next.getTime()))]} from ${clock}`;
+  return `Our team is away now. A person will reply ${when}, and we’ll also email you.`;
+}
+
 /**
  * `minutes` of support time after `start`. Time outside support hours does
  * not count, so a chat at 9pm with a 5 minute target is due at 8:05am.

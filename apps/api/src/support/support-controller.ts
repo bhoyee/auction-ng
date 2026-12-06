@@ -46,6 +46,9 @@ import {
   bidCancellationRequestSchema,
   bidCancellationStateSchema,
   supportCardsSchema,
+  supportAssistantGreetingSchema,
+  supportChatStatusSchema,
+  supportRatingInputSchema,
   supportMessageEditSchema,
   supportMessageSchema,
 } from '@auction-ng/shared';
@@ -343,6 +346,48 @@ export class SupportController {
       await this.owner(req),
       parse(z.uuid(), id),
       query,
+    );
+  }
+  @Get('assistant/greeting')
+  @Roles('buyer')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary:
+      'The assistant’s first message and topic buttons, shown before you start a chat, and when a person will reply outside support hours.',
+  })
+  @ApiOkResponse({ schema: schema(supportAssistantGreetingSchema) })
+  async greeting(@Req() req: AuthRequest) {
+    return this.service.assistantGreeting(await this.owner(req));
+  }
+  @Get('conversations/:id/status')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary:
+      'Ticket number, place in line and rough wait while waiting for a person, the support-hours note, and whether you can rate it.',
+  })
+  @ApiOkResponse({ schema: schema(supportChatStatusSchema) })
+  async status(@Param('id') id: string, @Req() req: AuthRequest) {
+    return this.service.chatStatus(await this.owner(req), parse(z.uuid(), id));
+  }
+  @Post('conversations/:id/rating')
+  @Roles('buyer')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary:
+      'Rate your solved conversation 1–5 stars with an optional comment. Once only; a retry with the same stars returns the same result.',
+  })
+  @ApiBody({ schema: schema(supportRatingInputSchema) })
+  @ApiOkResponse({ schema: schema(supportChatStatusSchema) })
+  async rate(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Req() req: AuthRequest,
+  ) {
+    return this.service.rate(
+      await this.owner(req, true),
+      parse(z.uuid(), id),
+      body,
     );
   }
   @Patch('messages/:id')

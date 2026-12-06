@@ -11,7 +11,14 @@ import {
 } from '@auction-ng/shared';
 import { Dialog } from '@auction-ng/ui/web/dialog';
 import { saveSupportFile } from '@auction-ng/ui/web/support-files';
-import { Download, FileText, Wallet } from '@auction-ng/ui/web/icons';
+import {
+  BookOpen,
+  Download,
+  FileText,
+  Landmark,
+  PackageCheck,
+  Wallet,
+} from '@auction-ng/ui/web/icons';
 
 // Message pieces for Support › Inbox (part 2b, 2026-12-06): clickable links,
 // cards for our own links, image previews with a viewer, and PDFs that only
@@ -169,6 +176,71 @@ function Card({ card }: { card: SupportCard }) {
                 reserved
               </>
             )}
+          </span>
+        </span>
+      </a>
+    );
+  // Part 3a: cards the assistant attaches.
+  if (card.type === 'article')
+    return (
+      <a
+        className="lv-sp-lcard"
+        href={buyerUrl + card.path}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <span className="lv-sp-lcard-icon" aria-hidden>
+          <BookOpen size={20} />
+        </span>
+        <span className="lv-sp-lcard-body">
+          <b>{card.title}</b>
+          <span className="lv-sp-lcard-meta">Help article</span>
+        </span>
+      </a>
+    );
+  if (card.type === 'transfer')
+    return (
+      <div className="lv-sp-lcard">
+        <span className="lv-sp-lcard-icon" aria-hidden>
+          <Landmark size={20} />
+        </span>
+        <span className="lv-sp-lcard-body">
+          <b>
+            Transfer of{' '}
+            <span className="lv-sp-num">{formatNaira(card.amountKobo)}</span>
+          </b>
+          <span className="lv-sp-lcard-meta">
+            Received {lagosEnd.format(new Date(card.receivedAt))}
+            {card.entry ? ` · ${card.entry}` : ''}
+          </span>
+          <span
+            className="lv-sp-lcard-status"
+            data-position={card.credited ? 'winning' : 'outbid'}
+          >
+            {card.credited ? 'In the wallet' : 'Not in the wallet yet'}
+          </span>
+        </span>
+      </div>
+    );
+  if (card.type === 'pickup')
+    return (
+      <a
+        className="lv-sp-lcard"
+        href={buyerUrl + card.path}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <span className="lv-sp-lcard-icon" aria-hidden>
+          <PackageCheck size={20} />
+        </span>
+        <span className="lv-sp-lcard-body">
+          <b>Pickup for {card.invoiceNumber}</b>
+          <span className="lv-sp-lcard-meta">
+            {card.hub}
+            {' · '}
+            {card.slotAt
+              ? lagosEnd.format(new Date(card.slotAt))
+              : 'No time chosen yet'}
           </span>
         </span>
       </a>

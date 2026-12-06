@@ -81,6 +81,9 @@ model User {
   supportSavedReplies SupportSavedReply[] @relation("SupportSavedReplyOwner")
   supportSavedRepliesCreated SupportSavedReply[] @relation("SupportSavedReplyCreator")
   supportSavedRepliesEdited SupportSavedReply[] @relation("SupportSavedReplyEditor")
+  helpArticlesCreated HelpArticle[] @relation("HelpArticleCreator")
+  helpArticlesUpdated HelpArticle[] @relation("HelpArticleEditor")
+  supportAssistantFlowEdits SupportAssistantFlow[] @relation("SupportAssistantFlowEditor")
   expensesRecorded Expense[] @relation("ExpenseRecorder")
   expensesDecided Expense[] @relation("ExpenseDecider")
   expensesVoided Expense[] @relation("ExpenseVoider")
@@ -270,6 +273,8 @@ model SupportConversation {
   buyerSeenAt DateTime? @map("buyer_seen_at") @db.Timestamptz(3)
   staffSeenSequence Int? @map("staff_seen_sequence")
   staffSeenAt DateTime? @map("staff_seen_at") @db.Timestamptz(3)
+  assistantState Json @default("{}") @map("assistant_state")
+  notifiedAt DateTime? @map("notified_at") @db.Timestamptz(3)
   events SupportTicketEvent[]
   @@index([state, assigneeId, lastMessageAt(sort: Desc), id], map: "support_conversations_inbox_idx")
   @@index([categoryKey, state], map: "support_conversations_category_idx")
@@ -297,6 +302,7 @@ model SupportMessage {
   editedAt DateTime? @map("edited_at") @db.Timestamptz(3)
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
   cards Json @default("[]") @db.JsonB
+  actions Json @default("[]")
   attachments SupportAttachment[]
   @@unique([conversationId, requestKey])
   @@unique([conversationId, sequence])
@@ -2820,4 +2826,40 @@ model PayoutRules {
   updatedBy User? @relation("PayoutRulesUpdater", fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
   @@index([updatedById], map: "payout_rules_updated_by_idx")
   @@map("payout_rules")
+}
+
+model HelpArticle {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug        String    @unique @db.VarChar(80)
+  topic       String    @db.VarChar(24)
+  title       String    @db.VarChar(120)
+  summary     String    @default("") @db.VarChar(240)
+  body        Json
+  keywords    String    @default("") @db.VarChar(240)
+  sort        Int       @default(0)
+  published   Boolean   @default(false)
+  version     Int       @default(0)
+  createdById String?   @map("created_by_id") @db.Uuid
+  createdBy   User?     @relation("HelpArticleCreator", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  updatedById String?   @map("updated_by_id") @db.Uuid
+  updatedBy   User?     @relation("HelpArticleEditor", fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(3)
+  search      Unsupported("tsvector")?
+
+  @@index([search], map: "help_articles_search_idx", type: Gin)
+  @@map("help_articles")
+}
+
+model SupportAssistantFlow {
+  key         String   @id @db.VarChar(16)
+  enabled     Boolean  @default(true)
+  copy        Json     @default("{}")
+  version     Int      @default(0)
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  updatedBy   User?    @relation("SupportAssistantFlowEditor", fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@map("support_assistant_flows")
 }

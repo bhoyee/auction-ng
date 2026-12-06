@@ -44,7 +44,7 @@ async function main() {
       );
       for (const c of columns.rows)
         lines.push(
-          `| ${c.name} | ${c.type} | ${c.nullable ? 'Yes' : 'No'} | ${c.default_value ?? '—'} |`,
+          `| ${c.name} | ${c.type} | ${c.nullable ? 'Yes' : 'No'} | ${c.default_value?.replace(/\s+/g, ' ').trim().replaceAll('|', '\\|') ?? '—'} |`,
         );
       lines.push('', 'Relations and constraints:', '');
       const constraints = await pool.query<{

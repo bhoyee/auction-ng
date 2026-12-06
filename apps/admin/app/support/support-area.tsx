@@ -19,6 +19,8 @@ import { Toast } from '@auction-ng/ui/web/toast';
 import { SupportInbox } from './support-inbox';
 import { SupportTicketsPage } from './support-tickets-page';
 import { SavedRepliesPage } from './saved-replies-page';
+import { AssistantSettingsPage } from './assistant-settings-page';
+import { HelpArticlesPage } from './help-articles-page';
 import { newKey } from './support-ui';
 import { useSupportLive } from './use-support-live';
 
@@ -28,7 +30,36 @@ import { useSupportLive } from './use-support-live';
 const api = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 const realtime =
   process.env.NEXT_PUBLIC_REALTIME_URL ?? 'http://localhost:4001';
-type View = 'inbox' | 'tickets' | 'replies';
+type View = 'inbox' | 'tickets' | 'replies' | 'assistant' | 'articles';
+const views: Record<View, { title: string; intro: string; button: string }> = {
+  inbox: {
+    title: 'Inbox',
+    intro:
+      'Live chats, emails and tickets in one place. The assistant answers first and hands over to a person when needed.',
+    button: 'Open inbox',
+  },
+  tickets: {
+    title: 'All tickets',
+    intro:
+      'Every conversation becomes a ticket, so nothing is lost when a chat ends.',
+    button: 'All tickets',
+  },
+  replies: {
+    title: 'Saved replies',
+    intro: 'Answers you send often, ready to use in any conversation.',
+    button: 'Saved replies',
+  },
+  assistant: {
+    title: 'Assistant',
+    intro: 'What the assistant says to buyers, and how often it solves things.',
+    button: 'Assistant',
+  },
+  articles: {
+    title: 'Help articles',
+    intro: 'The answers buyers read in the help centre and in chat.',
+    button: 'Help articles',
+  },
+};
 const topicLabels: Record<(typeof supportTopics)[number], string> = {
   bidding: 'Bidding',
   payments: 'Top-up or payment',
@@ -48,13 +79,9 @@ const presenceLabel: Record<SupportAgentPresence, string> = {
 function readUrl(): { view: View; id: string } {
   const p = new URLSearchParams(window.location.search);
   const id = p.get('conversation') ?? '';
+  const view = p.get('view') ?? '';
   return {
-    view:
-      p.get('view') === 'tickets'
-        ? 'tickets'
-        : p.get('view') === 'replies'
-          ? 'replies'
-          : 'inbox',
+    view: view in views && view !== 'inbox' ? (view as View) : 'inbox',
     id: /^[0-9a-f-]{36}$/i.test(id) ? id : '',
   };
 }
@@ -300,20 +327,8 @@ export function SupportArea({
       <header className="lv-sp-head">
         <div>
           <p className="lv-sp-eyebrow">Support</p>
-          <h1>
-            {view === 'inbox'
-              ? 'Inbox'
-              : view === 'tickets'
-                ? 'All tickets'
-                : 'Saved replies'}
-          </h1>
-          <p>
-            {view === 'inbox'
-              ? 'Live chats, emails and tickets in one place. The assistant answers first and hands over to a person when needed.'
-              : view === 'tickets'
-                ? 'Every conversation becomes a ticket, so nothing is lost when a chat ends.'
-                : 'Answers you send often, ready to use in any conversation.'}
-          </p>
+          <h1>{views[view].title}</h1>
+          <p>{views[view].intro}</p>
         </div>
         <div className="lv-sp-head-actions">
           {me && (
@@ -372,21 +387,13 @@ export function SupportArea({
               </div>
             </details>
           )}
-          {view !== 'inbox' && (
-            <Button variant="secondary" onClick={() => go('inbox')}>
-              Open inbox
-            </Button>
-          )}
-          {view !== 'tickets' && (
-            <Button variant="secondary" onClick={() => go('tickets')}>
-              All tickets
-            </Button>
-          )}
-          {view !== 'replies' && (
-            <Button variant="secondary" onClick={() => go('replies')}>
-              Saved replies
-            </Button>
-          )}
+          {(Object.keys(views) as View[])
+            .filter((v) => v !== view)
+            .map((v) => (
+              <Button key={v} variant="secondary" onClick={() => go(v)}>
+                {views[v].button}
+              </Button>
+            ))}
           <Button onClick={() => setCreating(true)}>New ticket</Button>
         </div>
       </header>
@@ -416,6 +423,10 @@ export function SupportArea({
         />
       ) : view === 'replies' ? (
         <SavedRepliesPage tickets={tickets} onToast={setToast} />
+      ) : view === 'assistant' ? (
+        <AssistantSettingsPage tickets={tickets} onToast={setToast} />
+      ) : view === 'articles' ? (
+        <HelpArticlesPage tickets={tickets} onToast={setToast} />
       ) : (
         <SupportTicketsPage
           tickets={tickets}

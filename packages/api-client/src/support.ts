@@ -28,6 +28,10 @@ import {
   type SupportListInput,
   type BidCancellationRequestInput,
   supportCardsSchema,
+  supportAssistantGreetingSchema,
+  supportChatStatusSchema,
+  supportRatingInputSchema,
+  type SupportRatingInput,
   supportMessageEditSchema,
   supportMessageSchema,
   type SupportMessageEdit,
@@ -267,6 +271,28 @@ export function createSupportClient(
             'messages/' + encodeURIComponent(messageId),
             supportMessageEditSchema.parse(input),
             'PATCH',
+          )
+        ).json(),
+      );
+    },
+    /** Part 3a: the assistant's opening words for a new chat. */
+    async greeting() {
+      return supportAssistantGreetingSchema.parse(
+        await (await request('assistant/greeting')).json(),
+      );
+    },
+    /** Place in line, the closed-hours note and whether the buyer can rate. */
+    async status(id: string) {
+      return supportChatStatusSchema.parse(
+        await (await request('conversations/' + id + '/status')).json(),
+      );
+    },
+    async rate(id: string, input: SupportRatingInput) {
+      return supportChatStatusSchema.parse(
+        await (
+          await request(
+            'conversations/' + id + '/rating',
+            supportRatingInputSchema.parse(input),
           )
         ).json(),
       );

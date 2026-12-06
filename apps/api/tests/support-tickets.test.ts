@@ -1309,3 +1309,401 @@ describe('composer, cards and files (part 2b)', () => {
     expect(denied.status).toBe(403);
   });
 });
+
+describe('assistant, help articles and ratings (part 3a)', () => {
+  const messages = async (who: Account, id: string) =>
+    (await support.messages(who.identity, id, 50)).items;
+  const assistantSays = async (who: Account, id: string) =>
+    (await messages(who, id)).filter((m) => m.author === 'assistant');
+  async function topUp(buyer: Account, status: 'credited' | 'pending') {
+    const wallet = await ledger.openWallet(buyer.identity.user.id);
+    return auth.db.payment.create({
+      data: {
+        userId: buyer.identity.user.id,
+        walletId: wallet.id,
+        provider: 'paystack',
+        providerRef: 'test-dva-' + randomUUID(),
+        amountKobo: 10_000_000n,
+        fundingMethod: 'bank_transfer',
+        feePolicy: 'paystack-dva-v1',
+        feeKobo: 0n,
+        creditKobo: 10_000_000n,
+        status,
+        verifiedAt: new Date(),
+      },
+    });
+  }
+  const start = (buyer: Account, choice: string, text: string) =>
+    support.create(buyer.identity, {
+      subject: text,
+      topic: 'payments',
+      text,
+      choice,
+      idempotencyKey: randomUUID(),
+    });
+
+  it('greets the buyer by first name with the topics', async () => {
+    const buyer = await account('buyer', 'Kelechi Uba');
+    const res = await fetch(`${url}/support/assistant/greeting`, {
+      headers: headers(buyer),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      text: string;
+      actions: { id: string }[];
+    };
+    expect(body.text).toContain('Hi Kelechi');
+    expect(body.actions.map((a) => a.id)).toContain('topup');
+    // Staff don't get a buyer greeting.
+    const agent = await account('support');
+    expect(
+      (
+        await fetch(`${url}/support/assistant/greeting`, {
+          headers: headers(agent),
+        })
+      ).status,
+    ).toBe(403);
+  });
+
+  it('finds a credited top-up and shows it only to that buyer', async () => {
+    const buyer = await account('buyer', 'Kelechi Uba');
+    const payment = await topUp(buyer, 'credited');
+    const { id } = await start(buyer, 'topup', 'Top-up not showing');
+    const said = await assistantSays(buyer, id);
+    expect(said[0]?.text).toContain('Hi Kelechi');
+    const found = said.at(-1);
+    expect(found?.text).toContain('₦100,000');
+    expect(found?.cards).toEqual([
+      { type: 'transfer', ref: 'p-' + payment.id },
+    ]);
+    expect(found?.actions.map((a) => a.id)).toEqual([
+      'helped:yes',
+      'helped:no',
+    ]);
+    const cards = await fetch(
+      `${url}/support/conversations/${id}/cards?refs=transfer:p-${payment.id}`,
+      { headers: headers(buyer) },
+    );
+    expect(
+      ((await cards.json()) as { items: unknown[] }).items[0],
+    ).toMatchObject({
+      type: 'transfer',
+      amountKobo: 10_000_000,
+      credited: true,
+    });
+    // Another buyer naming the same transfer in their own chat sees nothing.
+    const other = await account();
+    const theirs = await start(other, 'other', 'Something else');
+    const peek = await fetch(
+      `${url}/support/conversations/${theirs.id}/cards?refs=transfer:p-${payment.id}`,
+      { headers: headers(other) },
+    );
+    expect(((await peek.json()) as { items: unknown[] }).items[0]).toEqual({
+      type: 'missing',
+      ref: 'p-' + payment.id,
+    });
+    // Saying it helped solves it without a person.
+    await support.send(buyer.identity, id, {
+      text: '',
+      choice: 'helped:yes',
+      idempotencyKey: randomUUID(),
+    });
+    const solved = await row(id);
+    expect(solved.state).toBe('solved');
+    expect(solved.handedOverAt).toBeNull();
+    const events = await auth.db.supportTicketEvent.findMany({
+      where: { conversationId: id, type: 'assistant' },
+    });
+    expect(events.map((e) => e.data)).toEqual(
+      expect.arrayContaining([
+        { flow: 'topup', outcome: 'started' },
+        { flow: 'topup', outcome: 'solved' },
+      ]),
+    );
+  });
+
+  it('flags money received but not credited, then hands over with it', async () => {
+    const buyer = await account();
+    await topUp(buyer, 'pending');
+    const { id } = await start(buyer, 'topup', 'Top-up not showing');
+    let c = await row(id);
+    expect(c.state).toBe('assistant');
+    expect(c.priority).toBe('high');
+    expect(c.tags).toContain('missed-webhook');
+    expect(c.categoryKey).toBe('topup');
+    await support.send(buyer.identity, id, {
+      text: '',
+      choice: 'human',
+      idempotencyKey: randomUUID(),
+    });
+    c = await row(id);
+    expect(c.state).toBe('waiting');
+    expect(c.slaFirstDueAt).not.toBeNull();
+    // Place in line while waiting.
+    const status = await support.chatStatus(buyer.identity, id);
+    expect(status.queue?.position).toBeGreaterThanOrEqual(1);
+    expect(status.rating.canRate).toBe(false);
+  });
+
+  it('only accepts a quick reply the assistant just offered', async () => {
+    const buyer = await account();
+    const { id } = await start(buyer, 'other', 'Something else');
+    await expect(
+      support.send(buyer.identity, id, {
+        text: '',
+        choice: 'invoice:' + randomUUID(),
+        idempotencyKey: randomUUID(),
+      }),
+    ).rejects.toThrow('no longer available');
+    // Account changes always go to a person.
+    const other = await account();
+    const acc = await start(other, 'account', 'My account');
+    const c = await row(acc.id);
+    expect(c.state).toBe('waiting');
+    expect(c.categoryKey).toBe('account');
+  });
+
+  it('serves published help articles and searches them', async () => {
+    const list = await fetch(`${url}/help/articles`);
+    expect(list.status).toBe(200);
+    expect(list.headers.get('cache-control')).toContain('max-age=60');
+    const page = (await list.json()) as {
+      items: { slug: string }[];
+      topics: { id: string; count: number }[];
+    };
+    expect(page.items.length).toBeGreaterThan(10);
+    expect(page.topics.find((t) => t.id === 'bidding')?.count).toBeGreaterThan(
+      0,
+    );
+    const found = (await (
+      await fetch(
+        `${url}/help/articles?q=${encodeURIComponent('withdraw money')}`,
+      )
+    ).json()) as { items: { topic: string }[] };
+    expect(found.items.length).toBeGreaterThan(0);
+    const one = await fetch(`${url}/help/articles/${page.items[0]?.slug}`);
+    expect(
+      ((await one.json()) as { body: unknown[] }).body.length,
+    ).toBeGreaterThan(0);
+    expect((await fetch(`${url}/help/articles/no-such-article`)).status).toBe(
+      404,
+    );
+  });
+
+  it('lets team leads write help articles; drafts stay private', async () => {
+    const agent = await account('support');
+    const lead = await account('manager', 'Ngozi Lead');
+    const article = {
+      slug: 'test-article-' + randomUUID().slice(0, 8),
+      topic: 'pickup',
+      title: 'Can my brother collect for me?',
+      body: [{ kind: 'text', text: 'Yes. Send us his full name first.' }],
+      keywords: 'collect brother someone else',
+    };
+    const denied = await fetch(`${url}/admin/support/help-articles`, {
+      method: 'POST',
+      headers: headers(agent),
+      body: JSON.stringify(article),
+    });
+    expect(denied.status).toBe(403);
+    const created = await fetch(`${url}/admin/support/help-articles`, {
+      method: 'POST',
+      headers: headers(lead),
+      body: JSON.stringify(article),
+    });
+    expect(created.status).toBe(200);
+    const saved = (await created.json()) as {
+      id: string;
+      version: number;
+      published: boolean;
+    };
+    expect(saved.published).toBe(false);
+    expect((await fetch(`${url}/help/articles/${article.slug}`)).status).toBe(
+      404,
+    );
+    const publish = await fetch(
+      `${url}/admin/support/help-articles/${saved.id}`,
+      {
+        method: 'PATCH',
+        headers: headers(lead),
+        body: JSON.stringify({
+          published: true,
+          expectedVersion: saved.version,
+        }),
+      },
+    );
+    expect(publish.status).toBe(200);
+    expect((await fetch(`${url}/help/articles/${article.slug}`)).status).toBe(
+      200,
+    );
+    const stale = await fetch(
+      `${url}/admin/support/help-articles/${saved.id}`,
+      {
+        method: 'PATCH',
+        headers: headers(lead),
+        body: JSON.stringify({
+          title: 'Old copy',
+          expectedVersion: saved.version,
+        }),
+      },
+    );
+    expect(stale.status).toBe(409);
+    expect(
+      await auth.db.auditLog.count({
+        where: { entityType: 'help_article', entityId: saved.id },
+      }),
+    ).toBe(2);
+    // The new article shows as a card in chat, and the assistant finds it.
+    const buyer = await account();
+    const { id } = await start(buyer, 'other', 'Something else');
+    await support.send(buyer.identity, id, {
+      text: 'can my brother collect',
+      idempotencyKey: randomUUID(),
+    });
+    const said = await assistantSays(buyer, id);
+    expect(said.flatMap((m) => m.cards)).toContainEqual({
+      type: 'article',
+      ref: article.slug,
+    });
+  });
+
+  it('lets team leads switch flows and change words; agents only read', async () => {
+    const agent = await account('support');
+    const lead = await account('manager');
+    const settings = (await (
+      await fetch(`${url}/admin/support/assistant`, { headers: headers(agent) })
+    ).json()) as {
+      canEdit: boolean;
+      items: { key: string; version: number }[];
+    };
+    expect(settings.canEdit).toBe(false);
+    const pickup = settings.items.find((i) => i.key === 'pickup');
+    expect(
+      (
+        await fetch(`${url}/admin/support/assistant/pickup`, {
+          method: 'PATCH',
+          headers: headers(agent),
+          body: JSON.stringify({
+            enabled: false,
+            expectedVersion: pickup?.version,
+          }),
+        })
+      ).status,
+    ).toBe(403);
+    const bad = await fetch(`${url}/admin/support/assistant/pickup`, {
+      method: 'PATCH',
+      headers: headers(lead),
+      body: JSON.stringify({
+        copy: { nonsense: 'x' },
+        expectedVersion: pickup?.version,
+      }),
+    });
+    expect(bad.status).toBe(409);
+    const off = await fetch(`${url}/admin/support/assistant/pickup`, {
+      method: 'PATCH',
+      headers: headers(lead),
+      body: JSON.stringify({
+        enabled: false,
+        expectedVersion: pickup?.version,
+      }),
+    });
+    expect(off.status).toBe(200);
+    const buyer = await account();
+    const greeting = await support.assistantGreeting(buyer.identity);
+    expect(greeting.actions.map((a) => a.id)).not.toContain('pickup');
+    // Turn it back on for the other tests.
+    const now = (await (
+      await fetch(`${url}/admin/support/assistant`, { headers: headers(lead) })
+    ).json()) as { items: { key: string; version: number }[] };
+    await fetch(`${url}/admin/support/assistant/pickup`, {
+      method: 'PATCH',
+      headers: headers(lead),
+      body: JSON.stringify({
+        enabled: true,
+        expectedVersion: now.items.find((i) => i.key === 'pickup')?.version,
+      }),
+    });
+  });
+
+  it('asks for a rating when solved and takes it once', async () => {
+    const agent = await account('support', 'Tunde Adeyemi');
+    const buyer = await account();
+    const { id } = await chat(buyer);
+    await act(agent.identity, id, { action: 'take' });
+    const joined = (await messages(buyer, id)).find(
+      (m) => m.author === 'system',
+    );
+    expect(joined?.text).toMatch(
+      /^Tunde Adeyemi joined at \d\d:\d\d · waited /,
+    );
+    const early = await fetch(`${url}/support/conversations/${id}/rating`, {
+      method: 'POST',
+      headers: headers(buyer),
+      body: JSON.stringify({ stars: 5, idempotencyKey: randomUUID() }),
+    });
+    expect(early.status).toBe(409);
+    await act(agent.identity, id, { action: 'state', state: 'solved' });
+    const asked = (await assistantSays(buyer, id)).at(-1);
+    expect(asked?.text).toContain('How did we do?');
+    expect((await support.chatStatus(buyer.identity, id)).rating.canRate).toBe(
+      true,
+    );
+    const rate = (stars: number) =>
+      fetch(`${url}/support/conversations/${id}/rating`, {
+        method: 'POST',
+        headers: headers(buyer),
+        body: JSON.stringify({
+          stars,
+          comment: 'Quick and kind.',
+          idempotencyKey: randomUUID(),
+        }),
+      });
+    const first = await rate(5);
+    expect(first.status).toBe(200);
+    expect(((await first.json()) as { rating: unknown }).rating).toEqual({
+      canRate: false,
+      stars: 5,
+    });
+    expect((await rate(5)).status).toBe(200);
+    expect((await rate(3)).status).toBe(409);
+    const c = await row(id);
+    expect(c.rating).toBe(5);
+    expect(
+      Buffer.from(c.ratingCommentCiphertext ?? []).includes(
+        Buffer.from('kind'),
+      ),
+    ).toBe(false);
+    // Nobody else can rate it.
+    const other = await account();
+    const theirs = await fetch(`${url}/support/conversations/${id}/rating`, {
+      method: 'POST',
+      headers: headers(other),
+      body: JSON.stringify({ stars: 1, idempotencyKey: randomUUID() }),
+    });
+    expect(theirs.status).toBe(404);
+  });
+
+  it('emails replies at most once in ten minutes, and not while the buyer is online', async () => {
+    const agent = await account('support', 'Tunde Adeyemi');
+    const buyer = await account();
+    const { id } = await chat(buyer);
+    await act(agent.identity, id, { action: 'take' });
+    const reply = (text: string) =>
+      support.send(agent.identity, id, { text, idempotencyKey: randomUUID() });
+    const emails = () =>
+      auth.db.notification.count({
+        where: { reference: { startsWith: `support:${id}:` } },
+      });
+    support.buyerOnline = async () => true;
+    try {
+      await reply('Checking now.');
+      expect(await emails()).toBe(0);
+    } finally {
+      support.buyerOnline = async () => false;
+    }
+    await reply('Found it.');
+    await reply('It will show in 30 minutes.');
+    expect(await emails()).toBe(1);
+    support.buyerOnline = undefined;
+  });
+});

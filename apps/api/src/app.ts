@@ -47,6 +47,12 @@ import { SupportTicketController } from './support/support-ticket-controller';
 import { SupportTicketService } from './support/support-ticket-service';
 import { SupportComposerService } from './support/support-composer-service';
 import { SupportComposerController } from './support/support-composer-controller';
+import {
+  HelpController,
+  SupportHelpAdminController,
+} from './support/support-help-controller';
+import { HelpArticleService } from './support/help-article-service';
+import { SupportAssistantService } from './support/support-assistant-service';
 import { ArrivalService } from './pickup/arrival-service';
 import { ArrivalController } from './pickup/arrival-controller';
 import { VisitController } from './pickup/visit-controller';
@@ -253,6 +259,12 @@ export async function createApi(
   const supportTickets = new SupportTicketService(ledger, support);
   const supportComposer = new SupportComposerService(ledger, support);
   support.afterHandoff = () => supportTickets.route();
+  // Support part 3a: help articles and the guided assistant.
+  const helpArticles = new HelpArticleService(auth.db);
+  const supportAssistant = new SupportAssistantService(auth.db, helpArticles);
+  support.assistant = supportAssistant;
+  supportComposer.articles = helpArticles;
+  supportComposer.assistant = supportAssistant;
   const cancellations = new BidCancellationService(ledger, bids, support);
   closing.beforeRun = async () => {
     await cancellations.maintain();
@@ -280,6 +292,8 @@ export async function createApi(
       SupportDeliveryController,
       SupportTicketController,
       SupportComposerController,
+      HelpController,
+      SupportHelpAdminController,
       HealthController,
       ArrivalController,
       VisitController,
@@ -441,6 +455,8 @@ export async function createApi(
       },
       { provide: SupportTicketService, useValue: supportTickets },
       { provide: SupportComposerService, useValue: supportComposer },
+      { provide: HelpArticleService, useValue: helpArticles },
+      { provide: SupportAssistantService, useValue: supportAssistant },
       { provide: ArrivalService, useValue: new ArrivalService(ledger) },
       { provide: VisitService, useValue: new VisitService(ledger) },
       {

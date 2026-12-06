@@ -554,6 +554,16 @@ export function TicketThread({
                   refs={m.cards}
                   version={version}
                 />
+                {m.actions.length > 0 && (
+                  <ul
+                    className="lv-sp-offered"
+                    aria-label="Buttons the buyer was offered"
+                  >
+                    {m.actions.map((a) => (
+                      <li key={a.id}>{a.label}</li>
+                    ))}
+                  </ul>
+                )}
                 <small>
                   {side === 'bot'
                     ? 'Assistant · '

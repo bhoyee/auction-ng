@@ -12,6 +12,7 @@
     "./prebids": "./src/prebids.ts",
     "./auction-fees": "./src/auction-fees.ts",
     "./support": "./src/support.ts",
+    "./help": "./src/help.ts",
     ".": "./src/index.ts",
     "./auth": "./src/auth.ts",
     "./staff-auth": "./src/staff-auth.ts",

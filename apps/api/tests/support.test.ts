@@ -14,7 +14,10 @@ import { NotificationService } from '../src/closing/notification-service';
 import { LedgerService } from '../src/ledger/ledger-service';
 import { BuyerService } from '../src/buyers/buyer-service';
 import { supportMailSchema, supportEmail } from '../src/support/support-email';
-import { requestsSupportHuman } from '@auction-ng/shared';
+import {
+  requestsSupportHuman,
+  supportAssistantDefaults,
+} from '@auction-ng/shared';
 it('recognises explicit human requests without treating ordinary or negated questions as handoffs', () => {
   for (const text of [
     'need to talk to a human',
@@ -318,9 +321,18 @@ it('creates one durable encrypted conversation across concurrent exact retries a
   expect(Buffer.from(stored.subjectCiphertext).toString()).not.toContain(
     input.subject,
   );
-  expect(
-    await auth.db.supportMessage.count({ where: { conversationId: row.id } }),
-  ).toBe(2);
+  // One buyer message and one set of assistant replies, as for a single
+  // request (part 3a: the assistant greets, then answers).
+  const kinds = async (conversationId: string) =>
+    (
+      await auth.db.supportMessage.findMany({
+        where: { conversationId },
+        select: { kind: true },
+      })
+    ).map((m) => m.kind);
+  const once = await service.create(f.identity, request());
+  expect(await kinds(row.id)).toEqual(await kinds(once.id));
+  expect((await kinds(row.id)).filter((k) => k === 'buyer')).toHaveLength(1);
   await expect(
     service.create(f.identity, { ...input, subject: 'Different content' }),
   ).rejects.toMatchObject({ status: 409 });
@@ -375,6 +387,12 @@ it('offers guided approved answers, preserves messages at handoff and stops assi
   const buyer = await account(),
     agent = await account('support');
   let row = await create(buyer.identity);
+  const assistantCount = async () =>
+    (await service.messages(buyer.identity, row.id, 50)).items.filter(
+      (message) => message.author === 'assistant',
+    ).length;
+  const before = await assistantCount();
+  // Installed apps still send the old FAQ choices.
   const input = {
     text: '',
     faqId: 'wallet' as const,
@@ -382,10 +400,7 @@ it('offers guided approved answers, preserves messages at handoff and stops assi
   };
   await service.send(buyer.identity, row.id, input);
   await service.send(buyer.identity, row.id, input);
-  let messages = await service.messages(buyer.identity, row.id, 50);
-  expect(
-    messages.items.filter((message) => message.author === 'assistant'),
-  ).toHaveLength(2);
+  expect(await assistantCount()).toBe(before + 1);
   row = await service.get(buyer.identity, row.id);
   row = await service.action(buyer.identity, row.id, action(row, 'handoff'));
   row = await service.action(agent.identity, row.id, action(row, 'claim'));
@@ -394,10 +409,7 @@ it('offers guided approved answers, preserves messages at handoff and stops assi
     faqId: 'payments',
     idempotencyKey: randomUUID(),
   });
-  messages = await service.messages(buyer.identity, row.id, 50);
-  expect(
-    messages.items.filter((message) => message.author === 'assistant'),
-  ).toHaveLength(2);
+  expect(await assistantCount()).toBe(before + 1);
   expect(row.status).toBe('in_progress');
 });
 it('hands off typed requests on creation and messages atomically, with exact retries', async () => {
@@ -424,7 +436,7 @@ it('hands off typed requests on creation and messages atomically, with exact ret
   ).toHaveLength(1);
   expect(
     messages.items.filter((message) =>
-      message.text.startsWith('Human support requested.'),
+      message.text.startsWith(supportAssistantDefaults.articles.handoff),
     ),
   ).toHaveLength(1);
 });
@@ -457,6 +469,8 @@ it('allows exactly one agent to take over and requires assignment for public sta
 it('resolves, rejects replies while resolved and reopens with the original history', async () => {
   const buyer = await account();
   let row = await create(buyer.identity);
+  const start = (await service.messages(buyer.identity, row.id, 50)).items
+    .length;
   const input = action(row, 'resolve');
   row = await service.action(buyer.identity, row.id, input);
   await service.action(buyer.identity, row.id, input);
@@ -474,15 +488,20 @@ it('resolves, rejects replies while resolved and reopens with the original histo
   expect(row.mode).toBe('human');
   expect(
     (await service.messages(buyer.identity, row.id, 50)).items,
-  ).toHaveLength(4);
+  ).toHaveLength(start + 2);
 });
-it('delivers public replies through the existing notification outbox without emailing chat contents', async () => {
+it('delivers public replies through the existing notification outbox, quoting the reply but never internal notes', async () => {
   const buyer = await account(),
     agent = await account('support');
   let row = await create(buyer.identity);
   row = await service.action(agent.identity, row.id, action(row, 'claim'));
+  await service.send(agent.identity, row.id, {
+    text: 'Internal note never leaves the desk',
+    internal: true,
+    idempotencyKey: randomUUID(),
+  });
   const input = {
-    text: 'Sensitive public reply remains in the authenticated conversation',
+    text: 'Your parcel is ready at the Ikeja hub',
     idempotencyKey: randomUUID(),
   };
   await service.send(agent.identity, row.id, input);
@@ -515,7 +534,9 @@ it('delivers public replies through the existing notification outbox without ema
   expect(delivered.some((html) => html.includes('Open conversation'))).toBe(
     true,
   );
-  expect(delivered.join()).not.toContain(input.text);
+  // The owner brief (part 3a) asks for the reply in the email.
+  expect(delivered.join()).toContain(input.text);
+  expect(delivered.join()).not.toContain('Internal note never leaves');
 });
 it('supports staff-created conversations, validates buyer ownership and audits actions', async () => {
   const buyer = await account(),
