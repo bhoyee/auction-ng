@@ -10,17 +10,12 @@ import {
   nigerianPhoneSchema,
   requestCodeSchema,
 } from '../packages/shared/src/auth-schemas';
-import { decryptPii, encryptPii, hashPii } from '../apps/api/src/security/pii';
+import { decryptPii, hashPii } from '../apps/api/src/security/pii';
 
 const inbox = new Map<string, string>();
-/** "You already have an account" emails, by address. */
-const existsInbox = new Map<string, number>();
 const provider: EmailProvider = {
   async sendCode(email, code) {
     inbox.set(email, code);
-  },
-  async sendAccountExists(email) {
-    existsInbox.set(email, (existsInbox.get(email) ?? 0) + 1);
   },
 };
 let now = Date.now();
@@ -1301,39 +1296,13 @@ it('sends a new sign-up code without the form, once a minute, and the old code s
     await auth.db.authChallenge.findUnique({ where: { id: dead.challengeId } }),
   ).toBeNull();
 });
-it('answers a resend for an unknown, other-device or already-registered request the same way, with no email', async () => {
+it('answers a resend for an unknown or other-device request the same way, with no email', async () => {
   const before = inbox.size;
   const unknown = await auth.resendCode(
     { ...device, challengeId: randomUUID() },
     randomUUID(),
   );
   expect(unknown).toMatchObject({ expiresInSeconds: 300 });
-  // Sign-up for an email that already has an account: no code then or now.
-  const session = await login();
-  const taken = await auth.db.user.findUniqueOrThrow({
-    where: { id: session.user.id },
-  });
-  const takenEmail = decryptPii(
-    Buffer.from(taken.emailCiphertext ?? []),
-    'email',
-  );
-  inbox.delete(takenEmail);
-  const silent = await auth.requestCode(
-    { ...device, email: takenEmail, ...signup },
-    randomUUID(),
-  );
-  // Only the inbox owner learns why: an "already have an account" email,
-  // never a code, and the same answer shape as a new sign-up.
-  expect(inbox.has(takenEmail)).toBe(false);
-  expect(existsInbox.get(takenEmail)).toBe(1);
-  expect(Object.keys(silent).sort()).toEqual(Object.keys(unknown).sort());
-  now += 61_000;
-  const again = await auth.resendCode(
-    { ...device, challengeId: silent.challengeId },
-    randomUUID(),
-  );
-  expect(Object.keys(again).sort()).toEqual(Object.keys(unknown).sort());
-  expect(inbox.has(takenEmail)).toBe(false);
   // Someone else's device can't renew a real request.
   const address = email();
   const real = await auth.requestCode(
@@ -1398,46 +1367,54 @@ it('stops renewing a sign-in code once the password has changed', async () => {
   expect(inbox.has(address)).toBe(false);
 });
 
-it('tells a staff email nothing at buyer sign-up and swallows a failed notice', async () => {
-  const staffEmail = email();
-  await auth.db.user.create({
-    data: {
-      name: 'Staff Member',
-      role: 'support',
-      emailHash: hashPii(staffEmail, 'email'),
-      emailCiphertext: encryptPii(staffEmail, 'email'),
-    },
-  });
-  await auth.requestCode(
-    { ...device, email: staffEmail, ...signup },
-    randomUUID(),
-  );
-  expect(existsInbox.has(staffEmail)).toBe(false);
-  // A mail outage on the notice still gives the normal answer.
+it('tells a sign-up straight away when the email already has an account, and sends no code', async () => {
   const session = await login();
-  const buyer = await auth.db.user.findUniqueOrThrow({
+  const taken = await auth.db.user.findUniqueOrThrow({
     where: { id: session.user.id },
   });
-  const address = decryptPii(Buffer.from(buyer.emailCiphertext ?? []), 'email');
-  const original = provider.sendAccountExists;
-  provider.sendAccountExists = async () => {
-    throw new Error('mail down');
-  };
-  try {
-    await expect(
-      auth.requestCode({ ...device, email: address, ...signup }, randomUUID()),
-    ).resolves.toMatchObject({ expiresInSeconds: 300 });
-  } finally {
-    provider.sendAccountExists = original;
-  }
-});
-it('builds the already-have-an-account email with sign-in and reset links and no code', async () => {
-  const { accountExistsEmail } =
-    await import('../apps/api/src/auth/account-exists-email');
-  const mail = accountExistsEmail('https://giddydeal.ng/');
-  expect(mail.Subject).toBe('You already have a GiddyDeal account');
-  expect(mail.Text).toContain('https://giddydeal.ng/sign-in');
-  expect(mail.Text).toContain('https://giddydeal.ng/forgot-password');
-  expect(mail.HTML).toContain('href="https://giddydeal.ng/sign-in"');
-  expect(mail.Text).not.toMatch(/[0-9]{6}/);
+  const takenEmail = decryptPii(
+    Buffer.from(taken.emailCiphertext ?? []),
+    'email',
+  );
+  inbox.delete(takenEmail);
+  const before = await auth.db.authChallenge.count({
+    where: { emailHash: taken.emailHash ?? '' },
+  });
+  await expect(
+    auth.requestCode({ ...device, email: takenEmail, ...signup }, randomUUID()),
+  ).rejects.toMatchObject({
+    status: 409,
+    response: {
+      code: 'FIELD_ERROR',
+      field: 'email',
+      message:
+        'This email already has an account. Sign in or reset your password.',
+    },
+  });
+  expect(inbox.has(takenEmail)).toBe(false);
+  expect(
+    await auth.db.authChallenge.count({
+      where: { emailHash: taken.emailHash ?? '' },
+    }),
+  ).toBe(before);
+  // The typed client hands the message and field to the form.
+  const client = createAuthClient(baseUrl, {
+    ...device,
+    deviceId: randomUUID(),
+  });
+  await expect(
+    client.requestCode(
+      takenEmail,
+      password,
+      'signup',
+      'Someone',
+      '',
+      false,
+      phone(),
+    ),
+  ).rejects.toMatchObject({
+    status: 409,
+    code: 'FIELD_ERROR',
+    field: 'email',
+  });
 });

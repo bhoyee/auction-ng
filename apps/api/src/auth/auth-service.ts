@@ -42,8 +42,7 @@ import type { Prisma } from '../generated/prisma/client';
 import { decryptPii, encryptPii, hashPii } from '../security/pii';
 import { signInEmail, type EmailProvider } from './email-provider';
 import { createMailDelivery } from '../email/mail-delivery';
-import { buyerSiteOrigin, queueWelcomeEmail } from './welcome-queue';
-import { accountExistsEmail } from './account-exists-email';
+import { queueWelcomeEmail } from './welcome-queue';
 import type { z } from 'zod';
 import {
   hashStaffPassword as hashPassword,
@@ -86,6 +85,13 @@ export type SessionTokens = {
  * decision 2026-11-30): bidding, Buy Now, top-ups and withdrawals check
  * for an active account on their own paths.
  */
+const emailTaken = () =>
+  new ConflictException({
+    code: 'FIELD_ERROR',
+    field: 'email',
+    message:
+      'This email already has an account. Sign in or reset your password.',
+  });
 export const buyerCanSignIn = (user: { status: string }) =>
   user.status === 'active' || user.status === 'suspended';
 export class AuthService {
@@ -117,10 +123,6 @@ export class AuthService {
               sendCode: (email, code, purpose) =>
                 delivery
                   .send(email, signInEmail(code, purpose))
-                  .then(() => undefined),
-              sendAccountExists: (email) =>
-                delivery
-                  .send(email, accountExistsEmail(buyerSiteOrigin()))
                   .then(() => undefined),
             }
           : undefined;
@@ -335,10 +337,10 @@ export class AuthService {
         throw new UnauthorizedException('Invalid email or password.');
       passwordHash = encoded;
     } else if (input.purpose === 'signup') {
-      if (user) {
-        await this.tellOwner(provider, user, input.email);
-        return acknowledgement;
-      }
+      // Say so straight away rather than send a code (owner, 2026-12-06).
+      // Phone numbers already work this way, and password recovery already
+      // answers for unknown emails; the sign-up limits slow any probing.
+      if (user) throw emailTaken();
       // One account per phone number (owner, 2026-12-02).
       if (
         await this.db.user.findUnique({
@@ -411,6 +413,7 @@ export class AuthService {
       return true;
     });
     if (!issued) {
+      if (input.purpose === 'signup') throw emailTaken();
       if (input.purpose === 'reset')
         throw new BadRequestException(
           'No active buyer account was found for this email.',
@@ -521,24 +524,10 @@ export class AuthService {
     };
   }
   /**
-   * Sign-up with an email that already has a buyer account: tell the inbox
-   * owner instead of sending a code. Same screen for the requester; a mail
-   * failure is swallowed so it can't reveal anything either.
-   */
-  private async tellOwner(
-    provider: EmailProvider,
-    user: { role: string },
-    email: string,
-  ) {
-    if (user.role !== 'buyer' || !provider.sendAccountExists) return;
-    await provider.sendAccountExists(email).catch(() => undefined);
-  }
-  /**
    * "Send a new code": retires the open code request and issues a fresh one
    * with the same details (stored password hash, name, phone), so the buyer
    * stays on the code step. An unknown, used or other-device request gets the
-   * same answer with a dead id, exactly as a sign-up for an email that already
-   * has an account does, so this reveals nothing about who is registered.
+   * same answer with a dead id and no email.
    */
   async resendCode(input: ResendCodeInput, ip: string) {
     const provider = this.enabled();
@@ -625,16 +614,7 @@ export class AuthService {
       });
       return true;
     });
-    if (!issued) {
-      if (old.purpose === 'signup') {
-        const owner = await this.db.user.findUnique({
-          where: { emailHash: old.emailHash },
-          select: { role: true },
-        });
-        if (owner) await this.tellOwner(provider, owner, email);
-      }
-      return acknowledgement;
-    }
+    if (!issued) return acknowledgement;
     try {
       await provider.sendCode(
         email,

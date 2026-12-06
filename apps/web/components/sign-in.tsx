@@ -51,9 +51,14 @@ export function SignIn({
   const phoneError = touched.phone
     ? (phoneFieldProblem(phone) ?? undefined)
     : undefined;
-  const emailError = touched.email
-    ? (emailFieldProblem(email) ?? undefined)
-    : undefined;
+  // Set when sign-up finds the email already has an account; shown under the
+  // field until the email is changed.
+  const [takenEmail, setTakenEmail] = useState('');
+  const emailError =
+    (touched.email ? emailFieldProblem(email) : null) ??
+    (takenEmail && takenEmail === email.trim()
+      ? 'This email already has an account.'
+      : undefined);
   const dismissError = useCallback(() => setError(''), []);
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get('expired') === '1')
@@ -206,6 +211,7 @@ export function SignIn({
         error.code === 'FIELD_ERROR' &&
         error.detail
       ) {
+        if (error.field === 'email') setTakenEmail(email.trim());
         showError(error.detail);
         return;
       }
@@ -252,7 +258,7 @@ export function SignIn({
               ? forgot
                 ? `Enter the six-digit code sent to ${email}. It expires in five minutes.`
                 : signup
-                  ? `If this email is available, a code will arrive at ${email}. If you already have an account, sign in instead.`
+                  ? `Enter the six-digit code sent to ${email}. It expires in five minutes.`
                   : `Enter the six-digit code sent to ${email}. It expires in five minutes.`
               : forgot
                 ? 'Use your verified email to reset your password, or set your first password if you already have an account.'
@@ -364,6 +370,20 @@ export function SignIn({
                   error={emailError}
                   required
                 />
+                {signup && takenEmail !== '' && takenEmail === email.trim() && (
+                  <p className="agn-hint">
+                    <a
+                      className="agn-auth-inline-link"
+                      href={`/sign-in?${new URLSearchParams({ next: next() })}`}
+                    >
+                      Sign in
+                    </a>{' '}
+                    or{' '}
+                    <a className="agn-auth-inline-link" href="/forgot-password">
+                      reset your password
+                    </a>
+                  </p>
+                )}
               </>
             )}
             {factorStep && (

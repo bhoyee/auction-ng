@@ -187,9 +187,14 @@ export default function AuthScreen() {
   const phoneError = touched.phone
     ? (phoneFieldProblem(phone) ?? undefined)
     : undefined;
-  const emailError = touched.email
-    ? (emailFieldProblem(email) ?? undefined)
-    : undefined;
+  // Set when sign-up finds the email already has an account; shown under the
+  // field until the email is changed.
+  const [takenEmail, setTakenEmail] = useState('');
+  const emailError =
+    (touched.email ? emailFieldProblem(email) : null) ??
+    (mode === 'signup' && takenEmail && takenEmail === email.trim()
+      ? 'This email already has an account. Use Sign in above, or Forgot password.'
+      : undefined);
   async function submit() {
     if (busy || !ready) return;
     setTouched({ phone: true, email: true });
@@ -281,7 +286,13 @@ export default function AuthScreen() {
             ? 'Check your authenticator or recovery code.'
             : 'Enter your authenticator code to finish signing in.',
         );
-      } else
+      } else {
+        if (
+          cause instanceof ApiError &&
+          cause.code === 'FIELD_ERROR' &&
+          cause.field === 'email'
+        )
+          setTakenEmail(email.trim());
         setError(
           cause instanceof ApiError
             ? cause.code === 'FIELD_ERROR' && cause.detail
@@ -297,6 +308,7 @@ export default function AuthScreen() {
               ? cause.message
               : 'Something went wrong. Retry.',
         );
+      }
     } finally {
       setBusy(false);
     }
