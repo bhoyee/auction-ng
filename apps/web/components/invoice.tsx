@@ -15,6 +15,7 @@ import { BuyerPage } from '@auction-ng/ui/web/buyer-page';
 import { EmptyState } from '@auction-ng/ui/web/empty-state';
 import { ErrorState } from '@auction-ng/ui/web/error-state';
 import { InvoiceFiles } from './invoice-files';
+import { OrderHelp } from './order-help';
 import { apiUrl, useBuyer } from '../lib/session';
 import { usePrivateRead } from '../lib/private-read';
 import { WalletNotice } from '@auction-ng/ui/web/wallet-workspace';
@@ -52,6 +53,7 @@ export function Invoice({ id, pass = false }: { id: string; pass?: boolean }) {
             buyer={tokens?.user}
             showPass={!pass}
           />
+          {!pass && <OrderHelp id={id} number={data.number} />}
           {pass &&
             (data.status === 'paid' ? (
               <PickupCode id={id} />

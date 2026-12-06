@@ -47,6 +47,7 @@ import {
   bidCancellationStateSchema,
   supportCardsSchema,
   supportAssistantGreetingSchema,
+  supportHomeSchema,
   supportChatStatusSchema,
   supportRatingInputSchema,
   supportMessageEditSchema,
@@ -358,6 +359,17 @@ export class SupportController {
   @ApiOkResponse({ schema: schema(supportAssistantGreetingSchema) })
   async greeting(@Req() req: AuthRequest) {
     return this.service.assistantGreeting(await this.owner(req));
+  }
+  @Get('home')
+  @Roles('buyer')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary:
+      'Your Help home: your latest conversations with the last message and unread replies, the typical reply time and when a person will reply outside support hours.',
+  })
+  @ApiOkResponse({ schema: schema(supportHomeSchema) })
+  async home(@Req() req: AuthRequest) {
+    return this.service.home(await this.owner(req));
   }
   @Get('conversations/:id/status')
   @Header('Cache-Control', 'no-store')

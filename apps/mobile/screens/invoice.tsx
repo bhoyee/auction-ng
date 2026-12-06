@@ -14,6 +14,8 @@ import { useLiveRead } from '../lib/live-read';
 import { useSession } from '../lib/session';
 import { apiUrl } from '../lib/config';
 import { invoiceDocument, invoiceSummary } from '../lib/invoice-document';
+import { supportOrderDraft } from '../lib/support-chat';
+import { supportStyles as st } from '../components/ui/support-styles';
 import logo from '../assets/giddydeal-logo.png';
 
 export default function InvoiceScreen() {
@@ -203,6 +205,25 @@ export default function InvoiceScreen() {
                   View collection options
                 </Button>
               )}
+            </View>
+            <View style={st.orderHelp}>
+              <Body style={s.title}>Need help with this order?</Body>
+              <Body tone="secondary">
+                Chat with us about {item.number}. We’ll see the order straight
+                away.
+              </Body>
+              <Button
+                fullWidth
+                variant="secondary"
+                onPress={() =>
+                  router.push({
+                    pathname: '/support',
+                    params: { draft: supportOrderDraft(item.number, item.id) },
+                  })
+                }
+              >
+                Chat about this order
+              </Button>
             </View>
             <Button
               fullWidth

@@ -2,15 +2,14 @@
 import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { usePathname } from 'next/navigation';
-import { Button } from '@auction-ng/ui/web/button';
-import { Headphones, Minus, X } from '@auction-ng/ui/web/icons';
+import { Headphones } from '@auction-ng/ui/web/icons';
 import { useBuyer } from '../lib/session';
 
 const Chat = dynamic(
-  () => import('./customer-service').then((module) => module.BuyerSupport),
+  () => import('./buyer-help').then((module) => module.BuyerHelp),
   {
     ssr: false,
-    loading: () => <p role="status">Opening your conversations…</p>,
+    loading: () => <p role="status">Opening help…</p>,
   },
 );
 
@@ -26,9 +25,11 @@ function SignedInSupport({ userId }: { userId: string }) {
   const [mounted, setMounted] = useState(false);
   const [conversation, setConversation] = useState('');
   const [newRequest, setNewRequest] = useState(0);
+  const [draft, setDraft] = useState('');
   const panel = useRef<HTMLElement>(null);
   const launcher = useRef<HTMLButtonElement>(null);
-  function open(id?: string) {
+  function open(id?: string, text = '') {
+    setDraft(text);
     if (id === '') setNewRequest((value) => value + 1);
     if (id !== undefined) setConversation(id);
     setMounted(true);
@@ -50,7 +51,12 @@ function SignedInSupport({ userId }: { userId: string }) {
         typeof detail.conversation === 'string' &&
         (!detail.conversation || /^[a-f0-9-]{36}$/i.test(detail.conversation))
       )
-        open(detail.conversation);
+        open(
+          detail.conversation,
+          'draft' in detail && typeof detail.draft === 'string'
+            ? detail.draft.slice(0, 400)
+            : '',
+        );
     };
     window.addEventListener('auction-ng-open-support', receive);
     return () => window.removeEventListener('auction-ng-open-support', receive);
@@ -58,7 +64,14 @@ function SignedInSupport({ userId }: { userId: string }) {
   useEffect(() => {
     if (visible) panel.current?.focus();
   }, [visible]);
-  if (['/sign-in', '/sign-up', '/forgot-password'].includes(pathname))
+  // Not on sign-in pages, while a payment is being confirmed, or on the
+  // Customer service page, which already shows the same chat.
+  if (
+    ['/sign-in', '/sign-up', '/forgot-password', '/customer-service'].includes(
+      pathname,
+    ) ||
+    pathname.startsWith('/payments/')
+  )
     return null;
   return (
     <>
@@ -93,24 +106,14 @@ function SignedInSupport({ userId }: { userId: string }) {
             }
           }}
         >
-          <header className="agn-support-popup-heading">
-            <Headphones size={22} aria-hidden="true" />
-            <div>
-              <strong>GiddyDeal support</strong>
-              <span>Guided help and our support team</span>
-            </div>
-            <Button variant="ghost" onClick={close} aria-label="Minimise chat">
-              <Minus size={20} />
-            </Button>
-            <Button variant="ghost" onClick={close} aria-label="Close chat">
-              <X size={20} />
-            </Button>
-          </header>
           <div className="agn-support-popup-body">
             <Chat
               key={userId + ':' + conversation + ':' + newRequest}
+              popup
               initialId={conversation}
               startNew={!conversation && newRequest > 0}
+              draft={draft}
+              onClose={close}
             />
           </div>
         </section>
