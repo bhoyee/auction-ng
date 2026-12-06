@@ -539,6 +539,7 @@ export function SupportInbox({
             <TicketThread
               detail={d}
               client={chat}
+              tickets={tickets}
               version={threadVersion}
               me={me}
               typing={live.typing[d.ticket.id] ?? []}

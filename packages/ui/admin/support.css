@@ -1564,3 +1564,573 @@
   font: inherit;
   font-size: 11px;
 }
+
+/* Part 2b (2026-12-06): links, cards, files, edits and the composer tools. */
+.lv-sp-bubble a,
+.lv-sp-note a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.lv-sp-link-site {
+  opacity: 0.75;
+  font-size: 12px;
+}
+.lv-sp-num {
+  font-variant-numeric: tabular-nums;
+}
+.lv-sp-cards {
+  display: grid;
+  gap: 6px;
+  width: min(340px, 100%);
+}
+.lv-sp-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control, 8px);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  text-decoration: none;
+  transition: box-shadow 150ms ease;
+}
+a.lv-sp-card:hover {
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--color-ink) 10%, transparent);
+}
+a.lv-sp-card:focus-visible {
+  outline: 2px solid var(--color-indigo-700);
+  outline-offset: 2px;
+}
+.lv-sp-card.is-loading {
+  background: var(--color-canvas);
+}
+.lv-sp-card.is-missing {
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
+.lv-sp-card-photo,
+.lv-sp-card-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 4px;
+  background: var(--color-canvas);
+  color: var(--color-indigo-900);
+  object-fit: cover;
+}
+.lv-sp-card-body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 18px;
+}
+.lv-sp-card-body b {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lv-sp-card-meta {
+  color: var(--color-slate-600);
+}
+.lv-sp-card-status {
+  font-weight: 600;
+}
+.lv-sp-card-status[data-position='winning'],
+.lv-sp-card-status[data-position='won'] {
+  color: var(--color-win-600);
+}
+.lv-sp-card-status[data-position='outbid'],
+.lv-sp-card-status[data-position='lost'] {
+  color: var(--color-outbid-600);
+}
+.lv-sp-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lv-sp-files:empty {
+  display: none;
+}
+.lv-sp-image-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+.lv-sp-image-button:focus-visible {
+  outline: 2px solid var(--color-indigo-700);
+  outline-offset: 2px;
+  border-radius: var(--radius-control, 8px);
+}
+.lv-sp-image.is-failed {
+  display: grid;
+  place-items: center;
+  height: 64px;
+  background: var(--color-canvas);
+  color: var(--color-slate-600);
+  font-size: 12px;
+}
+.lv-sp-viewer {
+  display: block;
+  max-width: 100%;
+  max-height: 80vh;
+  margin: 0 auto;
+}
+.lv-sp-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  max-width: 280px;
+  margin-top: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control, 8px);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lv-sp-file span {
+  display: grid;
+  min-width: 0;
+  font-size: 13px;
+}
+.lv-sp-file b {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lv-sp-file small {
+  color: var(--color-slate-600);
+}
+.lv-sp-deleted {
+  font-style: italic;
+  opacity: 0.8;
+}
+.lv-sp-own-tools {
+  display: inline-flex;
+  gap: 2px;
+}
+.lv-sp-own-tools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-slate-600);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.lv-sp-own-tools button:hover,
+.lv-sp-own-tools button:focus-visible {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
+.lv-sp-edit {
+  display: grid;
+  gap: 8px;
+  min-width: min(320px, 70vw);
+}
+.lv-sp-edit textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control, 8px);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 14px;
+}
+.lv-sp-edit > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lv-sp-edit p {
+  margin: 0;
+}
+.lv-sp-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.lv-sp-suggest > span {
+  color: var(--color-slate-600);
+  font-size: 12px;
+}
+.lv-sp-suggest button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-indigo-900);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.lv-sp-suggest button:hover {
+  border-color: var(--color-indigo-700);
+}
+.lv-sp-box {
+  position: relative;
+}
+.lv-sp-outbox {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 4px 14px;
+  list-style: none;
+}
+.lv-sp-outbox li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  padding: 4px 4px 4px 6px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control, 8px);
+  background: var(--color-surface);
+  font-size: 12px;
+}
+.lv-sp-outbox img {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+.lv-sp-outbox span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lv-sp-outbox button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-slate-600);
+  cursor: pointer;
+}
+.lv-sp-tools {
+  display: flex;
+  gap: 2px;
+}
+.lv-sp-tools button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: var(--radius-control, 8px);
+  background: transparent;
+  color: var(--color-slate-600);
+  cursor: pointer;
+}
+.lv-sp-tools button:hover,
+.lv-sp-tools button[aria-expanded='true'] {
+  background: var(--color-canvas);
+  color: var(--color-indigo-900);
+}
+.lv-sp-tools button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.lv-sp-tools {
+  flex: 1;
+}
+.lv-sp-hint {
+  color: var(--color-slate-600);
+  font-size: 12px;
+}
+.lv-sp-send {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+.lv-sp-send-more {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 36px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control, 8px);
+  background: var(--color-surface);
+  color: var(--color-indigo-900);
+  cursor: pointer;
+}
+.lv-sp-send-more:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.lv-sp-pop {
+  position: absolute;
+  z-index: 5;
+  bottom: calc(100% + 6px);
+  left: 8px;
+  display: grid;
+  gap: 2px;
+  width: min(380px, calc(100% - 16px));
+  max-height: 300px;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card, 12px);
+  background: var(--color-surface);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--color-ink) 14%, transparent);
+}
+.lv-sp-pop p {
+  margin: 0;
+  padding: 8px;
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
+.lv-sp-replies button,
+.lv-sp-links li button {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-control, 8px);
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lv-sp-replies button:hover,
+.lv-sp-replies button:focus-visible,
+.lv-sp-links li button:hover,
+.lv-sp-links li button:focus-visible {
+  background: var(--color-indigo-50);
+  outline: 0;
+}
+.lv-sp-replies b,
+.lv-sp-links b {
+  font-size: 14px;
+  font-weight: 600;
+}
+.lv-sp-replies span {
+  overflow: hidden;
+  color: var(--color-slate-600);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lv-sp-replies small,
+.lv-sp-links small {
+  color: var(--color-slate-600);
+  font-size: 12px;
+}
+.lv-sp-links input {
+  min-height: 40px;
+  margin-bottom: 4px;
+  padding: 0 10px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control, 8px);
+  font: inherit;
+  font-size: 14px;
+}
+.lv-sp-links ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lv-sp-emoji {
+  grid-template-columns: repeat(8, 1fr);
+  width: min(320px, calc(100% - 16px));
+}
+.lv-sp-emoji button {
+  height: 36px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  font-size: 20px;
+  cursor: pointer;
+}
+.lv-sp-emoji button:hover,
+.lv-sp-emoji button:focus-visible {
+  background: var(--color-canvas);
+}
+.lv-sp-send-menu {
+  right: 0;
+  left: auto;
+  width: 240px;
+}
+.lv-sp-send-menu button {
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-control, 8px);
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.lv-sp-send-menu button:hover,
+.lv-sp-send-menu button:focus-visible {
+  background: var(--color-indigo-50);
+}
+.lv-sp-warn {
+  margin: 0;
+  color: color-mix(in srgb, var(--color-chart-amber) 60%, var(--color-ink));
+  font-size: 13px;
+}
+
+/* Saved replies page */
+.lv-sp-replies-page {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card, 12px);
+  background: var(--color-surface);
+}
+.lv-sp-replies-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.lv-sp-replies-head p {
+  margin: 0;
+  max-width: 640px;
+  color: var(--color-slate-600);
+  font-size: 14px;
+}
+.lv-sp-replies-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.lv-sp-replies-tools .lv-sp-search {
+  max-width: 360px;
+}
+.lv-sp-reply-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lv-sp-reply-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 0;
+  border-top: 1px solid var(--color-line);
+}
+.lv-sp-reply-main {
+  display: grid;
+  flex: 1 1 320px;
+  gap: 4px;
+  min-width: 0;
+}
+.lv-sp-reply-main b {
+  font-size: 15px;
+}
+.lv-sp-reply-main p {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--color-ink);
+  font-size: 14px;
+  white-space: pre-wrap;
+}
+.lv-sp-reply-main small {
+  color: var(--color-slate-600);
+  font-size: 12px;
+}
+.lv-sp-reply-actions {
+  display: flex;
+  gap: 6px;
+}
+.lv-sp-placeholders {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.lv-sp-placeholders span {
+  color: var(--color-slate-600);
+}
+.lv-sp-placeholders button {
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--color-line);
+  border-radius: 4px;
+  background: var(--color-surface);
+  color: var(--color-indigo-900);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.lv-sp-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 14px;
+}
+.lv-sp-check input {
+  width: 18px;
+  height: 18px;
+}
+.lv-sp-preview {
+  padding: 10px 12px;
+  border-radius: var(--radius-control, 8px);
+  background: var(--color-canvas);
+  font-size: 14px;
+}
+.lv-sp-preview p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+@media (max-width: 640px) {
+  .lv-sp-box-foot {
+    flex-wrap: wrap;
+  }
+  .lv-sp-hint {
+    display: none;
+  }
+  .lv-sp-reply-actions {
+    width: 100%;
+  }
+}

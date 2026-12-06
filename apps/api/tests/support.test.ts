@@ -367,9 +367,9 @@ it('keeps buyer conversations, internal notes and internal attachments private',
   await expect(service.attachment(other.identity, id)).rejects.toMatchObject({
     status: 404,
   });
-  expect((await service.attachment(agent.identity, id)).length).toBeGreaterThan(
-    0,
-  );
+  expect(
+    (await service.attachment(agent.identity, id)).bytes.length,
+  ).toBeGreaterThan(0);
 });
 it('offers guided approved answers, preserves messages at handoff and stops assistant replies after takeover', async () => {
   const buyer = await account(),
@@ -586,8 +586,11 @@ it('checks image contents, strips metadata and serves public attachments only to
   ).items.flatMap((message) => message.attachments)[0];
   if (!file) throw Error('No image');
   expect(
-    (await sharp(await service.attachment(buyer.identity, file.id)).metadata())
-      .format,
+    (
+      await sharp(
+        (await service.attachment(buyer.identity, file.id)).bytes,
+      ).metadata()
+    ).format,
   ).toBe('webp');
   await expect(
     service.attachment(other.identity, file.id),
@@ -744,7 +747,7 @@ it('uses encrypted private R2 objects when storage is configured and never write
   expect(
     (
       await sharp(
-        await support.attachment(f.identity, attachment.id),
+        (await support.attachment(f.identity, attachment.id)).bytes,
       ).metadata()
     ).format,
   ).toBe('webp');

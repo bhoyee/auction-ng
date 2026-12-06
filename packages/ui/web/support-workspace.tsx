@@ -28,6 +28,7 @@ import {
   type SupportAction,
   type SupportListInput,
 } from '@auction-ng/shared/support-schemas';
+import { compressSupportImage, saveSupportFile } from './support-files';
 import { Button } from './button';
 import { Input } from './input';
 import { Textarea } from './textarea';
@@ -74,33 +75,31 @@ const conversationTime = new Intl.DateTimeFormat('en-NG', {
   minute: '2-digit',
   hourCycle: 'h23',
 });
-async function compress(
-  file: File,
-): Promise<{ mime: 'image/jpeg'; data: string }> {
-  if (
-    !['image/png', 'image/jpeg', 'image/webp'].includes(file.type) ||
-    file.size > 8000000
-  )
-    throw Error('Choose a JPEG, PNG or WebP image smaller than 8 MB.');
-  const bitmap = await createImageBitmap(file);
-  try {
-    const scale = Math.min(1, 1400 / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    const context = canvas.getContext('2d');
-    if (!context) throw Error('Image processing unavailable');
-    context.fillStyle = 'white';
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    for (const quality of [0.8, 0.6, 0.4]) {
-      const data = canvas.toDataURL('image/jpeg', quality).split(',')[1];
-      if (data && data.length <= 390000) return { mime: 'image/jpeg', data };
-    }
-    throw Error('This image is too detailed. Crop it and try again.');
-  } finally {
-    bitmap.close();
-  }
+const compress = compressSupportImage;
+function PrivateFile({
+  id,
+  name,
+  client,
+}: {
+  id: string;
+  name: string;
+  client: SupportClient;
+}) {
+  const [error, setError] = useState(false);
+  return (
+    <button
+      type="button"
+      className="agn-support-attachment"
+      onClick={() =>
+        void client
+          .attachment(id)
+          .then((blob) => saveSupportFile(blob, name))
+          .catch(() => setError(true))
+      }
+    >
+      {error ? 'Download failed. Try again.' : `Download ${name}`}
+    </button>
+  );
 }
 function PrivateImage({ id, client }: { id: string; client: SupportClient }) {
   const [url, setUrl] = useState(''),
@@ -813,16 +812,34 @@ export function SupportWorkspace({
                         {date(message.createdAt)}
                       </time>
                     </header>
-                    <p>{message.text}</p>
+                    <p>
+                      {message.deleted ? (
+                        <em>Message deleted</em>
+                      ) : (
+                        message.text
+                      )}
+                      {message.editedAt && !message.deleted && (
+                        <small> (edited)</small>
+                      )}
+                    </p>
                     {message.attachments.length > 0 && (
                       <div className="agn-support-files">
-                        {message.attachments.map((file) => (
-                          <PrivateImage
-                            key={file.id}
-                            id={file.id}
-                            client={client}
-                          />
-                        ))}
+                        {message.attachments.map((file) =>
+                          file.mime === 'application/pdf' ? (
+                            <PrivateFile
+                              key={file.id}
+                              id={file.id}
+                              name={file.name ?? 'document.pdf'}
+                              client={client}
+                            />
+                          ) : (
+                            <PrivateImage
+                              key={file.id}
+                              id={file.id}
+                              client={client}
+                            />
+                          ),
+                        )}
                       </div>
                     )}
                   </article>

@@ -407,3 +407,144 @@ test('shows the buyer typing and seeing replies, and tells them when staff type'
   await expect.poll(() => page.url()).not.toBe(before);
   expect(problems).toEqual([]);
 });
+
+// Part 2b (2026-12-06): saved replies with "/", insert link (card), emoji,
+// a PDF, "Send and set Waiting on buyer", a five-minute edit and delete, and
+// the Saved replies page.
+test('the composer: saved reply, link card, emoji, PDF, send and wait, edit and delete', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const session = sessions.support;
+  const saved = await fetch(api + '/admin/support/saved-replies', {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${session.token}`,
+      'x-device-id': session.device,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({
+      title: 'Transfer received',
+      body: 'Hi {first_name}, we found your transfer. Your pickup slot is {pickup_slot}.',
+      categoryKey: 'topup',
+    }),
+  });
+  expect(saved.status).toBe(200);
+  const problems = await open(
+    page,
+    '/?section=support&conversation=' + tickets.kelechi,
+  );
+  const main = page.getByRole('region', { name: 'Conversation' });
+  await expect(
+    main.getByText('Will my bid on the Tecno still count?', { exact: false }),
+  ).toBeVisible();
+  const box = main.getByRole('textbox', { name: 'Reply to Kelechi Uba' });
+
+  // "/" finds the saved reply and fills in the buyer's name.
+  await box.fill('/trans');
+  const options = main.getByRole('listbox', { name: 'Saved replies' });
+  await expect(
+    options.getByRole('option', { name: /Transfer received/ }),
+  ).toBeVisible();
+  await box.press('Enter');
+  await expect(box).toHaveValue(
+    'Hi Kelechi, we found your transfer. Your pickup slot is {pickup_slot}.',
+  );
+  // What the ticket doesn't know must be filled in before sending.
+  await expect(
+    main.getByText('Fill in {pickup_slot} before sending.'),
+  ).toBeVisible();
+  await expect(
+    main.getByRole('button', { name: 'Send', exact: true }),
+  ).toBeDisabled();
+  await box.fill(
+    'Hi Kelechi, we found your transfer. Your pickup slot is Saturday 10:00. ',
+  );
+
+  // Insert a link to the buyer's wallet: it shows as a card.
+  await main.getByRole('button', { name: /Insert a link/ }).click();
+  const links = main.getByRole('dialog', { name: 'Insert link' });
+  await links.getByRole('button', { name: /Wallet/ }).click();
+  await expect(box).toHaveValue(/http:\/\/localhost:3300\/wallet $/);
+  await main.getByRole('button', { name: 'Insert emoji' }).click();
+  await main
+    .getByRole('dialog', { name: 'Emoji' })
+    .getByRole('button', { name: '👍' })
+    .click();
+  await expect(box).toHaveValue(/👍$/);
+
+  // A PDF goes with it.
+  await main.locator('input[type=file]').setInputFiles({
+    name: 'receipt.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from(
+      '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n',
+      'latin1',
+    ),
+  });
+  await expect(main.getByRole('list', { name: 'Files to send' })).toContainText(
+    'receipt.pdf',
+  );
+  await shot(page, 'admin-support-composer-1440');
+
+  await main.getByRole('button', { name: 'More ways to send' }).click();
+  await main
+    .getByRole('menuitem', { name: 'Send and set Waiting on buyer' })
+    .click();
+  const sent = main.locator('.lv-sp-msg[data-side="out"]').last();
+  await expect(sent.getByText(/we found your transfer/)).toBeVisible();
+  await expect(sent.getByText('Buyer’s wallet')).toBeVisible();
+  await expect(
+    sent.getByRole('button', { name: /receipt\.pdf/ }),
+  ).toBeVisible();
+  await expect(box).toHaveValue('');
+  const side = page.getByRole('complementary', { name: 'Buyer and ticket' });
+  await expect(side.getByRole('combobox', { name: 'Status' })).toHaveValue(
+    'waiting_buyer',
+  );
+  await shot(page, 'admin-support-card-1440');
+
+  // Five minutes to fix it, then remove it.
+  await sent.getByRole('button', { name: 'Edit' }).click();
+  const edit = main.getByRole('textbox', { name: 'Change your message' });
+  await edit.fill(
+    'Hi Kelechi, we found your transfer. Your pickup slot is Saturday 11:00.',
+  );
+  await main.getByRole('button', { name: 'Save change' }).click();
+  await expect(sent.getByText(/Saturday 11:00/)).toBeVisible();
+  await expect(sent.getByText(/· edited/)).toBeVisible();
+  await sent.getByRole('button', { name: 'Delete' }).click();
+  await main.getByRole('button', { name: 'Delete message' }).click();
+  await expect(sent.getByText('Message deleted')).toBeVisible();
+  await expect(sent.getByText('Buyer’s wallet')).toHaveCount(0);
+
+  await page.setViewportSize({ width: 390, height: 900 });
+  await shot(page, 'admin-support-composer-390');
+  await page.setViewportSize({ width: 1440, height: 1000 });
+
+  // The Saved replies page.
+  await page.goto(staffUrl + '/?section=support&view=replies');
+  await expect(
+    page.getByRole('heading', { name: 'Saved replies', level: 1 }),
+  ).toBeVisible();
+  const list = page.locator('.lv-sp-reply-list');
+  await expect(list.getByText('Transfer received')).toBeVisible();
+  await expect(list.getByText(/Only me · Top-up/)).toBeVisible();
+  await page.getByRole('button', { name: 'New saved reply' }).click();
+  const form = page.getByRole('dialog', { name: 'New saved reply' });
+  await form.getByLabel('Title').fill('Pickup hours');
+  await form
+    .getByLabel('Reply')
+    .fill('Hi {first_name}, pickup is open 9am to 5pm.');
+  await expect(
+    form.getByText('Hi Adaeze, pickup is open 9am to 5pm.'),
+  ).toBeVisible();
+  // Agents can't share with the team; that's for leads.
+  await expect(form.getByText('Share with the support team')).toHaveCount(0);
+  await form.getByRole('button', { name: 'Save reply' }).click();
+  await expect(list.getByText('Pickup hours')).toBeVisible();
+  await shot(page, 'admin-saved-replies-1440');
+  await page.setViewportSize({ width: 390, height: 900 });
+  await shot(page, 'admin-saved-replies-390');
+  expect(problems).toEqual([]);
+});

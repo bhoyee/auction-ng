@@ -1,6 +1,14 @@
 import { z } from 'zod';
 import { SUPPORT_PRESENCE_WATCH_MAX } from './support-live';
 import {
+  SUPPORT_MAX_CARDS,
+  SUPPORT_MAX_FILES,
+  SUPPORT_MESSAGE_FILES_MAX_BYTES,
+  SUPPORT_PDF_MAX_BYTES,
+  SUPPORT_PDF_NAME_MAX,
+  supportCardForPath,
+} from './support-composer';
+import {
   LIVE_BID_COMMITMENT_NOTICE,
   bidCancellationRequestSchema,
   bidCancellationStateSchema,
@@ -54,10 +62,10 @@ export const supportRules = {
   pageSize: 10,
   maxPageSize: 50,
   maxText: 4000,
-  maxImages: 2,
+  maxImages: 3,
   maxImageBytes: 300000,
   maxStoredImageBytes: 220000,
-  maxConversationImages: 20,
+  maxConversationImages: 30,
   maxMessages: 1000,
   presenceMs: 60000,
 } as const;
@@ -136,6 +144,27 @@ export const supportImageInputSchema = z
       .regex(/^[A-Za-z0-9+/]+={0,2}$/),
   })
   .strict();
+/** A PDF (part 2b): checked by its signature on the server, always downloaded. */
+export const supportFileInputSchema = z
+  .object({
+    mime: z.literal('application/pdf'),
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(SUPPORT_PDF_NAME_MAX)
+      .refine(
+        (name) =>
+          !/[\\/:*?"<>|]/.test(name) &&
+          [...name].every((c) => c.charCodeAt(0) >= 32),
+        'Rename the file without \\ / : * ? " < > |.',
+      ),
+    data: z
+      .string()
+      .max(Math.ceil(SUPPORT_PDF_MAX_BYTES / 3) * 4)
+      .regex(/^[A-Za-z0-9+/]+={0,2}$/),
+  })
+  .strict();
 export const supportMessageInputSchema = z
   .object({
     text: z.string().trim().max(supportRules.maxText),
@@ -143,15 +172,36 @@ export const supportMessageInputSchema = z
       .array(supportImageInputSchema)
       .max(supportRules.maxImages)
       .default([]),
+    files: z.array(supportFileInputSchema).max(SUPPORT_MAX_FILES).default([]),
     internal: z.boolean().default(false),
     faqId: supportFaqIdSchema.optional(),
     idempotencyKey: z.uuid(),
   })
   .strict()
   .refine(
-    (v) => v.text.length > 0 || v.images.length > 0 || !!v.faqId,
-    'Enter a message or add an image.',
+    (v) =>
+      v.text.length > 0 ||
+      v.images.length > 0 ||
+      v.files.length > 0 ||
+      !!v.faqId,
+    'Enter a message or add a file.',
+  )
+  .refine((v) => v.images.length + v.files.length <= SUPPORT_MAX_FILES, {
+    message: `Attach up to ${SUPPORT_MAX_FILES} files to one message.`,
+  })
+  .refine(
+    (v) =>
+      [...v.images, ...v.files].reduce((n, f) => n + f.data.length, 0) <=
+      Math.ceil(SUPPORT_MESSAGE_FILES_MAX_BYTES / 3) * 4,
+    { message: 'Files on one message must add up to less than 5 MB.' },
   );
+/** Staff change their own message within five minutes, or remove it. */
+export const supportMessageEditSchema = z.union([
+  z
+    .object({ text: z.string().trim().min(1).max(supportRules.maxText) })
+    .strict(),
+  z.object({ delete: z.literal(true) }).strict(),
+]);
 export const supportActionSchema = z
   .object({
     action: z.enum(['handoff', 'claim', 'release', 'resolve', 'reopen']),
@@ -180,10 +230,24 @@ export const supportMessagesInputSchema = supportListInputSchema
 export const supportAttachmentSchema = z
   .object({
     id: z.uuid(),
-    mime: z.literal('image/webp'),
+    mime: z.enum(['image/webp', 'application/pdf']),
     bytes: z.number().int().positive(),
+    /** PDFs only. */
+    name: z.string().nullable().default(null),
+    /** Images with a small preview to show in the chat. */
+    thumb: z.boolean().default(false),
   })
   .strict();
+const lotNumberRef = z
+  .string()
+  .regex(/^(?:LOT|DEMO|DEMO-PREVIEW)-[A-Z0-9]{4,16}$/);
+export const supportCardRefSchema = z.discriminatedUnion('type', [
+  z
+    .object({ type: z.literal('lot'), ref: z.union([z.uuid(), lotNumberRef]) })
+    .strict(),
+  z.object({ type: z.literal('invoice'), ref: z.uuid() }).strict(),
+  z.object({ type: z.literal('wallet'), ref: z.literal('me') }).strict(),
+]);
 export const supportMessageSchema = z
   .object({
     id: z.uuid(),
@@ -194,6 +258,12 @@ export const supportMessageSchema = z
     createdAt: z.iso.datetime(),
     attachments: z.array(supportAttachmentSchema),
     sequence: z.number().int().nonnegative(),
+    /** Part 2b: edited or deleted staff messages, and our own link cards. */
+    editedAt: z.iso.datetime().nullable().default(null),
+    deleted: z.boolean().default(false),
+    cards: z.array(supportCardRefSchema).max(SUPPORT_MAX_CARDS).default([]),
+    /** Set for your own staff message while you may still change it. */
+    editableUntil: z.iso.datetime().nullable().default(null),
   })
   .strict();
 export const supportPageSchema = z
@@ -308,3 +378,181 @@ export type SupportTypingInput = z.input<typeof supportTypingInputSchema>;
 export type SupportLiveAccess = z.infer<typeof supportLiveAccessSchema>;
 export type SupportPresenceEvent = z.infer<typeof supportPresenceEventSchema>;
 export type SupportChangeType = z.infer<typeof supportChangeTypeSchema>;
+
+// ── Cards, saved replies and link search (support part 2b, 2026-12-06) ───
+/** `refs=lot:LOT-AB12CD,invoice:<id>,wallet:me`, at most five. */
+export const supportCardsInputSchema = z
+  .object({
+    refs: z
+      .string()
+      .max(400)
+      .transform((value, ctx) => {
+        const refs = value.split(',').filter(Boolean);
+        const parsed = refs.map((r) => {
+          const at = r.indexOf(':');
+          return supportCardRefSchema.safeParse({
+            type: r.slice(0, at),
+            ref: r.slice(at + 1),
+          });
+        });
+        if (
+          !refs.length ||
+          refs.length > SUPPORT_MAX_CARDS ||
+          parsed.some((p) => !p.success)
+        ) {
+          ctx.addIssue({ code: 'custom', message: 'Check the card list.' });
+          return z.NEVER;
+        }
+        return parsed.flatMap((p) => (p.success ? [p.data] : []));
+      }),
+  })
+  .strict();
+const money = z.number().int().nonnegative();
+export const supportCardSchema = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('lot'),
+      ref: z.string(),
+      id: z.uuid(),
+      lotNumber: z.string(),
+      title: z.string(),
+      path: z.string(),
+      imageUrl: z.string().nullable(),
+      priceKobo: money,
+      endAt: z.iso.datetime(),
+      state: z.enum(['upcoming', 'live', 'ended']),
+      /** The conversation buyer's position on this lot. */
+      position: z.enum(['winning', 'outbid', 'won', 'lost']).nullable(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('invoice'),
+      ref: z.string(),
+      id: z.uuid(),
+      number: z.string(),
+      totalKobo: money,
+      status: z.string(),
+      path: z.string(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('wallet'),
+      ref: z.literal('me'),
+      availableKobo: money,
+      heldKobo: money,
+      path: z.string(),
+    })
+    .strict(),
+  /** Not found, or not yours to see: the same answer for both. */
+  z.object({ type: z.literal('missing'), ref: z.string() }).strict(),
+]);
+export const supportCardsSchema = z
+  .object({ items: z.array(supportCardSchema).max(SUPPORT_MAX_CARDS) })
+  .strict();
+
+const replyTitle = z.string().trim().min(1).max(80);
+const replyBody = z.string().trim().min(1).max(supportRules.maxText);
+const replyCategory = z
+  .string()
+  .regex(/^[a-z][a-z0-9_]{1,23}$/)
+  .nullable();
+export const supportSavedReplySchema = z
+  .object({
+    id: z.uuid(),
+    title: z.string(),
+    body: z.string(),
+    categoryKey: z.string().nullable(),
+    shared: z.boolean(),
+    /** You may change or archive it. */
+    canEdit: z.boolean(),
+    archived: z.boolean(),
+    version: z.number().int().nonnegative(),
+    updatedAt: z.iso.datetime(),
+    updatedByName: z.string(),
+  })
+  .strict();
+export const supportSavedReplyListInputSchema = z
+  .object({
+    q: z.string().trim().max(60).default(''),
+    scope: z.enum(['all', 'mine', 'shared', 'archived']).default('all'),
+    cursor: z.string().max(500).optional(),
+    limit: z.coerce.number().int().min(1).max(50).default(20),
+  })
+  .strict();
+export const supportSavedReplyPageSchema = z
+  .object({
+    items: z.array(supportSavedReplySchema).max(50),
+    nextCursor: z.string().nullable(),
+    /** Team leads manage shared replies. */
+    canShare: z.boolean(),
+  })
+  .strict();
+export const supportSavedReplyCreateSchema = z
+  .object({
+    title: replyTitle,
+    body: replyBody,
+    categoryKey: replyCategory.default(null),
+    /** A retry with the same title and text returns the saved one. */
+    shared: z.boolean().default(false),
+  })
+  .strict();
+export const supportSavedReplyUpdateSchema = z
+  .object({
+    title: replyTitle.optional(),
+    body: replyBody.optional(),
+    categoryKey: replyCategory.optional(),
+    archived: z.boolean().optional(),
+    expectedVersion: z.number().int().nonnegative(),
+  })
+  .strict()
+  .refine(
+    (v) =>
+      v.title !== undefined ||
+      v.body !== undefined ||
+      v.categoryKey !== undefined ||
+      v.archived !== undefined,
+    { message: 'Change something first.' },
+  );
+export const supportSavedReplySuggestInputSchema = z
+  .object({ ticket: z.uuid() })
+  .strict();
+export const supportSavedReplySuggestSchema = z
+  .object({ items: z.array(supportSavedReplySchema).max(3) })
+  .strict();
+
+export const supportLinkSearchInputSchema = z
+  .object({
+    ticket: z.uuid(),
+    q: z.string().trim().max(60).default(''),
+  })
+  .strict();
+export const supportLinkResultSchema = z
+  .object({
+    type: z.enum(['lot', 'invoice', 'wallet']),
+    label: z.string(),
+    detail: z.string(),
+    /** A path on the buyer site, e.g. /lots/…; it becomes a card. */
+    path: z.string().refine((p) => supportCardForPath(p) !== null),
+  })
+  .strict();
+export const supportLinkSearchSchema = z
+  .object({ items: z.array(supportLinkResultSchema).max(10) })
+  .strict();
+export type SupportCardRefValue = z.infer<typeof supportCardRefSchema>;
+export type SupportCard = z.infer<typeof supportCardSchema>;
+export type SupportMessageEdit = z.infer<typeof supportMessageEditSchema>;
+export type SupportFileInput = z.infer<typeof supportFileInputSchema>;
+export type SupportAttachment = z.infer<typeof supportAttachmentSchema>;
+export type SupportSavedReply = z.infer<typeof supportSavedReplySchema>;
+export type SupportSavedReplyListInput = z.input<
+  typeof supportSavedReplyListInputSchema
+>;
+export type SupportSavedReplyCreate = z.input<
+  typeof supportSavedReplyCreateSchema
+>;
+export type SupportSavedReplyUpdate = z.input<
+  typeof supportSavedReplyUpdateSchema
+>;
+export type SupportLinkResult = z.infer<typeof supportLinkResultSchema>;

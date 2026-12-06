@@ -29,6 +29,11 @@ import {
   type SupportListInput,
   type SupportAction,
   type SupportChangeType,
+  SUPPORT_PDF_MAX_BYTES,
+  detectSupportLinks,
+  supportCardRefSchema,
+  supportEditableUntil,
+  supportMessageEditSchema,
 } from '@auction-ng/shared';
 import { BID_STREAM_NAMESPACE } from '@auction-ng/shared';
 import type { Prisma } from '../generated/prisma/client';
@@ -95,6 +100,35 @@ function next(at: Date, id: string, scope: string, n?: number) {
   ).toString('base64url');
   return body + '.' + hashPii(scope + ':' + body, 'support-cursor');
 }
+const storedCards = z.array(supportCardRefSchema).max(5).catch([]);
+/**
+ * A PDF we keep: the right signature, an end marker, and none of the parts
+ * that run things (scripts, launch actions, embedded files). There is no
+ * virus scanner (owner decision 2026-12-06), so anything doubtful is refused.
+ */
+export function acceptablePdf(bytes: Buffer) {
+  if (bytes.length < 64 || bytes.length > SUPPORT_PDF_MAX_BYTES) return false;
+  if (!/^%PDF-[12]\.\d/.test(bytes.subarray(0, 8).toString('latin1')))
+    return false;
+  if (!bytes.subarray(-1024).toString('latin1').includes('%%EOF')) return false;
+  const body = bytes.toString('latin1');
+  return !/\/(?:JavaScript|JS|Launch|EmbeddedFile|RichMedia|XFA)\b/.test(body);
+}
+type MessageRow = Prisma.SupportMessageGetPayload<{
+  include: {
+    author: { select: { name: true } };
+    attachments: {
+      select: { id: true; bytes: true; kind: true; nameCiphertext: true };
+    };
+  };
+}>;
+const messageInclude = {
+  author: { select: { name: true } },
+  attachments: {
+    select: { id: true, bytes: true, kind: true, nameCiphertext: true },
+    orderBy: { id: 'asc' },
+  },
+} as const;
 export class SupportService {
   private redis: ReturnType<typeof createClient> | undefined;
   /** Give waiting tickets out straight after a hand-over (set by the app). */
@@ -202,6 +236,50 @@ export class SupportService {
       await this.conversation(this.db, identity, id),
       identity,
     );
+  }
+  /** The conversation, if this person may see it (404 otherwise). */
+  async access(identity: AuthIdentity, id: string) {
+    const row = await this.conversation(this.db, identity, id);
+    return { id: row.id, buyerId: row.buyerId, categoryKey: row.categoryKey };
+  }
+  private presentMessage(row: MessageRow, identity: AuthIdentity) {
+    const deleted = !!row.deletedAt;
+    const until = supportEditableUntil(row.createdAt);
+    const editable =
+      !deleted &&
+      row.kind === 'staff' &&
+      row.authorId === identity.user.id &&
+      staff(identity) &&
+      until.getTime() > Date.now();
+    return supportMessageSchema.parse({
+      id: row.id,
+      author: row.kind,
+      authorName:
+        row.author?.name ??
+        (row.kind === 'assistant' ? 'Support assistant' : 'GiddyDeal'),
+      text: deleted ? '' : text(row.bodyCiphertext),
+      internal: row.internal,
+      createdAt: row.createdAt.toISOString(),
+      attachments: deleted
+        ? []
+        : row.attachments.map((file) => ({
+            id: file.id,
+            bytes: file.bytes,
+            mime: file.kind === 'pdf' ? 'application/pdf' : 'image/webp',
+            name: file.nameCiphertext
+              ? decryptPii(
+                  Buffer.from(file.nameCiphertext),
+                  'support-file-name',
+                )
+              : null,
+            thumb: file.kind === 'image',
+          })),
+      sequence: row.sequence,
+      editedAt: row.editedAt?.toISOString() ?? null,
+      deleted,
+      cards: deleted ? [] : storedCards.parse(row.cards),
+      editableUntil: editable ? until.toISOString() : null,
+    });
   }
   private bidRequestKey(lotId: string) {
     return bidRequestKey(lotId);
@@ -411,10 +489,7 @@ export class SupportService {
             ? { sequence: { lt: at.n } }
             : {}),
       },
-      include: {
-        author: { select: { name: true } },
-        attachments: { select: { id: true, bytes: true } },
-      },
+      include: messageInclude,
       // Catch-up reads oldest first; the client asks again if it got a full
       // page.
       orderBy: { sequence: catchUp ? 'asc' : 'desc' },
@@ -429,23 +504,7 @@ export class SupportService {
         ? null
         : { sequence, at: seenAt.toISOString() };
     return {
-      items: shown.map((row) =>
-        supportMessageSchema.parse({
-          id: row.id,
-          author: row.kind,
-          authorName:
-            row.author?.name ??
-            (row.kind === 'assistant' ? 'Support assistant' : 'GiddyDeal'),
-          text: text(row.bodyCiphertext),
-          internal: row.internal,
-          createdAt: row.createdAt.toISOString(),
-          attachments: row.attachments.map((file) => ({
-            ...file,
-            mime: 'image/webp',
-          })),
-          sequence: row.sequence,
-        }),
-      ),
+      items: shown.map((row) => this.presentMessage(row, identity)),
       nextCursor:
         !catchUp && rows.length > limit && last
           ? next(last.createdAt, last.id, scope, last.sequence)
@@ -662,6 +721,7 @@ export class SupportService {
           authorId: identity.user.id,
           kind: staff(identity) ? 'staff' : 'buyer',
           bodyCiphertext: envelope(value.text),
+          cards: detectSupportLinks(value.text),
           requestKey: value.idempotencyKey,
           requestHash: hash,
         },
@@ -692,7 +752,7 @@ export class SupportService {
   private async encodeImages(
     images: z.infer<typeof supportMessageInputSchema>['images'],
   ) {
-    const outputs: Buffer[] = [];
+    const outputs: { output: Buffer; thumb: Buffer }[] = [];
     for (const image of images) {
       const bytes = Buffer.from(image.data, 'base64');
       if (
@@ -724,7 +784,12 @@ export class SupportService {
           .toBuffer();
         if (output.length > supportRules.maxStoredImageBytes)
           throw Error('Image too large');
-        outputs.push(output);
+        // A small preview for the chat; the full image opens on request.
+        const thumb = await sharp(output)
+          .resize({ width: 320, height: 320, fit: 'inside' })
+          .webp({ quality: 60 })
+          .toBuffer();
+        outputs.push({ output, thumb });
       } catch {
         throw new BadRequestException(
           'This image could not be attached. Use a smaller, still JPEG, PNG or WebP.',
@@ -733,20 +798,37 @@ export class SupportService {
     }
     return outputs;
   }
+  private checkPdfs(files: z.infer<typeof supportMessageInputSchema>['files']) {
+    return files.map((file) => {
+      const bytes = Buffer.from(file.data, 'base64');
+      if (bytes.toString('base64') !== file.data || !acceptablePdf(bytes))
+        throw new BadRequestException(
+          'This PDF could not be attached. Use a PDF under 5 MB without forms or scripts, or send a photo instead.',
+        );
+      return { bytes, name: file.name };
+    });
+  }
   async send(identity: AuthIdentity, id: string, input: unknown) {
     const value = supportMessageInputSchema.parse(input);
     if (value.internal && !staff(identity)) throw new ForbiddenException();
     const initial = await this.conversation(this.db, identity, id);
     const images = await this.encodeImages(value.images),
+      pdfs = this.checkPdfs(value.files),
       hash = this.hash(identity, value);
     const files: {
       bytes: number;
-      contentCiphertext?: Buffer<ArrayBuffer>;
-      objectKey?: string;
+      kind: 'image' | 'pdf';
+      contentCiphertext: Buffer<ArrayBuffer>;
+      nameCiphertext?: Buffer<ArrayBuffer>;
+      thumbCiphertext?: Buffer<ArrayBuffer>;
     }[] = [];
-    if (images.length && !this.fileStore?.writePrivate && !this.databaseFiles())
+    if (
+      (images.length || pdfs.length) &&
+      !this.fileStore?.writePrivate &&
+      !this.databaseFiles()
+    )
       throw new BadRequestException(
-        'Private attachments are unavailable. Send your message without images or contact support.',
+        'Private attachments are unavailable. Send your message without files or contact support.',
       );
     const alreadySaved = await this.db.supportMessage.findUnique({
       where: {
@@ -771,10 +853,23 @@ export class SupportService {
         initial.assigneeId !== identity.user.id)
     )
       throw new ConflictException();
-    for (const bytes of images) {
-      const encrypted = encryptPii(bytes.toString('base64'), 'support-file');
-      files.push({ bytes: bytes.length, contentCiphertext: encrypted });
-    }
+    for (const { output, thumb } of images)
+      files.push({
+        bytes: output.length,
+        kind: 'image',
+        contentCiphertext: encryptPii(
+          output.toString('base64'),
+          'support-file',
+        ),
+        thumbCiphertext: encryptPii(thumb.toString('base64'), 'support-file'),
+      });
+    for (const { bytes, name } of pdfs)
+      files.push({
+        bytes: bytes.length,
+        kind: 'pdf',
+        contentCiphertext: encryptPii(bytes.toString('base64'), 'support-file'),
+        nameCiphertext: encryptPii(name, 'support-file-name'),
+      });
     let handoff = false;
     await this.db.$transaction(async (tx) => {
       await this.identity(tx, identity);
@@ -815,15 +910,15 @@ export class SupportService {
           'Start another conversation and include this reference.',
         );
       if (
-        images.length &&
+        files.length &&
         (await tx.supportAttachment.count({
           where: { message: { conversationId: id } },
         })) +
-          images.length >
+          files.length >
           supportRules.maxConversationImages
       )
         throw new BadRequestException(
-          'This conversation has reached its image limit.',
+          'This conversation has reached its limit of 30 files. Start a new conversation for more.',
         );
       const message = await tx.supportMessage.create({
         data: {
@@ -835,13 +930,16 @@ export class SupportService {
           bodyCiphertext: envelope(
             value.text ||
               supportFaqs.find((faq) => faq.id === value.faqId)?.title ||
-              'Image attachment',
+              (pdfs.length && !images.length
+                ? 'File attachment'
+                : 'Image attachment'),
           ),
+          cards: detectSupportLinks(value.text),
           requestKey: value.idempotencyKey,
           requestHash: hash,
         },
       });
-      if (images.length)
+      if (files.length)
         await tx.supportAttachment.createMany({
           data: files.map((file) => ({
             messageId: message.id,
@@ -1026,12 +1124,84 @@ export class SupportService {
     await this.routed(handoff);
     return this.get(identity, id);
   }
-  async attachment(identity: AuthIdentity, id: string) {
+  /**
+   * Change or remove your own staff message, for five minutes after sending.
+   * Repeating the same change is harmless; every change is audited.
+   */
+  async edit(identity: AuthIdentity, messageId: string, input: unknown) {
+    if (!staff(identity)) throw new ForbiddenException();
+    const value = supportMessageEditSchema.parse(input);
+    const result = await this.db.$transaction(async (tx) => {
+      await this.identity(tx, identity);
+      await tx.$queryRaw`SELECT id FROM support_messages WHERE id=${messageId}::uuid FOR UPDATE`;
+      const row = await tx.supportMessage.findUnique({
+        where: { id: messageId },
+        include: messageInclude,
+      });
+      if (!row || row.kind !== 'staff' || row.authorId !== identity.user.id)
+        throw new NotFoundException();
+      const removing = 'delete' in value;
+      if (row.deletedAt) {
+        if (removing) return { row, changed: false };
+        throw new ConflictException('This message was deleted.');
+      }
+      const before = text(row.bodyCiphertext);
+      if (!removing && before === value.text) return { row, changed: false };
+      if (supportEditableUntil(row.createdAt).getTime() <= Date.now())
+        throw new ConflictException(
+          'Messages can only be changed for 5 minutes after sending. Send a new message instead.',
+        );
+      const now = new Date();
+      const updated = await tx.supportMessage.update({
+        where: { id: messageId },
+        data: removing
+          ? { deletedAt: now, bodyCiphertext: envelope(''), cards: [] }
+          : {
+              editedAt: now,
+              bodyCiphertext: envelope(value.text),
+              cards: detectSupportLinks(value.text),
+            },
+        include: messageInclude,
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: identity.user.id,
+          action: removing
+            ? 'support.message_deleted'
+            : 'support.message_edited',
+          entityType: 'support_message',
+          entityId: messageId,
+          beforeCiphertext: encryptPii(
+            JSON.stringify({ text: before }),
+            'audit',
+          ),
+          afterCiphertext: encryptPii(
+            JSON.stringify(removing ? { deleted: true } : { text: value.text }),
+            'audit',
+          ),
+        },
+      });
+      return { row: updated, changed: true };
+    });
+    if (result.changed)
+      await this.signal(
+        result.row.conversationId,
+        result.row.internal,
+        'message',
+      );
+    return this.presentMessage(result.row, identity);
+  }
+  async attachment(
+    identity: AuthIdentity,
+    id: string,
+    size: 'full' | 'thumb' = 'full',
+  ) {
     this.role(identity);
     const file = await this.db.supportAttachment.findFirst({
       where: {
         id,
         message: {
+          deletedAt: null,
           ...(staff(identity)
             ? {}
             : { internal: false, conversation: { buyerId: identity.user.id } }),
@@ -1039,13 +1209,25 @@ export class SupportService {
       },
     });
     if (!file) throw new NotFoundException();
-    const encrypted = file.objectKey
-      ? await this.fileStore?.read(file.objectKey)
-      : file.contentCiphertext
-        ? Buffer.from(file.contentCiphertext)
-        : undefined;
+    const pdf = file.kind === 'pdf';
+    const name = file.nameCiphertext
+      ? decryptPii(Buffer.from(file.nameCiphertext), 'support-file-name')
+      : null;
+    // Older images have no preview: the full image stands in.
+    const encrypted =
+      size === 'thumb' && file.thumbCiphertext
+        ? Buffer.from(file.thumbCiphertext)
+        : file.objectKey
+          ? await this.fileStore?.read(file.objectKey)
+          : file.contentCiphertext
+            ? Buffer.from(file.contentCiphertext)
+            : undefined;
     if (!encrypted) throw new NotFoundException();
-    return Buffer.from(decryptPii(encrypted, 'support-file'), 'base64');
+    return {
+      bytes: Buffer.from(decryptPii(encrypted, 'support-file'), 'base64'),
+      mime: pdf ? ('application/pdf' as const) : ('image/webp' as const),
+      name,
+    };
   }
   async availability() {
     return {

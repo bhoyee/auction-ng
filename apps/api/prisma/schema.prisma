@@ -78,6 +78,9 @@ model PreBid {
 }
 
 model User {
+  supportSavedReplies SupportSavedReply[] @relation("SupportSavedReplyOwner")
+  supportSavedRepliesCreated SupportSavedReply[] @relation("SupportSavedReplyCreator")
+  supportSavedRepliesEdited SupportSavedReply[] @relation("SupportSavedReplyEditor")
   expensesRecorded Expense[] @relation("ExpenseRecorder")
   expensesDecided Expense[] @relation("ExpenseDecider")
   expensesVoided Expense[] @relation("ExpenseVoider")
@@ -291,6 +294,9 @@ model SupportMessage {
   requestKey String @map("request_key") @db.Uuid
   requestHash String @map("request_hash") @db.VarChar(64)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  editedAt DateTime? @map("edited_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+  cards Json @default("[]") @db.JsonB
   attachments SupportAttachment[]
   @@unique([conversationId, requestKey])
   @@unique([conversationId, sequence])
@@ -306,6 +312,9 @@ model SupportAttachment {
   contentCiphertext Bytes? @map("content_ciphertext")
   objectKey String? @unique @map("object_key") @db.VarChar(240)
   bytes Int
+  kind String @default("image") @db.VarChar(8)
+  nameCiphertext Bytes? @map("name_ciphertext")
+  thumbCiphertext Bytes? @map("thumb_ciphertext")
   @@index([messageId, id])
   @@index([objectKey, id])
   @@map("support_attachments")
@@ -325,7 +334,27 @@ model SupportCategory {
   sort Int @default(0)
   active Boolean @default(true)
   conversations SupportConversation[]
+  savedReplies SupportSavedReply[]
   @@map("support_categories")
+}
+model SupportSavedReply {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ownerId String? @map("owner_id") @db.Uuid
+  owner User? @relation("SupportSavedReplyOwner", fields: [ownerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  title String @db.VarChar(80)
+  body String @db.Text
+  categoryKey String? @map("category_key") @db.VarChar(24)
+  category SupportCategory? @relation(fields: [categoryKey], references: [key], onDelete: Restrict, onUpdate: Restrict)
+  createdById String @map("created_by_id") @db.Uuid
+  createdBy User @relation("SupportSavedReplyCreator", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  updatedById String @map("updated_by_id") @db.Uuid
+  updatedBy User @relation("SupportSavedReplyEditor", fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  version Int @default(0)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  @@index([ownerId, archivedAt, title, id], map: "support_saved_replies_list_idx")
+  @@map("support_saved_replies")
 }
 model SupportSettings {
   id Int @id @default(1) @db.SmallInt

@@ -18,6 +18,7 @@ import { Textarea } from '@auction-ng/ui/web/textarea';
 import { Toast } from '@auction-ng/ui/web/toast';
 import { SupportInbox } from './support-inbox';
 import { SupportTicketsPage } from './support-tickets-page';
+import { SavedRepliesPage } from './saved-replies-page';
 import { newKey } from './support-ui';
 import { useSupportLive } from './use-support-live';
 
@@ -27,7 +28,7 @@ import { useSupportLive } from './use-support-live';
 const api = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 const realtime =
   process.env.NEXT_PUBLIC_REALTIME_URL ?? 'http://localhost:4001';
-type View = 'inbox' | 'tickets';
+type View = 'inbox' | 'tickets' | 'replies';
 const topicLabels: Record<(typeof supportTopics)[number], string> = {
   bidding: 'Bidding',
   payments: 'Top-up or payment',
@@ -48,7 +49,12 @@ function readUrl(): { view: View; id: string } {
   const p = new URLSearchParams(window.location.search);
   const id = p.get('conversation') ?? '';
   return {
-    view: p.get('view') === 'tickets' ? 'tickets' : 'inbox',
+    view:
+      p.get('view') === 'tickets'
+        ? 'tickets'
+        : p.get('view') === 'replies'
+          ? 'replies'
+          : 'inbox',
     id: /^[0-9a-f-]{36}$/i.test(id) ? id : '',
   };
 }
@@ -235,7 +241,7 @@ export function SupportArea({
   }, []);
   const go = useCallback((next: View, id = '') => {
     const p = new URLSearchParams({ section: 'support' });
-    if (next === 'tickets') p.set('view', 'tickets');
+    if (next !== 'inbox') p.set('view', next);
     if (id) p.set('conversation', id);
     history.pushState(null, '', '/?' + p.toString());
     setView(next);
@@ -294,11 +300,19 @@ export function SupportArea({
       <header className="lv-sp-head">
         <div>
           <p className="lv-sp-eyebrow">Support</p>
-          <h1>{view === 'inbox' ? 'Inbox' : 'All tickets'}</h1>
+          <h1>
+            {view === 'inbox'
+              ? 'Inbox'
+              : view === 'tickets'
+                ? 'All tickets'
+                : 'Saved replies'}
+          </h1>
           <p>
             {view === 'inbox'
               ? 'Live chats, emails and tickets in one place. The assistant answers first and hands over to a person when needed.'
-              : 'Every conversation becomes a ticket, so nothing is lost when a chat ends.'}
+              : view === 'tickets'
+                ? 'Every conversation becomes a ticket, so nothing is lost when a chat ends.'
+                : 'Answers you send often, ready to use in any conversation.'}
           </p>
         </div>
         <div className="lv-sp-head-actions">
@@ -358,12 +372,21 @@ export function SupportArea({
               </div>
             </details>
           )}
-          <Button
-            variant="secondary"
-            onClick={() => go(view === 'inbox' ? 'tickets' : 'inbox')}
-          >
-            {view === 'inbox' ? 'All tickets' : 'Open inbox'}
-          </Button>
+          {view !== 'inbox' && (
+            <Button variant="secondary" onClick={() => go('inbox')}>
+              Open inbox
+            </Button>
+          )}
+          {view !== 'tickets' && (
+            <Button variant="secondary" onClick={() => go('tickets')}>
+              All tickets
+            </Button>
+          )}
+          {view !== 'replies' && (
+            <Button variant="secondary" onClick={() => go('replies')}>
+              Saved replies
+            </Button>
+          )}
           <Button onClick={() => setCreating(true)}>New ticket</Button>
         </div>
       </header>
@@ -391,6 +414,8 @@ export function SupportArea({
           canReviewCancellation={canReviewCancellation}
           onToast={setToast}
         />
+      ) : view === 'replies' ? (
+        <SavedRepliesPage tickets={tickets} onToast={setToast} />
       ) : (
         <SupportTicketsPage
           tickets={tickets}

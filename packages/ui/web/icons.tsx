@@ -85,4 +85,9 @@ export {
   Lock,
   Clock,
   Inbox,
+  Smile,
+  Link2,
+  FileText,
+  Zap,
+  ChevronUp,
 } from 'lucide-react';

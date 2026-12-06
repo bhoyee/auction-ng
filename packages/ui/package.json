@@ -31,6 +31,7 @@
     "./presentation": "./presentation.ts",
     "./demo-bid-history": "./demo-bid-history.ts",
     "./web/demo-image": "./web/demo-image.ts",
+    "./web/support-files": "./web/support-files.ts",
     "./web/*": "./web/*.tsx",
     "./admin/*": "./admin/*.tsx"
   },

@@ -27,7 +27,15 @@ import {
   type SupportAction,
   type SupportListInput,
   type BidCancellationRequestInput,
+  supportCardsSchema,
+  supportMessageEditSchema,
+  supportMessageSchema,
+  type SupportMessageEdit,
 } from '@auction-ng/shared/support-schemas';
+import {
+  supportCardKey,
+  type SupportCardRef,
+} from '@auction-ng/shared/support-composer';
 import { apiErrorFromResponse } from './auth';
 import { supportDeliveryReportSchema } from '@auction-ng/shared/support-schemas';
 import {
@@ -73,13 +81,18 @@ export function createSupportClient(
     failedToken: string,
   ) => Promise<{ accessToken: string; deviceId: string } | null>,
 ) {
-  async function request(path: string, body?: unknown) {
+  async function request(
+    path: string,
+    body?: unknown,
+    method?: 'PATCH',
+    timeout = 20000,
+  ) {
     const url = new URL(
       path.startsWith('/admin/') ? path : '/support/' + path,
       baseUrl,
     );
     const response = await fetch(url, {
-      method: body === undefined ? 'GET' : 'POST',
+      method: body === undefined ? 'GET' : (method ?? 'POST'),
       headers: {
         Authorization: `Bearer ${credentials.accessToken}`,
         'X-Device-Id': credentials.deviceId,
@@ -88,14 +101,14 @@ export function createSupportClient(
       cache: 'no-store',
       redirect: 'error',
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(timeout),
     });
     if (response.status === 401 && renew) {
       const fresh = await renew(credentials.accessToken);
       if (fresh) {
         credentials = fresh;
         const retry = await fetch(url, {
-          method: body === undefined ? 'GET' : 'POST',
+          method: body === undefined ? 'GET' : (method ?? 'POST'),
           headers: {
             Authorization: `Bearer ${fresh.accessToken}`,
             'X-Device-Id': fresh.deviceId,
@@ -104,7 +117,7 @@ export function createSupportClient(
           cache: 'no-store',
           redirect: 'error',
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-          signal: AbortSignal.timeout(20000),
+          signal: AbortSignal.timeout(timeout),
         });
         if (!retry.ok) throw await apiErrorFromResponse(retry);
         return retry;
@@ -201,6 +214,9 @@ export function createSupportClient(
           await request(
             'conversations/' + id + '/messages',
             supportMessageInputSchema.parse(input),
+            undefined,
+            // Files can take a while on a slow connection.
+            input.files?.length || input.images?.length ? 90000 : 20000,
           )
         ).json(),
       );
@@ -235,8 +251,38 @@ export function createSupportClient(
         await (await request('presence', { accepting })).json(),
       );
     },
-    async attachment(id: string) {
-      return (await request('attachments/' + id)).blob();
+    /** `thumb`: the small chat preview of an image. */
+    async attachment(id: string, size: 'full' | 'thumb' = 'full') {
+      return (
+        await request(
+          'attachments/' + id + (size === 'thumb' ? '?size=thumb' : ''),
+        )
+      ).blob();
+    },
+    /** Change or delete your own staff message (within 5 minutes). */
+    async edit(messageId: string, input: SupportMessageEdit) {
+      return supportMessageSchema.parse(
+        await (
+          await request(
+            'messages/' + encodeURIComponent(messageId),
+            supportMessageEditSchema.parse(input),
+            'PATCH',
+          )
+        ).json(),
+      );
+    },
+    /** Link cards for this conversation, built for its buyer. */
+    async cards(id: string, refs: SupportCardRef[]) {
+      return supportCardsSchema.parse(
+        await (
+          await request(
+            'conversations/' +
+              id +
+              '/cards?' +
+              new URLSearchParams({ refs: refs.map(supportCardKey).join(',') }),
+          )
+        ).json(),
+      );
     },
   };
 }

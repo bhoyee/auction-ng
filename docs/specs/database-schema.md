@@ -3797,18 +3797,23 @@ Indexes (including those backing primary/unique keys):
 
 ## support_attachments
 
-| Column             | PostgreSQL type        | Nullable | Default           |
-| ------------------ | ---------------------- | -------- | ----------------- |
-| id                 | uuid                   | No       | gen_random_uuid() |
-| message_id         | uuid                   | No       | —                 |
-| content_ciphertext | bytea                  | Yes      | —                 |
-| object_key         | character varying(240) | Yes      | —                 |
-| bytes              | integer                | No       | —                 |
+| Column             | PostgreSQL type        | Nullable | Default                    |
+| ------------------ | ---------------------- | -------- | -------------------------- |
+| id                 | uuid                   | No       | gen_random_uuid()          |
+| message_id         | uuid                   | No       | —                          |
+| content_ciphertext | bytea                  | Yes      | —                          |
+| object_key         | character varying(240) | Yes      | —                          |
+| bytes              | integer                | No       | —                          |
+| kind               | character varying(8)   | No       | 'image'::character varying |
+| name_ciphertext    | bytea                  | Yes      | —                          |
+| thumb_ciphertext   | bytea                  | Yes      | —                          |
 
 Relations and constraints:
 
-- `support_attachments_bytes_check`: `CHECK (bytes > 0 AND bytes <= 220000)`
+- `support_attachments_bytes_check`: `CHECK (bytes > 0 AND bytes <= CASE WHEN kind::text = 'pdf'::text THEN 5242880 ELSE 220000 END)`
 - `support_attachments_check`: `CHECK ((content_ciphertext IS NULL) <> (object_key IS NULL))`
+- `support_attachments_kind_check`: `CHECK (kind::text = ANY (ARRAY['image'::character varying, 'pdf'::character varying]::text[]))`
+- `support_attachments_kind_fields`: `CHECK (kind::text = 'image'::text OR name_ciphertext IS NOT NULL AND thumb_ciphertext IS NULL)`
 - `support_attachments_message_id_fkey`: `FOREIGN KEY (message_id) REFERENCES support_messages(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `support_attachments_object_key_key`: `UNIQUE (object_key)`
 - `support_attachments_pkey`: `PRIMARY KEY (id)`
@@ -3946,15 +3951,20 @@ Indexes (including those backing primary/unique keys):
 | request_key     | uuid                        | No       | —                 |
 | request_hash    | character varying(64)       | No       | —                 |
 | created_at      | timestamp(3) with time zone | No       | now()             |
+| edited_at       | timestamp(3) with time zone | Yes      | —                 |
+| deleted_at      | timestamp(3) with time zone | Yes      | —                 |
+| cards           | jsonb                       | No       | '[]'::jsonb       |
 
 Relations and constraints:
 
 - `support_messages_author_id_fkey`: `FOREIGN KEY (author_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `support_messages_cards_shape`: `CHECK (jsonb_typeof(cards) = 'array'::text AND jsonb_array_length(cards) <= 5)`
 - `support_messages_check`: `CHECK (NOT internal OR (kind::text = ANY (ARRAY['staff'::character varying, 'system'::character varying]::text[])))`
 - `support_messages_check1`: `CHECK ((kind::text = ANY (ARRAY['buyer'::character varying, 'staff'::character varying]::text[])) = (author_id IS NOT NULL))`
 - `support_messages_conversation_id_fkey`: `FOREIGN KEY (conversation_id) REFERENCES support_conversations(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `support_messages_conversation_id_request_key_key`: `UNIQUE (conversation_id, request_key)`
 - `support_messages_conversation_id_sequence_key`: `UNIQUE (conversation_id, sequence)`
+- `support_messages_edit_staff`: `CHECK (edited_at IS NULL AND deleted_at IS NULL OR kind::text = 'staff'::text)`
 - `support_messages_kind_check`: `CHECK (kind::text = ANY (ARRAY['buyer'::character varying, 'staff'::character varying, 'assistant'::character varying, 'system'::character varying]::text[]))`
 - `support_messages_pkey`: `PRIMARY KEY (id)`
 - `support_messages_sequence_check`: `CHECK (sequence >= 0)`
@@ -3985,6 +3995,39 @@ Indexes (including those backing primary/unique keys):
 
 - `support_presence_accepting_expires_at_idx`: `CREATE INDEX support_presence_accepting_expires_at_idx ON public.support_presence USING btree (accepting, expires_at)`
 - `support_presence_pkey`: `CREATE UNIQUE INDEX support_presence_pkey ON public.support_presence USING btree (user_id)`
+
+## support_saved_replies
+
+| Column        | PostgreSQL type             | Nullable | Default           |
+| ------------- | --------------------------- | -------- | ----------------- |
+| id            | uuid                        | No       | gen_random_uuid() |
+| owner_id      | uuid                        | Yes      | —                 |
+| title         | character varying(80)       | No       | —                 |
+| body          | text                        | No       | —                 |
+| category_key  | character varying(24)       | Yes      | —                 |
+| created_by_id | uuid                        | No       | —                 |
+| updated_by_id | uuid                        | No       | —                 |
+| version       | integer                     | No       | 0                 |
+| created_at    | timestamp(3) with time zone | No       | now()             |
+| updated_at    | timestamp(3) with time zone | No       | now()             |
+| archived_at   | timestamp(3) with time zone | Yes      | —                 |
+
+Relations and constraints:
+
+- `support_saved_replies_body_check`: `CHECK (char_length(body) >= 1 AND char_length(body) <= 4000)`
+- `support_saved_replies_category_key_fkey`: `FOREIGN KEY (category_key) REFERENCES support_categories(key) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `support_saved_replies_created_by_id_fkey`: `FOREIGN KEY (created_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `support_saved_replies_owner_id_fkey`: `FOREIGN KEY (owner_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `support_saved_replies_pkey`: `PRIMARY KEY (id)`
+- `support_saved_replies_title_check`: `CHECK (btrim(title::text) <> ''::text)`
+- `support_saved_replies_updated_by_id_fkey`: `FOREIGN KEY (updated_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `support_saved_replies_version_check`: `CHECK (version >= 0)`
+
+Indexes (including those backing primary/unique keys):
+
+- `support_saved_replies_list_idx`: `CREATE INDEX support_saved_replies_list_idx ON public.support_saved_replies USING btree (owner_id, archived_at, title, id)`
+- `support_saved_replies_pkey`: `CREATE UNIQUE INDEX support_saved_replies_pkey ON public.support_saved_replies USING btree (id)`
+- `support_saved_replies_title_key`: `CREATE UNIQUE INDEX support_saved_replies_title_key ON public.support_saved_replies USING btree (COALESCE(owner_id, '00000000-0000-0000-0000-000000000000'::uuid), lower((title)::text)) WHERE (archived_at IS NULL)`
 
 ## support_settings
 
