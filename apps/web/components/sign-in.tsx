@@ -7,11 +7,12 @@ import { Button } from '@auction-ng/ui/web/button';
 import { PasswordInput } from '@auction-ng/ui/web/password-input';
 import { PasswordGuide } from '@auction-ng/ui/web/password-guide';
 import { passwordProblem } from '@auction-ng/shared/password';
+// Not auth-schemas: that pulls zod into every page (the shell includes this
+// form). The email check loads it only when it is needed.
 import {
-  emailFieldProblem,
   phoneFieldProblem,
   RESEND_CODE_AFTER_SECONDS,
-} from '@auction-ng/shared/auth-schemas';
+} from '@auction-ng/shared/auth-form';
 import { Input } from '@auction-ng/ui/web/input';
 import { OtpInput } from '@auction-ng/ui/web/otp-input';
 import { TwoFactorInput } from '@auction-ng/ui/web/two-factor-input';
@@ -54,8 +55,17 @@ export function SignIn({
   // Set when sign-up finds the email already has an account; shown under the
   // field until the email is changed.
   const [takenEmail, setTakenEmail] = useState('');
+  const [emailCheck, setEmailCheck] = useState<
+    ((value: string) => string | null) | null
+  >(null);
+  useEffect(() => {
+    if (!touched.email || emailCheck) return;
+    void import('@auction-ng/shared/auth-schemas')
+      .then((m) => setEmailCheck(() => m.emailFieldProblem))
+      .catch(() => undefined);
+  }, [touched.email, emailCheck]);
   const emailError =
-    (touched.email ? emailFieldProblem(email) : null) ??
+    (touched.email && emailCheck ? emailCheck(email) : null) ??
     (takenEmail && takenEmail === email.trim()
       ? 'This email already has an account.'
       : undefined);
@@ -128,7 +138,11 @@ export function SignIn({
     if (!auth || busy || leaving) return;
     setError('');
     setTouched({ phone: true, email: true });
-    const badEmail = challenge ? null : emailFieldProblem(email);
+    const badEmail = challenge
+      ? null
+      : (await import('@auction-ng/shared/auth-schemas')).emailFieldProblem(
+          email,
+        );
     if (badEmail) {
       showError(badEmail);
       return;

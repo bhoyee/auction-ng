@@ -1,5 +1,12 @@
 import { z } from 'zod';
 import { twoFactorProofSchema } from './two-factor-schemas';
+import { NIGERIAN_MOBILE_PATTERN } from './auth-form';
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from './password';
+export {
+  NIGERIAN_MOBILE_PATTERN,
+  RESEND_CODE_AFTER_SECONDS,
+  phoneFieldProblem,
+} from './auth-form';
 import {
   emailSchema,
   webRefreshSchema,
@@ -28,7 +35,10 @@ export const buyerAuthRateLimits = {
   signup: { ip: 10, device: 5 },
   reset: { ip: 5, device: 3 },
 } as const;
-export const buyerPasswordSchema = z.string().min(12).max(128);
+export const buyerPasswordSchema = z
+  .string()
+  .min(PASSWORD_MIN_LENGTH)
+  .max(PASSWORD_MAX_LENGTH);
 /** Placeholder shown in phone fields. */
 export const NIGERIAN_PHONE_EXAMPLE = '08031234567';
 /**
@@ -41,19 +51,14 @@ export const nigerianPhoneSchema = z
   .string()
   .regex(/^\d*$/, 'Use numbers only, for example 08031234567.')
   .regex(
-    /^0(7[0-2]|8[01]|9[01])\d{8}$/,
+    NIGERIAN_MOBILE_PATTERN,
     'Enter your 11-digit Nigerian phone number, for example 08031234567.',
   );
 /**
  * What to show under the phone field as soon as the buyer leaves it, or
  * null when it is fine. Empty is left to the submit check.
  */
-export function phoneFieldProblem(value: string): string | null {
-  if (!value.trim() || nigerianPhoneSchema.safeParse(value.trim()).success)
-    return null;
-  return 'Invalid Nigerian mobile number';
-}
-/** As phoneFieldProblem, for the email field. */
+/** What to show under the email field once the buyer leaves it, or null. */
 export function emailFieldProblem(value: string): string | null {
   if (!value.trim() || emailSchema.safeParse(value).success) return null;
   return 'Invalid email';
@@ -100,8 +105,6 @@ export const verifyCodeSchema = z
 export const resendCodeSchema = z
   .object({ challengeId: z.uuid(), ...device })
   .strict();
-/** Seconds before another code can be asked for. */
-export const RESEND_CODE_AFTER_SECONDS = 60;
 export const resetPasswordSchema = verifyCodeSchema
   .extend({ newPassword: buyerPasswordSchema })
   .strict();

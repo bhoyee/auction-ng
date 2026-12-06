@@ -1,8 +1,7 @@
-import { buyerPasswordSchema } from './auth-schemas';
-
 // What the sign-up and new-password forms show while a buyer types, on web
 // and mobile. The only enforced rules are the server's (12–128 characters)
-// plus the two fields matching; strength is advice only.
+// plus the two fields matching; strength is advice only. No validation
+// library here: the sign-in form is in every page's first load.
 
 export const PASSWORD_MIN_LENGTH = 12;
 export const PASSWORD_MAX_LENGTH = 128;
@@ -22,7 +21,9 @@ export function passwordChecks(
     {
       key: 'length',
       label: `At least ${PASSWORD_MIN_LENGTH} characters`,
-      met: buyerPasswordSchema.safeParse(password).success,
+      met:
+        password.length >= PASSWORD_MIN_LENGTH &&
+        password.length <= PASSWORD_MAX_LENGTH,
     },
     {
       key: 'match',

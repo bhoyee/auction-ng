@@ -28,6 +28,7 @@
     "./buyer-eligibility": "./src/buyer-eligibility.ts",
     "./auth-schemas": "./src/auth-schemas.ts",
     "./password": "./src/password.ts",
+    "./auth-form": "./src/auth-form.ts",
     "./two-factor-schemas": "./src/two-factor-schemas.ts",
     "./purchase-unlock": "./src/purchase-unlock.ts",
     "./auth-session-schemas": "./src/auth-session-schemas.ts",
