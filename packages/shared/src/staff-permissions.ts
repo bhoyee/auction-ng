@@ -76,6 +76,9 @@ export const STAFF_PERMISSIONS = [
   // Freeze and unfreeze a buyer's wallet (Wallets and ledger part 2,
   // 2026-12-04): admins and finance by default.
   'wallets.freeze',
+  // Support team lead (tickets, 2026-12-05): assign and transfer tickets,
+  // bulk actions and support settings. Ops managers and admins by default.
+  'support.lead',
 ] as const;
 export type StaffPermission = (typeof STAFF_PERMISSIONS)[number];
 const staff = ['admin', 'manager', 'intake', 'warehouse', 'finance', 'support'];
@@ -102,6 +105,8 @@ const defaults: Record<string, readonly StaffPermission[]> = {
     'refunds.manage',
     'expenses.read',
     'wallets.read',
+    'support.manage',
+    'support.lead',
   ],
   support: [
     'dashboard.view',

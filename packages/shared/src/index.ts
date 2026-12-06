@@ -8,6 +8,7 @@ export * from './auction-fee-schemas';
 export * from './proxy';
 export * from './schemas';
 export * from './auth-schemas';
+export * from './password';
 export * from './wallet-schemas';
 export * from './payment-schemas';
 export * from './catalogue-schemas';
@@ -45,6 +46,7 @@ export * from './pickup-visit-schemas';
 export * from './two-factor-schemas';
 export * from './purchase-unlock';
 export * from './support-schemas';
+export * from './support-tickets';
 export * from './bid-cancellation-schemas';
 
 export * from './native-push-schemas';

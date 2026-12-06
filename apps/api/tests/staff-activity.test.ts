@@ -112,7 +112,12 @@ it('captures committed support requests once, routes by capability and blocks bu
   expect(supportRows.some((r) => r.description.includes(request.number))).toBe(
     true,
   );
-  expect((await activity.inbox(manager.who, {})).items).toHaveLength(0);
+  // Ops managers lead the support team (tickets, 2026-12-05).
+  expect(
+    (await activity.inbox(manager.who, {})).items.some((r) =>
+      r.description.includes(request.number),
+    ),
+  ).toBe(true);
   expect(
     await ledger.db.notification.count({
       where: { userId: admin.user.id, template: 'staff-activity-v1' },

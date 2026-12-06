@@ -125,6 +125,9 @@ model User {
   assignedSupportConversations SupportConversation[] @relation("SupportAssignee")
   supportMessages SupportMessage[]
   supportPresence SupportPresence?
+  supportAgent SupportAgent? @relation("SupportAgentProfile")
+  supportSettingsEdits SupportSettings[] @relation("SupportSettingsEditor")
+  supportTicketEvents SupportTicketEvent[] @relation("SupportTicketActor")
   authenticatorEnabled Boolean @default(false) @map("authenticator_enabled")
   authenticatorVersion Int @default(0) @map("authenticator_version")
   buyerAuthenticator BuyerAuthenticator?
@@ -238,6 +241,31 @@ model SupportConversation {
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
   messages SupportMessage[]
   refundRequests RefundRequest[]
+  state String @default("assistant") @db.VarChar(16)
+  ticketNo BigInt @unique @default(dbgenerated("nextval('support_ticket_no_seq'::regclass)")) @map("ticket_no")
+  channel String @default("live_chat") @db.VarChar(12)
+  priority String @default("normal") @db.VarChar(8)
+  categoryKey String? @map("category_key") @db.VarChar(24)
+  category SupportCategory? @relation(fields: [categoryKey], references: [key], onDelete: Restrict, onUpdate: Restrict)
+  teamId String? @map("team_id") @db.Uuid
+  team SupportTeam? @relation(fields: [teamId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tags String[] @default([]) @db.VarChar(32)
+  waitingSince DateTime? @map("waiting_since") @db.Timestamptz(3)
+  handedOverAt DateTime? @map("handed_over_at") @db.Timestamptz(3)
+  slaFirstDueAt DateTime? @map("sla_first_due_at") @db.Timestamptz(3)
+  slaNextDueAt DateTime? @map("sla_next_due_at") @db.Timestamptz(3)
+  firstRepliedAt DateTime? @map("first_replied_at") @db.Timestamptz(3)
+  solvedAt DateTime? @map("solved_at") @db.Timestamptz(3)
+  closedAt DateTime? @map("closed_at") @db.Timestamptz(3)
+  snoozedUntil DateTime? @map("snoozed_until") @db.Timestamptz(3)
+  lastMessageAt DateTime @default(now()) @map("last_message_at") @db.Timestamptz(3)
+  slaBreachedAt DateTime? @map("sla_breached_at") @db.Timestamptz(3)
+  rating Int? @db.SmallInt
+  ratingCommentCiphertext Bytes? @map("rating_comment_ciphertext")
+  ratedAt DateTime? @map("rated_at") @db.Timestamptz(3)
+  events SupportTicketEvent[]
+  @@index([state, assigneeId, lastMessageAt(sort: Desc), id], map: "support_conversations_inbox_idx")
+  @@index([categoryKey, state], map: "support_conversations_category_idx")
   @@unique([createdById, createKey])
   @@index([buyerId, status, updatedAt, id])
   @@index([buyerId, updatedAt, id])
@@ -277,6 +305,69 @@ model SupportAttachment {
   @@index([messageId, id])
   @@index([objectKey, id])
   @@map("support_attachments")
+}
+model SupportTeam {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key String @unique @db.VarChar(40)
+  name String @db.VarChar(80)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  agents SupportAgent[]
+  conversations SupportConversation[]
+  @@map("support_teams")
+}
+model SupportCategory {
+  key String @id @db.VarChar(24)
+  label String @db.VarChar(60)
+  sort Int @default(0)
+  active Boolean @default(true)
+  conversations SupportConversation[]
+  @@map("support_categories")
+}
+model SupportSettings {
+  id Int @id @default(1) @db.SmallInt
+  opensMinute Int @default(480) @map("opens_minute")
+  closesMinute Int @default(1200) @map("closes_minute")
+  openDays Int[] @default([0, 1, 2, 3, 4, 5, 6]) @map("open_days") @db.SmallInt
+  chatFirstReplyMinutes Int @default(5) @map("chat_first_reply_minutes")
+  ticketFirstReplyMinutes Int @default(120) @map("ticket_first_reply_minutes")
+  nextReplyMinutes Int @default(240) @map("next_reply_minutes")
+  defaultChatLimit Int @default(4) @map("default_chat_limit")
+  autoCloseHours Int @default(72) @map("auto_close_hours")
+  awayAfterMinutes Int @default(10) @map("away_after_minutes")
+  updatedById String? @map("updated_by_id") @db.Uuid
+  updatedBy User? @relation("SupportSettingsEditor", fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  @@map("support_settings")
+}
+model SupportAgent {
+  userId String @id @map("user_id") @db.Uuid
+  user User @relation("SupportAgentProfile", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  teamId String @map("team_id") @db.Uuid
+  team SupportTeam @relation(fields: [teamId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  presence String @default("offline") @db.VarChar(8)
+  chatLimit Int @default(4) @map("chat_limit")
+  sound Boolean @default(true)
+  lastActiveAt DateTime? @map("last_active_at") @db.Timestamptz(3)
+  lastAssignedAt DateTime? @map("last_assigned_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  @@index([teamId, presence, lastAssignedAt], map: "support_agents_team_presence_idx")
+  @@map("support_agents")
+}
+model SupportTicketEvent {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  conversationId String @map("conversation_id") @db.Uuid
+  conversation SupportConversation @relation(fields: [conversationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  type String @db.VarChar(24)
+  actorId String? @map("actor_id") @db.Uuid
+  actor User? @relation("SupportTicketActor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  data Json @default("{}")
+  requestKey String? @map("request_key") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  @@unique([conversationId, requestKey])
+  @@index([conversationId, createdAt], map: "support_ticket_events_conversation_idx")
+  @@index([type, createdAt], map: "support_ticket_events_type_idx")
+  @@index([actorId], map: "support_ticket_events_actor_idx")
+  @@map("support_ticket_events")
 }
 model SupportPresence {
   userId String @id @map("user_id") @db.Uuid

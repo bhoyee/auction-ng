@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   BID_STREAM_NAMESPACE,
   formatNaira,
+  formatTicketNo,
   formatPayoutRef,
   formatRefundRef,
   RISK_RULE_INFO,
@@ -573,6 +574,36 @@ export class StaffActivityService {
           description:
             'Order ' + r.number + ' is ready for the collection workflow.',
           href: '/?section=auctions',
+        },
+      };
+    }
+    // A ticket missed its reply time (tickets, 2026-12-05): team leads hear
+    // once per clock; admins hold support.lead too.
+    if (kind === 'support.sla') {
+      const t = await tx.supportConversation.findUnique({
+        where: { id },
+        select: {
+          ticketNo: true,
+          state: true,
+          priority: true,
+          assignee: { select: { name: true } },
+        },
+      });
+      if (
+        !t ||
+        ['solved', 'closed', 'waiting_buyer', 'snoozed'].includes(t.state)
+      )
+        return;
+      return {
+        permission: 'support.lead',
+        message: {
+          title: `Ticket ${formatTicketNo(t.ticketNo)} is past its reply time`,
+          description: (
+            (t.assignee
+              ? `Assigned to ${t.assignee.name}. `
+              : 'Nobody has taken it yet. ') + `Priority: ${t.priority}.`
+          ).slice(0, 300),
+          href: '/?section=support&conversation=' + id,
         },
       };
     }

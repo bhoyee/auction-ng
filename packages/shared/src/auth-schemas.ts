@@ -1,5 +1,12 @@
 import { z } from 'zod';
 import { twoFactorProofSchema } from './two-factor-schemas';
+import { NIGERIAN_MOBILE_PATTERN } from './auth-form';
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from './password';
+export {
+  NIGERIAN_MOBILE_PATTERN,
+  RESEND_CODE_AFTER_SECONDS,
+  phoneFieldProblem,
+} from './auth-form';
 import {
   emailSchema,
   webRefreshSchema,
@@ -28,21 +35,34 @@ export const buyerAuthRateLimits = {
   signup: { ip: 10, device: 5 },
   reset: { ip: 5, device: 3 },
 } as const;
-export const buyerPasswordSchema = z.string().min(12).max(128);
+export const buyerPasswordSchema = z
+  .string()
+  .min(PASSWORD_MIN_LENGTH)
+  .max(PASSWORD_MAX_LENGTH);
 /** Placeholder shown in phone fields. */
 export const NIGERIAN_PHONE_EXAMPLE = '08031234567';
 /**
  * A Nigerian mobile number as people write it: exactly 11 digits, no "+" or
- * spaces, starting 070, 080, 081, 090 or 091 (owner, 2026-12-02). The server
+ * spaces, starting 070, 080, 081, 090 or 091 (owner, 2026-12-02), or 071 or
+ * 072 for newer virtual networks (owner, 2026-12-05). The server
  * stores it as +234… (normalizeNigerianPhone).
  */
 export const nigerianPhoneSchema = z
   .string()
   .regex(/^\d*$/, 'Use numbers only, for example 08031234567.')
   .regex(
-    /^0[789][01]\d{8}$/,
+    NIGERIAN_MOBILE_PATTERN,
     'Enter your 11-digit Nigerian phone number, for example 08031234567.',
   );
+/**
+ * What to show under the phone field as soon as the buyer leaves it, or
+ * null when it is fine. Empty is left to the submit check.
+ */
+/** What to show under the email field once the buyer leaves it, or null. */
+export function emailFieldProblem(value: string): string | null {
+  if (!value.trim() || emailSchema.safeParse(value).success) return null;
+  return 'Invalid email';
+}
 export const requestCodeSchema = z.discriminatedUnion('purpose', [
   z
     .object({
@@ -77,6 +97,13 @@ export const verifyCodeSchema = z
     code: z.string().regex(/^\d{6}$/),
     ...device,
   })
+  .strict();
+/**
+ * "Send a new code" on the code step: replaces the code request with a fresh
+ * one for the same details, so the buyer never refills the form.
+ */
+export const resendCodeSchema = z
+  .object({ challengeId: z.uuid(), ...device })
   .strict();
 export const resetPasswordSchema = verifyCodeSchema
   .extend({ newPassword: buyerPasswordSchema })
@@ -130,6 +157,7 @@ export const codeRequestedSchema = z
   .strict();
 export type RequestCodeInput = z.infer<typeof requestCodeSchema>;
 export type VerifyCodeInput = z.infer<typeof verifyCodeSchema>;
+export type ResendCodeInput = z.infer<typeof resendCodeSchema>;
 export type RefreshInput = z.infer<typeof refreshSchema>;
 export type Profile = z.infer<typeof profileSchema>;
 export type TokenResponse = z.infer<typeof tokenResponseSchema>;

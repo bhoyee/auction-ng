@@ -64,7 +64,7 @@ import { PickupArrivals } from './pickup-arrivals';
 import { BidReview } from './bid-review';
 import { CheckInBuyer } from './check-in-buyer';
 import type { PickupVisit } from '@auction-ng/shared/pickup-visit-schemas';
-import { SupportDesk } from './support-desk';
+import { SupportArea } from './support/support-area';
 import { StaffNotificationBell } from '@auction-ng/ui/web/staff-notification-bell';
 import { connectStaffActivity } from '@auction-ng/api-client/staff-admin';
 import { WalletControlsSettings } from './wallet-controls';
@@ -1056,6 +1056,8 @@ export function AdminDashboard({
         section !== 'batches' &&
         section !== 'buyers' &&
         section !== 'invoices' &&
+        // Support has its own Inbox and All tickets headings (2026-12-05).
+        section !== 'support' &&
         // Wallets and ledger, the wallet page, Refunds and payouts and
         // Reconciliation have their own headings.
         !(
@@ -1336,13 +1338,13 @@ export function AdminDashboard({
         />
       )}
       {section === 'support' && can('support.manage') && (
-        <SupportDesk
+        <SupportArea
           key={conversationId}
-          initialId={conversationId}
           canReviewCancellation={can('bids.cancel')}
           session={session}
           deviceId={deviceId}
           onSession={onSession}
+          online={online}
         />
       )}
       {section === 'fraud' && can('risk.read') && (

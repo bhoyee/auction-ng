@@ -60,6 +60,7 @@
     "./finance": "./src/finance.ts",
     "./reconciliation": "./src/reconciliation.ts",
     "./refunds-payouts": "./src/refunds-payouts.ts",
+    "./support-tickets": "./src/support-tickets.ts",
     "./ledger-explorer": "./src/ledger-explorer.ts"
   },
   "typesVersions": {

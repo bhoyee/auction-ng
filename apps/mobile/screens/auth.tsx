@@ -12,7 +12,13 @@ import { safeMobilePath } from '../lib/config';
 import { authStyles as a } from '../components/ui/auth-styles';
 import { verifyLoginStep } from '../lib/login-verification';
 import { ApiError } from '@auction-ng/api-client/auth';
-import { nigerianPhoneSchema } from '@auction-ng/shared/auth-schemas';
+import {
+  emailFieldProblem,
+  phoneFieldProblem,
+  RESEND_CODE_AFTER_SECONDS,
+} from '@auction-ng/shared/auth-schemas';
+import { passwordProblem } from '@auction-ng/shared/password';
+import { PasswordGuide } from '../components/ui/password-guide';
 function AuthInput(props: React.ComponentProps<typeof Input>) {
   const reveal = useKeyboardFieldFocus();
   return (
@@ -139,22 +145,73 @@ export default function AuthScreen() {
         'Your session expired for your security. Sign in again to continue.',
       );
   }, [params.expired]);
+  // When the last code went out, for the "Send a new code" wait.
+  const [sentAt, setSentAt] = useState(0);
+  const [clock, setClock] = useState(() => Date.now());
+  const [resending, setResending] = useState(false);
+  const [resent, setResent] = useState('');
+  useEffect(() => {
+    if (!challenge) return;
+    const timer = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [challenge]);
+  const resendIn = Math.max(
+    0,
+    Math.ceil((sentAt + RESEND_CODE_AFTER_SECONDS * 1000 - clock) / 1000),
+  );
+  async function resend() {
+    if (!challenge || resendIn > 0 || resending || !ready) return;
+    setResending(true);
+    setError('');
+    setResent('');
+    try {
+      const result = await manager.auth.resendCode(challenge);
+      setChallenge(result.challengeId);
+      setCode('');
+      setSentAt(Date.now());
+      setClock(Date.now());
+      setResent(`We sent a new code to ${email}.`);
+    } catch (cause) {
+      setError(
+        cause instanceof ApiError && cause.status === 429
+          ? 'Please wait a little before asking for another code.'
+          : 'We could not send a new code. Check your connection and try again.',
+      );
+    } finally {
+      setResending(false);
+    }
+  }
+  // A field is checked once the buyer leaves it (or submits), then on every
+  // change, so the message clears as soon as it is fixed.
+  const [touched, setTouched] = useState({ phone: false, email: false });
+  const phoneError = touched.phone
+    ? (phoneFieldProblem(phone) ?? undefined)
+    : undefined;
+  // Set when sign-up finds the email already has an account; shown under the
+  // field until the email is changed.
+  const [takenEmail, setTakenEmail] = useState('');
+  const emailError =
+    (touched.email ? emailFieldProblem(email) : null) ??
+    (mode === 'signup' && takenEmail && takenEmail === email.trim()
+      ? 'This email already has an account. Use Sign in above, or Forgot password.'
+      : undefined);
   async function submit() {
     if (busy || !ready) return;
+    setTouched({ phone: true, email: true });
     setBusy(true);
     setError('');
     try {
       if (!challenge) {
-        if (mode === 'signup' && password !== confirm)
-          throw Error('Passwords must match.');
+        const badEmail = emailFieldProblem(email);
+        if (badEmail) throw Error(badEmail);
         if (mode === 'signup') {
           // A Nigerian mobile number is required (owner, 2026-12-02).
-          const checked = nigerianPhoneSchema.safeParse(phone);
-          if (!checked.success)
-            throw Error(
-              checked.error.issues[0]?.message ??
-                'Enter your 11-digit Nigerian phone number, for example 08031234567.',
-            );
+          const badPhone = phone
+            ? phoneFieldProblem(phone)
+            : 'Enter your phone number';
+          if (badPhone) throw Error(badPhone);
+          const problem = passwordProblem(password, confirm);
+          if (problem) throw Error(problem);
         }
         const result = await manager.auth.requestCode(
           email,
@@ -166,6 +223,9 @@ export default function AuthScreen() {
           mode === 'signup' ? phone : '',
         );
         setChallenge(result.challengeId);
+        setSentAt(Date.now());
+        setClock(Date.now());
+        setResent('');
         setPassword('');
         setConfirm('');
         setCode('');
@@ -173,7 +233,8 @@ export default function AuthScreen() {
         setFactorRequired(false);
         setRecovery(false);
       } else if (mode === 'reset') {
-        if (password !== confirm) throw Error('Passwords must match.');
+        const problem = passwordProblem(password, confirm);
+        if (problem) throw Error(problem);
         await manager.auth.resetPassword(
           challenge,
           code,
@@ -225,7 +286,13 @@ export default function AuthScreen() {
             ? 'Check your authenticator or recovery code.'
             : 'Enter your authenticator code to finish signing in.',
         );
-      } else
+      } else {
+        if (
+          cause instanceof ApiError &&
+          cause.code === 'FIELD_ERROR' &&
+          cause.field === 'email'
+        )
+          setTakenEmail(email.trim());
         setError(
           cause instanceof ApiError
             ? cause.code === 'FIELD_ERROR' && cause.detail
@@ -241,6 +308,7 @@ export default function AuthScreen() {
               ? cause.message
               : 'Something went wrong. Retry.',
         );
+      }
     } finally {
       setBusy(false);
     }
@@ -300,6 +368,7 @@ export default function AuthScreen() {
                 onChange={(label) => {
                   if (busy) return;
                   setMode(label === 'Sign in' ? 'login' : 'signup');
+                  setTouched({ phone: false, email: false });
                   setError('');
                   setPassword('');
                   setConfirm('');
@@ -323,6 +392,8 @@ export default function AuthScreen() {
                   setPhone(value.replace(/\D/g, '').slice(0, 11))
                 }
                 keyboardType="number-pad"
+                onBlur={() => setTouched((t) => ({ ...t, phone: true }))}
+                error={phoneError}
                 autoComplete="tel"
                 maxLength={11}
                 placeholder="08031234567"
@@ -332,6 +403,8 @@ export default function AuthScreen() {
               label="Email address"
               value={email}
               onChangeText={setEmail}
+              onBlur={() => setTouched((t) => ({ ...t, email: true }))}
+              error={emailError}
               keyboardType="email-address"
               autoCapitalize="none"
               autoComplete="email"
@@ -348,6 +421,17 @@ export default function AuthScreen() {
                 label="Confirm password"
                 value={confirm}
                 onChange={setConfirm}
+              />
+            )}
+            {mode === 'signup' && (
+              <PasswordGuide
+                password={password}
+                confirm={confirm}
+                disabled={busy}
+                onSuggest={(value) => {
+                  setPassword(value);
+                  setConfirm(value);
+                }}
               />
             )}
             {mode === 'signup' && (
@@ -375,6 +459,15 @@ export default function AuthScreen() {
                   label="Confirm password"
                   value={confirm}
                   onChange={setConfirm}
+                />
+                <PasswordGuide
+                  password={password}
+                  confirm={confirm}
+                  disabled={busy}
+                  onSuggest={(value) => {
+                    setPassword(value);
+                    setConfirm(value);
+                  }}
                 />
               </>
             )}
@@ -428,23 +521,49 @@ export default function AuthScreen() {
                 : 'Continue securely'}
         </Button>
         {challenge ? (
-          <Button
-            variant="secondary"
-            disabled={busy}
-            fullWidth
-            onPress={() => {
-              setChallenge('');
-              setCode('');
-              setFactorRequired(false);
-              setFactor('');
-              setRecovery(false);
-              setPassword('');
-              setConfirm('');
-              setError('');
-            }}
-          >
-            Request a new code
-          </Button>
+          <>
+            {!factorRequired && (
+              <>
+                <Notice
+                  tone="success"
+                  compact
+                  message={resent}
+                  onClose={() => setResent('')}
+                />
+                <Button
+                  variant="secondary"
+                  busy={resending}
+                  disabled={busy || resendIn > 0}
+                  fullWidth
+                  onPress={() => void resend()}
+                >
+                  {resendIn > 0
+                    ? `Send a new code in ${Math.floor(resendIn / 60)}:${String(resendIn % 60).padStart(2, '0')}`
+                    : 'Send a new code'}
+                </Button>
+                <Body tone="fine">
+                  Not in your inbox? Check spam or promotions.
+                </Body>
+              </>
+            )}
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onPress={() => {
+                setChallenge('');
+                setCode('');
+                setFactorRequired(false);
+                setFactor('');
+                setRecovery(false);
+                setPassword('');
+                setConfirm('');
+                setError('');
+                setResent('');
+              }}
+            >
+              Change my details
+            </Button>
+          </>
         ) : (
           <Button
             variant="ghost"

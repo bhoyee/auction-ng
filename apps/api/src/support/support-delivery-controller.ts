@@ -22,6 +22,7 @@ import { z } from 'zod';
 import { Public, type AuthRequest } from '../auth/auth-guard';
 import { NotificationService } from '../closing/notification-service';
 import { SupportService } from './support-service';
+import { SupportTicketService } from './support-ticket-service';
 @Controller('internal/support')
 @ApiTags('Support delivery worker')
 export class SupportDeliveryController {
@@ -29,6 +30,8 @@ export class SupportDeliveryController {
     @Inject(NotificationService)
     private readonly notifications: NotificationService,
     @Inject(SupportService) private readonly support: SupportService,
+    @Inject(SupportTicketService)
+    private readonly tickets: SupportTicketService,
   ) {}
   @Post('deliver')
   @Public()
@@ -73,6 +76,13 @@ export class SupportDeliveryController {
       throw new BadRequestException();
     await this.notifications.deliver(true);
     await this.support.flushAttachments();
+    // Reply clocks, snoozes, auto-close, idle agents and routing; throttled
+    // inside, and a failure never blocks email delivery.
+    try {
+      await this.tickets.tick();
+    } catch {
+      console.warn('Support ticket upkeep will retry.');
+    }
     return { ok: true };
   }
 }

@@ -43,6 +43,8 @@ import { BidCancellationService } from './bids/bid-cancellation-service';
 import { BidCancellationController } from './bids/bid-cancellation-controller';
 import { SupportController } from './support/support-controller';
 import { SupportDeliveryController } from './support/support-delivery-controller';
+import { SupportTicketController } from './support/support-ticket-controller';
+import { SupportTicketService } from './support/support-ticket-service';
 import { ArrivalService } from './pickup/arrival-service';
 import { ArrivalController } from './pickup/arrival-controller';
 import { VisitController } from './pickup/visit-controller';
@@ -246,6 +248,8 @@ export async function createApi(
   const closing = new ClosingService(ledger, bids);
   const preBids = new PreBidService(ledger, bids);
   const support = new SupportService(auth, imageStore);
+  const supportTickets = new SupportTicketService(ledger, support);
+  support.afterHandoff = () => supportTickets.route();
   const cancellations = new BidCancellationService(ledger, bids, support);
   closing.beforeRun = async () => {
     await cancellations.maintain();
@@ -271,6 +275,7 @@ export async function createApi(
       AuctionFeeController,
       SupportController,
       SupportDeliveryController,
+      SupportTicketController,
       HealthController,
       ArrivalController,
       VisitController,
@@ -430,6 +435,7 @@ export async function createApi(
         provide: SupportService,
         useValue: support,
       },
+      { provide: SupportTicketService, useValue: supportTickets },
       { provide: ArrivalService, useValue: new ArrivalService(ledger) },
       { provide: VisitService, useValue: new VisitService(ledger) },
       {

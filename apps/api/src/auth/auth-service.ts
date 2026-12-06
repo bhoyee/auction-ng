@@ -19,6 +19,8 @@ import {
   BID_PREPARE_LIMIT,
   BID_PREPARE_IP_LIMIT,
   type RequestCodeInput,
+  type ResendCodeInput,
+  RESEND_CODE_AFTER_SECONDS,
   type VerifyCodeInput,
   type RefreshInput,
   type Profile,
@@ -83,6 +85,13 @@ export type SessionTokens = {
  * decision 2026-11-30): bidding, Buy Now, top-ups and withdrawals check
  * for an active account on their own paths.
  */
+const emailTaken = () =>
+  new ConflictException({
+    code: 'FIELD_ERROR',
+    field: 'email',
+    message:
+      'This email already has an account. Sign in or reset your password.',
+  });
 export const buyerCanSignIn = (user: { status: string }) =>
   user.status === 'active' || user.status === 'suspended';
 export class AuthService {
@@ -328,7 +337,10 @@ export class AuthService {
         throw new UnauthorizedException('Invalid email or password.');
       passwordHash = encoded;
     } else if (input.purpose === 'signup') {
-      if (user) return acknowledgement;
+      // Say so straight away rather than send a code (owner, 2026-12-06).
+      // Phone numbers already work this way, and password recovery already
+      // answers for unknown emails; the sign-up limits slow any probing.
+      if (user) throw emailTaken();
       // One account per phone number (owner, 2026-12-02).
       if (
         await this.db.user.findUnique({
@@ -394,11 +406,14 @@ export class AuthService {
               }
             : {}),
           expiresAt: new Date(this.now() + CODE_MS),
+          // The resend wait is measured from this, on the same clock.
+          createdAt: new Date(this.now()),
         },
       });
       return true;
     });
     if (!issued) {
+      if (input.purpose === 'signup') throw emailTaken();
       if (input.purpose === 'reset')
         throw new BadRequestException(
           'No active buyer account was found for this email.',
@@ -507,6 +522,115 @@ export class AuthService {
           }
         : {}),
     };
+  }
+  /**
+   * "Send a new code": retires the open code request and issues a fresh one
+   * with the same details (stored password hash, name, phone), so the buyer
+   * stays on the code step. An unknown, used or other-device request gets the
+   * same answer with a dead id and no email.
+   */
+  async resendCode(input: ResendCodeInput, ip: string) {
+    const provider = this.enabled();
+    await this.rate('send-ip', ip, 20);
+    await this.rate('send-global', 'all', 200, 60000);
+    await this.rate(
+      'resend-device',
+      this.device(input.deviceId, input.client),
+      6,
+    );
+    const id = randomUUID();
+    const acknowledgement = {
+      challengeId: id,
+      expiresInSeconds: CODE_MS / 1000,
+      message:
+        'If the details are eligible, check your email for a new verification code.',
+    };
+    const code = randomInt(0, 1000000).toString().padStart(6, '0');
+    const old = await this.db.authChallenge.findUnique({
+      where: { id: input.challengeId },
+    });
+    if (
+      !old ||
+      old.deviceHash !== this.device(input.deviceId, input.client) ||
+      old.client !== input.client ||
+      !['login', 'signup', 'reset'].includes(old.purpose)
+    )
+      return acknowledgement;
+    // The minute wait only applies to real requests. That tells a prober no
+    // more than password recovery already does (it answers 400 for unknown
+    // emails, owner-approved).
+    if (old.createdAt.getTime() > this.now() - RESEND_CODE_AFTER_SECONDS * 1000)
+      throw new HttpException(
+        'Wait a minute before asking for another code.',
+        429,
+      );
+    const email = decryptPii(Buffer.from(old.emailCiphertext), 'email');
+    await this.rate('send-email', email, 3);
+    const issued = await this.db.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${old.emailHash},0))`;
+      const current = await tx.authChallenge.findUnique({
+        where: { id: old.id },
+      });
+      // Only the latest open request can be renewed; a newer request or a
+      // used code means the buyer has moved on.
+      if (!current || current.consumedAt) return false;
+      const user = await tx.user.findUnique({
+        where: { emailHash: old.emailHash },
+      });
+      if (
+        old.purpose === 'signup'
+          ? Boolean(user)
+          : !user ||
+            user.role !== 'buyer' ||
+            !(old.purpose === 'login'
+              ? buyerCanSignIn(user)
+              : user.status === 'active') ||
+            (old.purpose === 'login' &&
+              user.buyerPasswordHash !== old.passwordHash)
+      )
+        return false;
+      await tx.authChallenge.updateMany({
+        where: { emailHash: old.emailHash, consumedAt: null },
+        data: { consumedAt: new Date(this.now()) },
+      });
+      await tx.authChallenge.create({
+        data: {
+          id,
+          emailHash: old.emailHash,
+          emailCiphertext: old.emailCiphertext,
+          codeHash: hashPii(id + ':' + code, 'auth-otp'),
+          deviceHash: old.deviceHash,
+          client: old.client,
+          purpose: old.purpose,
+          passwordHash: old.passwordHash,
+          pendingName: old.pendingName,
+          pendingMarketingOptIn: old.pendingMarketingOptIn,
+          pendingPhoneCiphertext: old.pendingPhoneCiphertext,
+          pendingPhoneHash: old.pendingPhoneHash,
+          expiresAt: new Date(this.now() + CODE_MS),
+          // The resend wait is measured from this, on the same clock.
+          createdAt: new Date(this.now()),
+        },
+      });
+      return true;
+    });
+    if (!issued) return acknowledgement;
+    try {
+      await provider.sendCode(
+        email,
+        code,
+        old.purpose as 'login' | 'signup' | 'reset',
+      );
+    } catch {
+      await this.db.authChallenge.update({
+        where: { id },
+        data: { consumedAt: new Date(this.now()) },
+      });
+      throw new ServiceUnavailableException(
+        'Could not send the code. Please try again later.',
+      );
+    }
+    return acknowledgement;
   }
   async verifyCode(input: VerifyCodeInput, ip: string): Promise<SessionTokens> {
     const result = await this.completeChallenge(input, ip);

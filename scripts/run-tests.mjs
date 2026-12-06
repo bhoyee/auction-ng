@@ -63,6 +63,7 @@ const lotsAdminDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}
 const batchesDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const invoicesDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const unlockDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
+const supportTicketsDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 if (!/^auction_ng_test_[a-f0-9]{16}$/.test(databaseName))
   throw new Error('Invalid test database name.');
 const pool = new pg.Pool({
@@ -111,6 +112,7 @@ try {
   await pool.query(`CREATE DATABASE "${batchesDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${invoicesDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${unlockDatabaseName}"`);
+  await pool.query(`CREATE DATABASE "${supportTicketsDatabaseName}"`);
 } finally {
   await pool.end();
 }
@@ -175,10 +177,14 @@ const lotsAdminUrl = new URL(adminUrl);
 const batchesUrl = new URL(adminUrl);
 const invoicesUrl = new URL(adminUrl);
 const unlockUrl = new URL(adminUrl);
+// Support tickets route waiting chats to online agents, so they must not
+// share a database with the older support suite.
+const supportTicketsUrl = new URL(adminUrl);
 lotsAdminUrl.pathname = `/${lotsAdminDatabaseName}`;
 batchesUrl.pathname = `/${batchesDatabaseName}`;
 invoicesUrl.pathname = `/${invoicesDatabaseName}`;
 unlockUrl.pathname = `/${unlockDatabaseName}`;
+supportTicketsUrl.pathname = `/${supportTicketsDatabaseName}`;
 staffSetupUrl.pathname = `/${staffSetupDatabaseName}`;
 watchLaunchUrl.pathname = `/${watchLaunchDatabaseName}`;
 staffActivityUrl.pathname = `/${staffActivityDatabaseName}`;
@@ -242,6 +248,7 @@ const env = {
   BATCHES_TEST_DATABASE_URL: batchesUrl.href,
   INVOICES_TEST_DATABASE_URL: invoicesUrl.href,
   UNLOCK_TEST_DATABASE_URL: unlockUrl.href,
+  SUPPORT_TICKETS_TEST_DATABASE_URL: supportTicketsUrl.href,
   SEARCH_SYNC_TOKEN: randomBytes(32).toString('hex'),
   NODE_ENV: 'test',
   AUTH_MODE: 'local',
@@ -329,6 +336,7 @@ for (const url of [
   batchesUrl,
   invoicesUrl,
   unlockUrl,
+  supportTicketsUrl,
   staffAdminUrl,
   staffIdleUrl,
   buyerIdleUrl,

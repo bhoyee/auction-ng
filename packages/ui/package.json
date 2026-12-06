@@ -20,6 +20,7 @@
     "./admin/batches.css": "./admin/batches.css",
     "./admin/lots.css": "./admin/lots.css",
     "./admin/buyers.css": "./admin/buyers.css",
+    "./admin/support.css": "./admin/support.css",
     ".": "./tokens.ts",
     "./tokens": "./tokens.ts",
     "./theme.css": "./theme.css",

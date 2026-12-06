@@ -35,6 +35,14 @@ import { AuthService, type AuthIdentity } from '../auth/auth-service';
 import type { ImageStore } from '../catalogue/image-store';
 import { encryptPii, decryptPii, hashPii } from '../security/pii';
 import { bidRequestKey } from './bid-request-key';
+import {
+  categoryForTopic,
+  defaultTeamId,
+  onBuyerMessage,
+  onHandoff,
+  onStaffReply,
+  ticketEvent,
+} from './support-ticket-flow';
 type Tx = Prisma.TransactionClient;
 const staff = (identity: AuthIdentity) =>
   identity.permissions
@@ -88,6 +96,16 @@ function next(at: Date, id: string, scope: string, n?: number) {
 }
 export class SupportService {
   private redis: ReturnType<typeof createClient> | undefined;
+  /** Give waiting tickets out straight after a hand-over (set by the app). */
+  afterHandoff?: () => Promise<unknown>;
+  private async routed(handoff: boolean) {
+    if (!handoff || !this.afterHandoff) return;
+    try {
+      await this.afterHandoff();
+    } catch {
+      // The support tick retries routing.
+    }
+  }
   constructor(
     private readonly auth: AuthService,
     private readonly fileStore?: ImageStore,
@@ -474,7 +492,7 @@ export class SupportService {
       : null;
     const value = staffInput ?? supportCreateSchema.parse(input);
     const hash = this.hash(identity, value);
-    const id = await this.db.$transaction(async (tx) => {
+    const created = await this.db.$transaction(async (tx) => {
       await this.identity(tx, identity);
       const existing = await tx.supportConversation.findUnique({
         where: {
@@ -489,7 +507,7 @@ export class SupportService {
           throw new ConflictException(
             'This request key was used for different content.',
           );
-        return existing.id;
+        return { id: existing.id, human: false };
       }
       const buyer = staffInput
         ? await tx.user.findUnique({
@@ -536,8 +554,22 @@ export class SupportService {
           referenceCiphertext: envelope(value.reference),
           topic: value.topic,
           mode: human ? 'human' : 'assistant',
+          // A ticket a person opens is theirs, and their message is the
+          // first reply.
+          state: staffInput ? 'open' : human ? 'waiting' : 'assistant',
+          ...(staffInput
+            ? {
+                assigneeId: identity.user.id,
+                firstRepliedAt: new Date(),
+                handedOverAt: new Date(),
+              }
+            : {}),
+          channel: staffInput ? 'ticket' : 'live_chat',
+          categoryKey: categoryForTopic(value.topic),
+          teamId: await defaultTeamId(tx),
         },
       });
+      await ticketEvent(tx, row.id, 'created', identity.user.id);
       const first = await tx.supportMessage.create({
         data: {
           sequence: 0,
@@ -557,6 +589,7 @@ export class SupportService {
           ? 'Your conversation has been sent to our team. You can leave this page and return to the same conversation; we will notify you when someone replies.'
           : 'I am GiddyDeal’s guided support assistant. Choose a help topic below, or select Talk to a person at any time. Never share passwords, verification codes, BVN, full card details or pickup passes.',
       );
+      if (human && !staffInput) await onHandoff(tx, row.id);
       if (staff(identity))
         await this.notify(
           tx,
@@ -565,10 +598,11 @@ export class SupportService {
           'A support conversation was opened for you',
         );
       await this.audit(tx, identity, row.id, 'created');
-      return row.id;
+      return { id: row.id, human };
     });
-    await this.signal(id, false);
-    return this.get(identity, id);
+    await this.signal(created.id, false);
+    await this.routed(created.human && !staffInput);
+    return this.get(identity, created.id);
   }
   private async encodeImages(
     images: z.infer<typeof supportMessageInputSchema>['images'],
@@ -656,6 +690,7 @@ export class SupportService {
       const encrypted = encryptPii(bytes.toString('base64'), 'support-file');
       files.push({ bytes: bytes.length, contentCiphertext: encrypted });
     }
+    let handoff = false;
     await this.db.$transaction(async (tx) => {
       await this.identity(tx, identity);
       const row = await this.conversation(tx, identity, id, true);
@@ -742,6 +777,8 @@ export class SupportService {
             where: { id },
             data: { mode: 'human' },
           });
+          await onHandoff(tx, id);
+          handoff = true;
           await this.record(
             tx,
             id,
@@ -756,8 +793,10 @@ export class SupportService {
             supportFaqs.find((faq) => faq.id === value.faqId)?.answer ??
               'I can help with the approved topics below. For a specific payment, account or purchase problem, select Talk to a person so our team can investigate. Your messages will stay in this conversation.',
           );
-        if (staff(identity))
+        if (staff(identity)) {
+          await onStaffReply(tx, id, identity.user.id);
           await this.notify(tx, id, message.id, 'Our support team replied');
+        } else if (!handoff) await onBuyerMessage(tx, id);
       }
       if (staff(identity))
         await this.audit(
@@ -768,11 +807,13 @@ export class SupportService {
         );
     });
     await this.signal(id, value.internal);
+    await this.routed(handoff);
     return this.get(identity, id);
   }
   async action(identity: AuthIdentity, id: string, input: SupportAction) {
     const value = supportActionSchema.parse(input),
       hash = this.hash(identity, value);
+    let handoff = false;
     await this.db.$transaction(async (tx) => {
       await this.identity(tx, identity);
       const row = await this.conversation(tx, identity, id, true);
@@ -864,6 +905,19 @@ export class SupportService {
         where: { id },
         data: { ...data, version: { increment: 1 }, updatedAt: new Date() },
       });
+      if (['handoff', 'release', 'reopen'].includes(value.action)) {
+        await onHandoff(tx, id);
+        handoff = true;
+      } else
+        await ticketEvent(
+          tx,
+          id,
+          value.action === 'claim' ? 'assigned' : 'state',
+          identity.user.id,
+          value.action === 'claim'
+            ? { to: identity.user.id }
+            : { to: 'solved' },
+        );
       const event = await tx.supportMessage.create({
         data: {
           sequence: await this.sequence(tx, id),
@@ -884,6 +938,7 @@ export class SupportService {
         );
     });
     await this.signal(id, false);
+    await this.routed(handoff);
     return this.get(identity, id);
   }
   async attachment(identity: AuthIdentity, id: string) {
@@ -990,6 +1045,19 @@ export class SupportService {
     });
     return this.availability();
   }
+  /** A system line in the conversation, for ticket actions. */
+  recordSystem(tx: Tx, id: string, body: string) {
+    return this.record(tx, id, 'system', body);
+  }
+  /** Email the buyer about the latest message (bundled by the outbox). */
+  async notifyBuyer(tx: Tx, id: string, heading: string) {
+    const last = await tx.supportMessage.findFirst({
+      where: { conversationId: id },
+      orderBy: { sequence: 'desc' },
+      select: { id: true },
+    });
+    if (last) await this.notify(tx, id, last.id, heading);
+  }
   private async notify(tx: Tx, id: string, eventId: string, heading: string) {
     const row = await tx.supportConversation.findUniqueOrThrow({
       where: { id },
@@ -1016,7 +1084,7 @@ export class SupportService {
       ],
     });
   }
-  private async signal(id: string, staffOnly: boolean) {
+  async signal(id: string, staffOnly: boolean) {
     if (!process.env.REDIS_URL) return;
     try {
       if (!this.redis) {

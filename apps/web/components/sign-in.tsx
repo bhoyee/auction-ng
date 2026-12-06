@@ -5,6 +5,14 @@ import { BuyerStack } from '@auction-ng/ui/web/buyer';
 import { FormError } from '@auction-ng/ui/web/form-error';
 import { Button } from '@auction-ng/ui/web/button';
 import { PasswordInput } from '@auction-ng/ui/web/password-input';
+import { PasswordGuide } from '@auction-ng/ui/web/password-guide';
+import { passwordProblem } from '@auction-ng/shared/password';
+// Not auth-schemas: that pulls zod into every page (the shell includes this
+// form). The email check loads it only when it is needed.
+import {
+  phoneFieldProblem,
+  RESEND_CODE_AFTER_SECONDS,
+} from '@auction-ng/shared/auth-form';
 import { Input } from '@auction-ng/ui/web/input';
 import { OtpInput } from '@auction-ng/ui/web/otp-input';
 import { TwoFactorInput } from '@auction-ng/ui/web/two-factor-input';
@@ -37,7 +45,30 @@ export function SignIn({
     [done, setDone] = useState(false),
     [website, setWebsite] = useState(''),
     [newsAndOffers, setNewsAndOffers] = useState(false),
-    [errorVersion, setErrorVersion] = useState(0);
+    [errorVersion, setErrorVersion] = useState(0),
+    // A field is checked once the buyer leaves it (or submits), then on
+    // every change, so the message clears as soon as it is fixed.
+    [touched, setTouched] = useState({ phone: false, email: false });
+  const phoneError = touched.phone
+    ? (phoneFieldProblem(phone) ?? undefined)
+    : undefined;
+  // Set when sign-up finds the email already has an account; shown under the
+  // field until the email is changed.
+  const [takenEmail, setTakenEmail] = useState('');
+  const [emailCheck, setEmailCheck] = useState<
+    ((value: string) => string | null) | null
+  >(null);
+  useEffect(() => {
+    if (!touched.email || emailCheck) return;
+    void import('@auction-ng/shared/auth-schemas')
+      .then((m) => setEmailCheck(() => m.emailFieldProblem))
+      .catch(() => undefined);
+  }, [touched.email, emailCheck]);
+  const emailError =
+    (touched.email && emailCheck ? emailCheck(email) : null) ??
+    (takenEmail && takenEmail === email.trim()
+      ? 'This email already has an account.'
+      : undefined);
   const dismissError = useCallback(() => setError(''), []);
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get('expired') === '1')
@@ -46,6 +77,42 @@ export function SignIn({
       );
   }, []);
   const [factorStep, setFactorStep] = useState(false);
+  // When the last code went out, for the "Send a new code" wait.
+  const [sentAt, setSentAt] = useState(0);
+  const [clock, setClock] = useState(() => Date.now());
+  const [resending, setResending] = useState(false);
+  const [resent, setResent] = useState(false);
+  useEffect(() => {
+    if (!challenge) return;
+    const timer = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [challenge]);
+  const resendIn = Math.max(
+    0,
+    Math.ceil((sentAt + RESEND_CODE_AFTER_SECONDS * 1000 - clock) / 1000),
+  );
+  const resend = async () => {
+    if (!auth || !challenge || resendIn > 0 || resending) return;
+    setResending(true);
+    setError('');
+    setResent(false);
+    try {
+      const result = await auth.resendCode(challenge);
+      setChallenge(result.challengeId);
+      setCode('');
+      setSentAt(Date.now());
+      setClock(Date.now());
+      setResent(true);
+    } catch (error) {
+      showError(
+        error instanceof ApiError && error.status === 429
+          ? 'Please wait a little before asking for another code.'
+          : 'We could not send a new code. Check your connection and try again.',
+      );
+    } finally {
+      setResending(false);
+    }
+  };
   const [factor, setFactor] = useState<TwoFactorProof>({
     method: 'authenticator',
     code: '',
@@ -70,20 +137,32 @@ export function SignIn({
     event.preventDefault();
     if (!auth || busy || leaving) return;
     setError('');
-    if ((signup || (forgot && challenge)) && password !== confirm) {
-      showError('The passwords do not match. Enter them again.');
+    setTouched({ phone: true, email: true });
+    const badEmail = challenge
+      ? null
+      : (await import('@auction-ng/shared/auth-schemas')).emailFieldProblem(
+          email,
+        );
+    if (badEmail) {
+      showError(badEmail);
       return;
     }
     if (signup && !challenge) {
       // A Nigerian mobile number is required (owner, 2026-12-02).
-      const { nigerianPhoneSchema } =
-        await import('@auction-ng/shared/auth-schemas');
-      const checked = nigerianPhoneSchema.safeParse(phone);
-      if (!checked.success) {
-        showError(
-          checked.error.issues[0]?.message ??
-            'Enter your 11-digit Nigerian phone number, for example 08031234567.',
-        );
+      const badPhone = phone
+        ? phoneFieldProblem(phone)
+        : 'Enter your phone number';
+      if (badPhone) {
+        showError(badPhone);
+        return;
+      }
+    }
+    // Checked here, with the reason, rather than by the browser, whose
+    // "too short" can't say which field it means.
+    if ((signup && !challenge) || (forgot && challenge)) {
+      const problem = passwordProblem(password, confirm);
+      if (problem) {
+        showError(problem);
         return;
       }
     }
@@ -100,6 +179,9 @@ export function SignIn({
           signup ? phone : '',
         );
         setChallenge(result.challengeId);
+        setSentAt(Date.now());
+        setClock(Date.now());
+        setResent(false);
         setPassword('');
         setConfirm('');
       } else if (forgot) {
@@ -143,6 +225,7 @@ export function SignIn({
         error.code === 'FIELD_ERROR' &&
         error.detail
       ) {
+        if (error.field === 'email') setTakenEmail(email.trim());
         showError(error.detail);
         return;
       }
@@ -189,7 +272,7 @@ export function SignIn({
               ? forgot
                 ? `Enter the six-digit code sent to ${email}. It expires in five minutes.`
                 : signup
-                  ? `If this email is available, a code will arrive at ${email}. If you already have an account, sign in instead.`
+                  ? `Enter the six-digit code sent to ${email}. It expires in five minutes.`
                   : `Enter the six-digit code sent to ${email}. It expires in five minutes.`
               : forgot
                 ? 'Use your verified email to reset your password, or set your first password if you already have an account.'
@@ -208,16 +291,29 @@ export function SignIn({
           onInvalidCapture={(event) => {
             event.preventDefault();
             const input = event.target;
-            if (input instanceof HTMLInputElement)
-              showError(
-                input.validity.valueMissing
+            if (!(input instanceof HTMLInputElement)) return;
+            // Name the field that is wrong; a short phone number once showed
+            // the password message.
+            const missing: Record<string, string> = {
+              name: 'Enter your full name',
+              phone: 'Enter your phone number',
+              email: 'Enter your email',
+              password: 'Enter a password, or use Suggest a strong password',
+              confirm: 'Enter your password again',
+            };
+            const invalid: Record<string, string> = {
+              phone: 'Invalid Nigerian mobile number',
+              email: 'Invalid email',
+              password: 'Use at least 12 characters for your password',
+            };
+            showError(
+              (input.validity.valueMissing
+                ? missing[input.name]
+                : invalid[input.name]) ??
+                (input.validity.valueMissing
                   ? 'Complete all required fields before continuing.'
-                  : input.validity.typeMismatch
-                    ? 'Enter a valid email address.'
-                    : input.validity.tooShort
-                      ? 'Use at least 12 characters for your password.'
-                      : input.validationMessage,
-              );
+                  : input.validationMessage),
+            );
           }}
         >
           <BuyerStack>
@@ -245,6 +341,7 @@ export function SignIn({
                 {signup && (
                   <Input
                     label="Full name"
+                    name="name"
                     autoComplete="name"
                     value={name}
                     onChange={(event) => setName(event.target.value)}
@@ -256,6 +353,7 @@ export function SignIn({
                 {signup && (
                   <Input
                     label="Phone number"
+                    name="phone"
                     type="tel"
                     inputMode="numeric"
                     autoComplete="tel-national"
@@ -269,18 +367,37 @@ export function SignIn({
                     }
                     minLength={11}
                     maxLength={11}
-                    pattern="0[789][01][0-9]{8}"
+                    pattern="0(7[0-2]|8[01]|9[01])[0-9]{8}"
+                    onBlur={() => setTouched((t) => ({ ...t, phone: true }))}
+                    error={phoneError}
                     required
                   />
                 )}
                 <Input
                   label="Email address"
+                  name="email"
                   type="email"
                   autoComplete="email"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
+                  onBlur={() => setTouched((t) => ({ ...t, email: true }))}
+                  error={emailError}
                   required
                 />
+                {signup && takenEmail !== '' && takenEmail === email.trim() && (
+                  <p className="agn-hint">
+                    <a
+                      className="agn-auth-inline-link"
+                      href={`/sign-in?${new URLSearchParams({ next: next() })}`}
+                    >
+                      Sign in
+                    </a>{' '}
+                    or{' '}
+                    <a className="agn-auth-inline-link" href="/forgot-password">
+                      reset your password
+                    </a>
+                  </p>
+                )}
               </>
             )}
             {factorStep && (
@@ -302,16 +419,17 @@ export function SignIn({
               ((!challenge && !forgot) || (challenge && forgot)) && (
                 <PasswordInput
                   label={forgot ? 'New password' : 'Password'}
+                  name="password"
                   autoComplete={
                     signup || forgot ? 'new-password' : 'current-password'
                   }
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
-                  minLength={12}
+                  minLength={signup || forgot ? undefined : 12}
                   maxLength={128}
                   hint={
                     signup || forgot
-                      ? 'Use at least 12 characters. A long, unique passphrase is easier to remember.'
+                      ? 'A long, unique passphrase is easier to remember.'
                       : undefined
                   }
                   required
@@ -321,12 +439,24 @@ export function SignIn({
               ((signup && !challenge) || (forgot && challenge)) && (
                 <PasswordInput
                   label="Confirm password"
+                  name="confirm"
                   autoComplete="new-password"
                   value={confirm}
                   onChange={(event) => setConfirm(event.target.value)}
-                  minLength={12}
                   maxLength={128}
                   required
+                />
+              )}
+            {!factorStep &&
+              ((signup && !challenge) || (forgot && challenge)) && (
+                <PasswordGuide
+                  password={password}
+                  confirm={confirm}
+                  disabled={busy || leaving}
+                  onSuggest={(value) => {
+                    setPassword(value);
+                    setConfirm(value);
+                  }}
                 />
               )}
             {signup && !challenge && (
@@ -351,6 +481,24 @@ export function SignIn({
                     ? 'Create account'
                     : 'Continue securely'}
             </Button>
+            {challenge && !factorStep && (
+              <div className="agn-code-resend">
+                {resent && <p role="status">We sent a new code to {email}.</p>}
+                <Button
+                  variant="secondary"
+                  busy={resending}
+                  disabled={busy || leaving || resendIn > 0}
+                  onClick={() => void resend()}
+                >
+                  {resendIn > 0
+                    ? `Send a new code in ${Math.floor(resendIn / 60)}:${String(resendIn % 60).padStart(2, '0')}`
+                    : 'Send a new code'}
+                </Button>
+                <p className="agn-hint">
+                  Not in your inbox? Check spam or promotions.
+                </p>
+              </div>
+            )}
             {challenge && (
               <Button
                 variant="ghost"
@@ -363,9 +511,10 @@ export function SignIn({
                   setPassword('');
                   setConfirm('');
                   setError('');
+                  setResent(false);
                 }}
               >
-                Go back or request a new code
+                Change my details
               </Button>
             )}
             {!signup && !forgot && !challenge && (

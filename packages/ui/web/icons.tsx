@@ -81,4 +81,8 @@ export {
   Mail,
   ExternalLink,
   Paperclip,
+  Bot,
+  Lock,
+  Clock,
+  Inbox,
 } from 'lucide-react';
