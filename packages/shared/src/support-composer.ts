@@ -19,7 +19,16 @@ export const SUPPORT_MAX_CARDS = 5;
 export type SupportCardRef =
   | { type: 'lot'; ref: string }
   | { type: 'invoice'; ref: string }
-  | { type: 'wallet'; ref: 'me' };
+  | { type: 'wallet'; ref: 'me' }
+  /** Part 3a: a help article (its slug), and the assistant's look-ups: a
+   * transfer we received ("p-<payment id>" or "r-<reconciliation item>") and
+   * an order waiting for pickup (its invoice id). */
+  | { type: 'article'; ref: string }
+  | { type: 'transfer'; ref: string }
+  | { type: 'pickup'; ref: string };
+
+/** A help article address: lower-case words joined by hyphens. */
+export const HELP_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /** Our own sites. Other websites are shown as a plain link, never fetched. */
 export function isOwnSupportHost(host: string) {
@@ -35,7 +44,7 @@ export function isOwnSupportHost(host: string) {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // http(s) links, and our own paths written without the site.
 const LINK =
-  /\bhttps?:\/\/[^\s<>"'`]+|(?<![\w/.])\/(?:lots|invoices|wallet)(?:[/?#][^\s<>"'`]*)?(?![\w])/gi;
+  /\bhttps?:\/\/[^\s<>"'`]+|(?<![\w/.])\/(?:lots|invoices|wallet|help)(?:[/?#][^\s<>"'`]*)?(?![\w])/gi;
 const TRAILING = /[.,;:!?)\]}'"’”]+$/;
 
 /** What an address on our site points at, if it is something we can show. */
@@ -51,6 +60,8 @@ export function supportCardForPath(path: string): SupportCardRef | null {
   } catch {
     return null;
   }
+  if (parts[0] === 'help' && HELP_SLUG.test(segment) && segment.length <= 80)
+    return { type: 'article', ref: segment };
   if (parts[0] === 'invoices' && UUID.test(segment))
     return { type: 'invoice', ref: segment.toLowerCase() };
   if (parts[0] === 'lots') {

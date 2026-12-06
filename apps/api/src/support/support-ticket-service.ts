@@ -8,6 +8,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import {
   addSupportMinutes,
+  supportJoinedLine,
   canMoveTicket,
   formatTicketNo,
   isWithinSupportHours,
@@ -886,7 +887,7 @@ export class SupportTicketService {
           await this.support.recordSystem(
             tx,
             id,
-            `${who.user.name} has joined the conversation.`,
+            supportJoinedLine(who.user.name, now, c.waitingSince),
           );
           await this.ensureAgent(tx, who.user.id);
           await tx.supportAgent.update({
@@ -944,7 +945,7 @@ export class SupportTicketService {
             await this.support.recordSystem(
               tx,
               id,
-              `${person.name} has joined the conversation.`,
+              supportJoinedLine(person.name, now, c.waitingSince),
             );
             await this.ensureAgent(tx, value.assigneeId);
             await tx.supportAgent.update({

@@ -194,9 +194,7 @@ test('an agent takes a waiting chat, replies, leaves a note and sets priority', 
   await expect(main.getByRole('tab', { name: 'Reply' })).toBeDisabled();
   await main.getByRole('button', { name: 'Take ticket' }).click();
   await expect(
-    main.getByText('Tunde Adeyemi has joined the conversation.', {
-      exact: false,
-    }),
+    main.getByText(/Tunde Adeyemi joined at \d\d:\d\d · waited/),
   ).toBeVisible();
   await expect(main.getByRole('tab', { name: 'Reply' })).toBeEnabled();
   const box = main.getByRole('textbox', { name: 'Reply to Aisha Lawal' });
@@ -464,7 +462,7 @@ test('the composer: saved reply, link card, emoji, PDF, send and wait, edit and 
   // Insert a link to the buyer's wallet: it shows as a card.
   await main.getByRole('button', { name: /Insert a link/ }).click();
   const links = main.getByRole('dialog', { name: 'Insert link' });
-  await links.getByRole('button', { name: /Wallet/ }).click();
+  await links.getByRole('button', { name: /^Wallet Wallet ·/ }).click();
   await expect(box).toHaveValue(/http:\/\/localhost:3300\/wallet $/);
   await main.getByRole('button', { name: 'Insert emoji' }).click();
   await main
@@ -546,5 +544,127 @@ test('the composer: saved reply, link card, emoji, PDF, send and wait, edit and 
   await shot(page, 'admin-saved-replies-1440');
   await page.setViewportSize({ width: 390, height: 900 });
   await shot(page, 'admin-saved-replies-390');
+  expect(problems).toEqual([]);
+});
+
+// Part 3a: Support › Assistant and Support › Help articles.
+test('agents read the assistant and help articles; only leads change them', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const problems = await open(page, '/?section=support&view=assistant');
+  await expect(
+    page.getByRole('heading', { name: 'Assistant', level: 1 }),
+  ).toBeVisible();
+  const flows = page.getByRole('region', { name: 'Assistant settings' });
+  await expect(flows.getByText('Top-up not showing')).toBeVisible();
+  await expect(
+    flows.getByText('Team leads can change these settings.'),
+  ).toBeVisible();
+  await expect(flows.getByRole('button', { name: 'Edit words' })).toHaveCount(
+    0,
+  );
+  await page.goto(staffUrl + '/?section=support&view=articles');
+  const articles = page.getByRole('region', { name: 'Help articles list' });
+  // Filled from the website's help centre on first use.
+  await expect(articles.locator('.lv-sp-reply-list li').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New article' })).toHaveCount(
+    0,
+  );
+  expect(problems).toEqual([]);
+});
+
+test('a team lead changes the assistant and writes, publishes and archives a help article', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const problems = await open(
+    page,
+    '/?section=support&view=assistant',
+    'admin',
+  );
+  const flows = page.getByRole('region', { name: 'Assistant settings' });
+  const pickup = flows
+    .locator('li')
+    .filter({ has: page.locator('b', { hasText: /^Pickup\s/ }) });
+  await pickup.getByRole('button', { name: 'Turn off' }).click();
+  await expect(page.getByText(/Pickup is off/)).toBeVisible();
+  await expect(pickup.getByText('Off', { exact: true })).toBeVisible();
+  const greeting = flows.locator('li', { hasText: 'Greeting and topics' });
+  await greeting.getByRole('button', { name: 'Edit words' }).click();
+  const words = page.getByRole('dialog', { name: /Words: Greeting/ });
+  await words
+    .getByLabel('Text', { exact: true })
+    .fill('Good day {first_name}. How can we help today?');
+  await words.getByRole('button', { name: 'Save words' }).click();
+  await expect(page.getByText('Assistant words saved.')).toBeVisible();
+  await expect(
+    greeting.getByText('Good day {first_name}. How can we help today?'),
+  ).toBeVisible();
+  await shot(page, 'admin-support-assistant-1440');
+  await page.setViewportSize({ width: 390, height: 900 });
+  await shot(page, 'admin-support-assistant-390');
+  // Put pickup back for the other tests.
+  await pickup.getByRole('button', { name: 'Turn on' }).click();
+  await expect(page.getByText(/Pickup is on/)).toBeVisible();
+
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(staffUrl + '/?section=support&view=articles');
+  await page.getByRole('button', { name: 'New article' }).click();
+  const form = page.getByRole('dialog', { name: 'New help article' });
+  await form.getByLabel('Question').fill('Can I collect on a Sunday?');
+  await expect(form.getByLabel('Web address')).toHaveValue(
+    'can-i-collect-on-a-sunday',
+  );
+  await form.getByLabel('Topic').selectOption({ label: 'Winning and pickup' });
+  await form
+    .getByLabel('Short answer')
+    .fill('No. Hubs open Monday to Saturday, 9am to 5pm.');
+  await form
+    .getByLabel('Text')
+    .fill('Our hubs open Monday to Saturday, 9am to 5pm.');
+  await form.getByRole('button', { name: 'Add a part' }).click();
+  await form.getByLabel('Part 2', { exact: true }).selectOption('table');
+  await form
+    .getByLabel('Rows')
+    .fill('Monday to Saturday | 9am to 5pm\nSunday | Closed');
+  await expect(form.getByRole('cell', { name: 'Closed' })).toBeVisible();
+  await shot(page, 'admin-help-article-editor-1440');
+  await form.getByRole('button', { name: 'Save article' }).click();
+  await expect(page.getByText('Help article added.')).toBeVisible();
+  const articles = page.getByRole('region', { name: 'Help articles list' });
+  await articles.getByRole('tab', { name: 'Drafts' }).click();
+  const row = articles.locator('li', { hasText: 'Can I collect on a Sunday?' });
+  await expect(row.getByText('Draft')).toBeVisible();
+  // Buyers can't read a draft.
+  expect(
+    (await fetch(api + '/help/articles/can-i-collect-on-a-sunday')).status,
+  ).toBe(404);
+  await row.getByRole('button', { name: 'Publish' }).click();
+  await expect(page.getByText('Article published.')).toBeVisible();
+  await articles.getByRole('tab', { name: 'Published' }).click();
+  await expect(
+    articles.locator('li', { hasText: 'Can I collect on a Sunday?' }),
+  ).toBeVisible();
+  const published = await fetch(
+    api + '/help/articles/can-i-collect-on-a-sunday',
+  );
+  expect(published.status).toBe(200);
+  expect((await published.json()).body[1].rows[1]).toEqual([
+    'Sunday',
+    'Closed',
+  ]);
+  await shot(page, 'admin-help-articles-1440');
+  await page.setViewportSize({ width: 390, height: 900 });
+  await shot(page, 'admin-help-articles-390');
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await articles
+    .locator('li', { hasText: 'Can I collect on a Sunday?' })
+    .getByRole('button', { name: 'Archive' })
+    .click();
+  await expect(page.getByText('Article archived.')).toBeVisible();
+  expect(
+    (await fetch(api + '/help/articles/can-i-collect-on-a-sunday')).status,
+  ).toBe(404);
   expect(problems).toEqual([]);
 });

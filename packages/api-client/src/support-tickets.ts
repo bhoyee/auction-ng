@@ -1,5 +1,6 @@
 import * as s from '@auction-ng/shared/support-tickets';
 import * as c from '@auction-ng/shared/support-schemas';
+import * as h from '@auction-ng/shared/help-articles';
 import { apiErrorFromResponse } from './auth';
 
 type Query = Record<string, string | number | undefined>;
@@ -96,6 +97,38 @@ export function createSupportTicketsClient(
     linkSearch: async (ticket: string, q: string) =>
       c.supportLinkSearchSchema.parse(
         await json('/link-search', { ticket, q }),
+      ),
+    // Help articles and assistant settings (part 3a).
+    helpArticles: async (query: h.HelpArticleStaffListInput = {}) =>
+      h.helpArticleStaffPageSchema.parse(
+        await json('/help-articles', query as Query),
+      ),
+    createHelpArticle: async (body: h.HelpArticleCreate) =>
+      h.helpArticleStaffSchema.parse(
+        await json('/help-articles', {}, h.helpArticleCreateSchema.parse(body)),
+      ),
+    updateHelpArticle: async (id: string, body: h.HelpArticleUpdate) =>
+      h.helpArticleStaffSchema.parse(
+        await json(
+          '/help-articles/' + encodeURIComponent(id),
+          {},
+          h.helpArticleUpdateSchema.parse(body),
+          'PATCH',
+        ),
+      ),
+    assistant: async () =>
+      c.supportAssistantPageSchema.parse(await json('/assistant')),
+    updateAssistant: async (
+      key: c.SupportAssistantFlow['key'],
+      body: c.SupportAssistantUpdate,
+    ) =>
+      c.supportAssistantPageSchema.parse(
+        await json(
+          '/assistant/' + encodeURIComponent(key),
+          {},
+          c.supportAssistantUpdateSchema.parse(body),
+          'PATCH',
+        ),
       ),
   };
 }

@@ -2165,3 +2165,146 @@ a.lv-sp-lcard:focus-visible {
     width: 100%;
   }
 }
+/* Support › Assistant and Help articles (part 3a). */
+.lv-sp-as-summary {
+  margin: 0;
+  color: var(--color-slate-600);
+  font-size: 14px;
+}
+.lv-sp-as-state {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--color-canvas);
+  color: var(--color-slate-600);
+  font-size: 12px;
+  font-weight: 600;
+  vertical-align: 2px;
+}
+.lv-sp-as-state[data-on='true'] {
+  background: color-mix(
+    in srgb,
+    var(--color-win-600) 10%,
+    var(--color-surface)
+  );
+  color: var(--color-win-600);
+}
+.lv-sp-as-list li[data-enabled='false'] .lv-sp-reply-main p {
+  color: var(--color-slate-600);
+}
+.lv-sp-as-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+.lv-sp-as-stats div {
+  display: flex;
+  gap: 6px;
+}
+.lv-sp-as-stats dt {
+  color: var(--color-slate-600);
+}
+.lv-sp-as-stats dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.lv-sp-as-stats small {
+  color: var(--color-slate-600);
+  font-weight: 400;
+}
+.lv-sp-ha-topic {
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control, 8px);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 14px;
+}
+.lv-sp-ha-blocks {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control, 8px);
+}
+.lv-sp-ha-blocks legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+.lv-sp-ha-block {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--color-line);
+}
+.lv-sp-ha-block-head {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.lv-sp-ha-block-head > :first-child {
+  flex: 1;
+}
+.lv-sp-ha-block-tools {
+  display: flex;
+  gap: 4px;
+}
+.lv-sp-ha-block-tools button {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control, 8px);
+  background: var(--color-surface);
+  color: var(--color-indigo-900);
+  cursor: pointer;
+}
+.lv-sp-ha-block-tools button:disabled {
+  color: color-mix(in srgb, var(--color-slate-600) 50%, var(--color-surface));
+  cursor: default;
+}
+.lv-sp-ha-preview {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+}
+.lv-sp-ha-preview ol,
+.lv-sp-ha-preview ul {
+  margin: 0;
+  padding-left: 20px;
+}
+.lv-sp-ha-preview table {
+  border-collapse: collapse;
+}
+.lv-sp-ha-preview th,
+.lv-sp-ha-preview td {
+  padding: 4px 12px 4px 0;
+  border-bottom: 1px solid var(--color-line);
+  font-weight: 400;
+  text-align: left;
+}
+/* Quick replies the assistant offered, shown to staff (read-only). */
+.lv-sp-offered {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.lv-sp-offered li {
+  padding: 2px 8px;
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-slate-600);
+  font-size: 12px;
+}
