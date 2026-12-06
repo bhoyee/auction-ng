@@ -198,6 +198,10 @@
     font-size: 16px;
     line-height: 1.6;
   }
+  /* The article page (/help/<slug>) has no accordion around it. */
+  .agn-help-article .agn-help-answer {
+    padding: 0;
+  }
   .agn-help-answer p,
   .agn-help-answer ul,
   .agn-help-answer ol {

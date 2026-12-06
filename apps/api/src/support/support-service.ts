@@ -42,6 +42,7 @@ import {
   supportQuickReplySchema,
   supportRatingInputSchema,
   supportChatStatusSchema,
+  supportHomeSchema,
   supportAssistantGreetingSchema,
   supportClosedNote,
   formatTicketNo,
@@ -1508,6 +1509,107 @@ export class SupportService {
     });
   }
   /** Place in line, support hours and rating, beside the messages. */
+  /** How long the last 20 hand-overs (7 days) waited for a first reply. */
+  private async replyMinutes() {
+    const rows = await this.db.$queryRaw<{ minutes: number | null }[]>`
+      SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM first_replied_at - handed_over_at) / 60)::float AS minutes
+      FROM (
+        SELECT first_replied_at, handed_over_at FROM support_conversations
+        WHERE handed_over_at IS NOT NULL AND first_replied_at > handed_over_at
+          AND handed_over_at > now() - interval '7 days'
+        ORDER BY handed_over_at DESC LIMIT 20
+      ) recent`;
+    const median = rows[0]?.minutes;
+    return median === null || median === undefined
+      ? null
+      : Math.max(1, Math.round(median));
+  }
+  /**
+   * The buyer's Help home: their latest conversations with a preview and
+   * unread count, the typical reply time and the closed-hours note. A fixed
+   * number of queries.
+   */
+  async home(identity: AuthIdentity) {
+    if (staff(identity)) throw new ForbiddenException();
+    const buyerId = identity.user.id;
+    const [rows, replyMinutes, rules] = await Promise.all([
+      this.db.$queryRaw<{ id: string }[]>`
+        SELECT id FROM support_conversations
+        WHERE buyer_id = ${buyerId}::uuid
+        ORDER BY (state IN ('solved', 'closed')), updated_at DESC, id DESC
+        LIMIT 5`,
+      this.replyMinutes(),
+      ticketRules(this.db),
+    ]);
+    const ids = rows.map((r) => r.id);
+    const [conversations, latest, unread] = ids.length
+      ? await Promise.all([
+          this.db.supportConversation.findMany({
+            where: { id: { in: ids } },
+            select: {
+              id: true,
+              ticketNo: true,
+              subjectCiphertext: true,
+              state: true,
+              updatedAt: true,
+              assignee: { select: { name: true } },
+            },
+          }),
+          this.db.$queryRaw<
+            {
+              conversation_id: string;
+              kind: string;
+              body: Uint8Array;
+              deleted: boolean;
+            }[]
+          >`
+            SELECT DISTINCT ON (conversation_id) conversation_id, kind, body_ciphertext AS body, deleted_at IS NOT NULL AS deleted
+            FROM support_messages
+            WHERE conversation_id = ANY(${ids}::uuid[]) AND NOT internal
+            ORDER BY conversation_id, sequence DESC`,
+          this.db.$queryRaw<{ conversation_id: string; n: number }[]>`
+            SELECT m.conversation_id, count(*)::int AS n
+            FROM support_messages m
+            JOIN support_conversations c ON c.id = m.conversation_id
+            WHERE m.conversation_id = ANY(${ids}::uuid[]) AND NOT m.internal
+              AND m.kind <> 'buyer'
+              AND m.sequence > COALESCE(c.buyer_seen_sequence, -1)
+            GROUP BY m.conversation_id`,
+        ])
+      : [[], [], []];
+    const short = (value: string) =>
+      value.length > 90 ? value.slice(0, 89).trimEnd() + '…' : value;
+    return supportHomeSchema.parse({
+      conversations: ids.flatMap((id) => {
+        const row = conversations.find((c) => c.id === id);
+        if (!row) return [];
+        const last = latest.find((m) => m.conversation_id === id);
+        return [
+          {
+            id,
+            ticketNo: formatTicketNo(row.ticketNo),
+            subject: text(row.subjectCiphertext),
+            state: row.state,
+            agentName: row.assignee ? firstName(row.assignee.name) : null,
+            preview: !last
+              ? ''
+              : last.deleted
+                ? 'Message deleted'
+                : short(text(last.body).replace(/\s+/g, ' ')),
+            previewFrom: !last
+              ? 'system'
+              : last.kind === 'buyer'
+                ? 'you'
+                : last.kind,
+            unread: unread.find((u) => u.conversation_id === id)?.n ?? 0,
+            updatedAt: row.updatedAt.toISOString(),
+          },
+        ];
+      }),
+      replyMinutes,
+      closedNote: supportClosedNote(new Date(), rules),
+    });
+  }
   async chatStatus(identity: AuthIdentity, id: string) {
     const row = await this.conversation(this.db, identity, id);
     let queue: { position: number; waitMinutes: number | null } | null = null;
@@ -1522,24 +1624,9 @@ export class SupportService {
             ],
           },
         }),
-        // How long the last 20 hand-overs waited for a first reply.
-        this.db.$queryRaw<{ minutes: number | null }[]>`
-          SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM first_replied_at - handed_over_at) / 60)::float AS minutes
-          FROM (
-            SELECT first_replied_at, handed_over_at FROM support_conversations
-            WHERE handed_over_at IS NOT NULL AND first_replied_at > handed_over_at
-              AND handed_over_at > now() - interval '7 days'
-            ORDER BY handed_over_at DESC LIMIT 20
-          ) recent`,
+        this.replyMinutes(),
       ]);
-      const median = waits[0]?.minutes;
-      queue = {
-        position: ahead + 1,
-        waitMinutes:
-          median === null || median === undefined
-            ? null
-            : Math.max(1, Math.round(median)),
-      };
+      queue = { position: ahead + 1, waitMinutes: waits };
     }
     const done = row.state === 'solved' || row.state === 'closed';
     return supportChatStatusSchema.parse({

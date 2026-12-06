@@ -28,23 +28,21 @@ export const supportTopics = [
 ] as const;
 export const supportStatusSchema = z.enum(['open', 'in_progress', 'resolved']);
 export const supportTopicSchema = z.enum(supportTopics);
-export const supportConversationSchema = z
-  .object({
-    id: z.uuid(),
-    number: z.string(),
-    subject: z.string(),
-    topic: supportTopicSchema,
-    reference: z.string(),
-    status: supportStatusSchema,
-    mode: z.enum(['assistant', 'human']),
-    version: z.number().int(),
-    buyerName: z.string(),
-    assigneeName: z.string().nullable(),
-    assignedToMe: z.boolean(),
-    createdAt: z.iso.datetime(),
-    updatedAt: z.iso.datetime(),
-  })
-  .strict();
+export const supportConversationSchema = z.object({
+  id: z.uuid(),
+  number: z.string(),
+  subject: z.string(),
+  topic: supportTopicSchema,
+  reference: z.string(),
+  status: supportStatusSchema,
+  mode: z.enum(['assistant', 'human']),
+  version: z.number().int(),
+  buyerName: z.string(),
+  assigneeName: z.string().nullable(),
+  assignedToMe: z.boolean(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
 export const bidCancellationStateSchema = z
   .object({
     commitment: z

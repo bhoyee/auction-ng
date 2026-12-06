@@ -89,7 +89,13 @@ export class HelpArticleService {
           },
           orderBy: [{ topic: 'asc' }, { sort: 'asc' }, { id: 'asc' }],
           take: value.limit,
-          select: { slug: true, topic: true, title: true, summary: true },
+          select: {
+            slug: true,
+            topic: true,
+            title: true,
+            summary: true,
+            body: !!value.full,
+          },
         });
     const counts = await this.db.helpArticle.groupBy({
       by: ['topic'],
@@ -97,7 +103,11 @@ export class HelpArticleService {
       _count: { _all: true },
     });
     return helpArticlePageSchema.parse({
-      items,
+      items: items.map((item) =>
+        'body' in item && item.body
+          ? { ...item, body: bodySchema.parse(item.body) }
+          : item,
+      ),
       topics: helpTopicMeta.map((t) => ({
         ...t,
         count: counts.find((c) => c.topic === t.id)?._count._all ?? 0,

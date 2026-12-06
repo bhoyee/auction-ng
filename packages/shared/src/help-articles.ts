@@ -80,35 +80,34 @@ export const helpArticleListInputSchema = z
     q: z.string().trim().max(80).default(''),
     topic: topic.optional(),
     limit: z.coerce.number().int().min(1).max(50).default(50),
+    /** "1": include each article's answer (the website's help centre). */
+    full: z.enum(['1']).optional(),
   })
   .strict();
-export const helpArticleSummarySchema = z
-  .object({
-    slug: z.string(),
-    topic,
-    title: z.string(),
-    summary: z.string(),
-  })
-  .strict();
-export const helpArticlePageSchema = z
-  .object({
-    items: z.array(helpArticleSummarySchema).max(50),
-    topics: z.array(
-      z
-        .object({
-          id: topic,
-          title: z.string(),
-          summary: z.string(),
-          icon: z.string(),
-          count: z.number().int().nonnegative(),
-        })
-        .strict(),
-    ),
-  })
-  .strict();
-export const helpArticleSchema = helpArticleSummarySchema
-  .extend({ body: z.array(helpBlockSchema), updatedAt: z.iso.datetime() })
-  .strict();
+export const helpArticleSummarySchema = z.object({
+  slug: z.string(),
+  topic,
+  title: z.string(),
+  summary: z.string(),
+  /** Only with `full=1`. */
+  body: z.array(helpBlockSchema).optional(),
+});
+export const helpArticlePageSchema = z.object({
+  items: z.array(helpArticleSummarySchema).max(50),
+  topics: z.array(
+    z.object({
+      id: topic,
+      title: z.string(),
+      summary: z.string(),
+      icon: z.string(),
+      count: z.number().int().nonnegative(),
+    }),
+  ),
+});
+export const helpArticleSchema = helpArticleSummarySchema.extend({
+  body: z.array(helpBlockSchema),
+  updatedAt: z.iso.datetime(),
+});
 
 // ── Staff ───────────────────────────────────────────────────────────────
 export const helpArticleStaffListInputSchema = z

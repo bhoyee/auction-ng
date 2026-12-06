@@ -1707,3 +1707,91 @@ describe('assistant, help articles and ratings (part 3a)', () => {
     support.buyerOnline = undefined;
   });
 });
+
+describe('buyer Help home (part 3b)', () => {
+  type Home = {
+    conversations: {
+      id: string;
+      subject: string;
+      state: string;
+      agentName: string | null;
+      preview: string;
+      previewFrom: string;
+      unread: number;
+    }[];
+    replyMinutes: number | null;
+    closedNote: string | null;
+  };
+  const home = async (who: Account) => {
+    const response = await fetch(`${url}/support/home`, {
+      headers: headers(who),
+    });
+    return { status: response.status, body: (await response.json()) as Home };
+  };
+
+  it('lists only my conversations, open first, with unread replies and the latest message', async () => {
+    const agent = await account('support', 'Tunde Adeyemi');
+    const buyer = await account();
+    const other = await account();
+    const theirs = await chat(other);
+    const older = await chat(buyer);
+    await act(agent.identity, older.id, { action: 'take' });
+    await act(agent.identity, older.id, { action: 'state', state: 'solved' });
+    const open = await chat(buyer);
+    await act(agent.identity, open.id, { action: 'take' });
+    await support.send(agent.identity, open.id, {
+      text: 'Good morning, I can see your ₦100,000.',
+      idempotencyKey: randomUUID(),
+    });
+    // Private notes are never shown or counted.
+    await support.send(agent.identity, open.id, {
+      text: 'Internal: check the webhook log.',
+      internal: true,
+      idempotencyKey: randomUUID(),
+    });
+
+    const { status, body } = await home(buyer);
+    expect(status).toBe(200);
+    const ids = body.conversations.map((c) => c.id);
+    expect(ids).toEqual([open.id, older.id]);
+    expect(ids).not.toContain(theirs.id);
+    const first = body.conversations[0];
+    expect(first?.agentName).toBe('Tunde');
+    expect(first?.previewFrom).toBe('staff');
+    expect(first?.preview).toContain('I can see your ₦100,000');
+    expect(first?.preview).not.toContain('webhook');
+    expect(first?.unread).toBeGreaterThanOrEqual(1);
+    expect(body.conversations[1]?.state).toBe('solved');
+
+    // Reading the chat clears the badge.
+    const page = (await support.messages(buyer.identity, open.id, 50)).items;
+    const last = page.at(-1);
+    if (!last) throw Error('Missing fixture');
+    await support.seen(buyer.identity, open.id, last.sequence);
+    const after = await home(buyer);
+    expect(after.body.conversations[0]?.unread).toBe(0);
+  });
+
+  it('is for buyers only, and empty for a new buyer', async () => {
+    const agent = await account('support');
+    expect((await home(agent)).status).toBe(403);
+    const fresh = await home(await account());
+    expect(fresh.status).toBe(200);
+    expect(fresh.body.conversations).toEqual([]);
+    expect((await fetch(`${url}/support/home`)).status).toBe(401);
+  });
+
+  it('includes article bodies only when asked', async () => {
+    type Page = { items: { slug: string; body?: unknown[] }[] };
+    const plain = (await (
+      await fetch(`${url}/help/articles?limit=5`)
+    ).json()) as Page;
+    expect(plain.items[0]).not.toHaveProperty('body');
+    const full = (await (
+      await fetch(`${url}/help/articles?limit=5&full=1`)
+    ).json()) as Page;
+    expect(full.items.length).toBeGreaterThan(0);
+    expect(Array.isArray(full.items[0]?.body)).toBe(true);
+    expect((await fetch(`${url}/help/articles?full=yes`)).status).toBe(400);
+  });
+});

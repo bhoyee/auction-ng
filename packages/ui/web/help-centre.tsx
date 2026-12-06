@@ -50,7 +50,8 @@ const blockText = (block: Block) =>
       ? [...block.rows, ...(block.total ? [block.total] : [])].flat().join(' ')
       : block.items.join(' ');
 
-function Answer({ blocks }: { blocks: Block[] }) {
+/** One answer's paragraphs, steps, lists and tables. */
+export function HelpAnswer({ blocks }: { blocks: Block[] }) {
   return (
     <div className="agn-help-answer">
       {blocks.map((block, index) =>
@@ -298,7 +299,7 @@ export function HelpCentre({
                       {question.question}
                       <ChevronDown size={20} aria-hidden="true" />
                     </summary>
-                    <Answer blocks={question.answer} />
+                    <HelpAnswer blocks={question.answer} />
                   </details>
                 ))}
               </section>

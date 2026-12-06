@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import { buyerResourceIdSchema } from '@auction-ng/shared';
 import { DealsListingPage } from '../../components/deals-listing-page';
-import { BuyerPanel, BuyerStack } from '@auction-ng/ui/web/buyer';
+import { BuyerLink, BuyerPanel, BuyerStack } from '@auction-ng/ui/web/buyer';
 import { CategoryIconTile } from '@auction-ng/ui/web/category-icons';
 import { BuyerPage } from '@auction-ng/ui/web/buyer-page';
 import { EmptyState } from '@auction-ng/ui/web/empty-state';
@@ -11,8 +11,9 @@ import {
   publicMarketplace,
 } from '../../lib/catalogue';
 import { publicSupportEmail, whatsappContact } from '../../lib/support';
-import { HelpCentre } from '@auction-ng/ui/web/help-centre';
-import { helpBlockText, helpSupport, helpTopics } from '../../lib/help-content';
+import { HelpAnswer, HelpCentre } from '@auction-ng/ui/web/help-centre';
+import { helpBlockText, helpSupport } from '../../lib/help-content';
+import { helpArticle, helpCentreTopics } from '../../lib/help-articles';
 
 export default async function BuyerRoute({
   params,
@@ -102,7 +103,31 @@ export default async function BuyerRoute({
       </BuyerPage>
     );
   }
+  if (section === 'help' && path.length === 2 && id) {
+    const article = await helpArticle(id);
+    if (!article) notFound();
+    return (
+      <BuyerPage
+        title={article.title}
+        description={article.summary || undefined}
+      >
+        <BuyerStack>
+          <div className="agn-help-article">
+            <HelpAnswer blocks={article.body} />
+          </div>
+          <p>
+            <BuyerLink href="/help">Back to the help centre</BuyerLink>
+            {' · '}
+            <BuyerLink href="/customer-service">
+              Still need help? Chat with us
+            </BuyerLink>
+          </p>
+        </BuyerStack>
+      </BuyerPage>
+    );
+  }
   if (section === 'help' && path.length === 1) {
+    const helpTopics = await helpCentreTopics();
     const faq = {
       '@context': 'https://schema.org',
       '@type': 'FAQPage',

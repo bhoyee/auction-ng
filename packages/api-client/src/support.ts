@@ -29,6 +29,7 @@ import {
   type BidCancellationRequestInput,
   supportCardsSchema,
   supportAssistantGreetingSchema,
+  supportHomeSchema,
   supportChatStatusSchema,
   supportRatingInputSchema,
   type SupportRatingInput,
@@ -274,6 +275,10 @@ export function createSupportClient(
           )
         ).json(),
       );
+    },
+    /** Part 3b: the buyer's Help home. */
+    async home() {
+      return supportHomeSchema.parse(await (await request('home')).json());
     },
     /** Part 3a: the assistant's opening words for a new chat. */
     async greeting() {

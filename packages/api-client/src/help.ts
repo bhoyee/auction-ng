@@ -16,12 +16,20 @@ export function createHelpClient(baseUrl: string) {
   }
   return {
     /** Every topic with its count, and articles by topic or search words. */
-    list: async (query: { q?: string; topic?: string; limit?: number } = {}) =>
+    list: async (
+      query: {
+        q?: string;
+        topic?: string;
+        limit?: number;
+        full?: boolean;
+      } = {},
+    ) =>
       h.helpArticlePageSchema.parse(
         await json('articles', {
           q: query.q ?? '',
           topic: query.topic ?? '',
           limit: query.limit ? String(query.limit) : '',
+          full: query.full ? '1' : '',
         }),
       ),
     get: async (slug: string) =>

@@ -251,6 +251,25 @@ async function main() {
     data: { slaNextDueAt: new Date(Date.now() + 38 * 60_000) },
   });
 
+  // Part 3b: Kelechi's ₦100,000 transfer arrived last night but isn't in
+  // the wallet yet, as in the buyer mockup (buyer-support-chat.png).
+  const wallet = await new LedgerService(url).openWallet(kelechi.id);
+  await db.payment.create({
+    data: {
+      userId: kelechi.id,
+      walletId: wallet.id,
+      provider: 'paystack',
+      providerRef: 'test-dva-' + randomUUID(),
+      amountKobo: 10_000_000n,
+      fundingMethod: 'bank_transfer',
+      feePolicy: 'paystack-dva-v1',
+      feeKobo: 0n,
+      creditKobo: 10_000_000n,
+      status: 'pending',
+      createdAt: new Date(Date.now() - 9 * 3600_000),
+    },
+  });
+
   // Then the team as in the mockup (set directly: no routing now).
   for (const [who, presence] of [
     [tunde, 'online'],
@@ -278,6 +297,7 @@ async function main() {
       admin: session(admin),
       support: session(tunde),
       chika: session(chika),
+      buyer: session(kelechi),
     },
     tickets: { kelechi: k, aisha: a, funmi: f },
   });

@@ -243,108 +243,101 @@ export const supportMessagesInputSchema = supportListInputSchema
   .refine((v) => v.after === undefined || v.cursor === undefined, {
     message: 'Use either after or cursor.',
   });
-export const supportAttachmentSchema = z
-  .object({
-    id: z.uuid(),
-    mime: z.enum(['image/webp', 'application/pdf']),
-    bytes: z.number().int().positive(),
-    /** PDFs only. */
-    name: z.string().nullable().default(null),
-    /** Images with a small preview to show in the chat. */
-    thumb: z.boolean().default(false),
-  })
-  .strict();
+export const supportAttachmentSchema = z.object({
+  id: z.uuid(),
+  mime: z.enum(['image/webp', 'application/pdf']),
+  bytes: z.number().int().positive(),
+  /** PDFs only. */
+  name: z.string().nullable().default(null),
+  /** Images with a small preview to show in the chat. */
+  thumb: z.boolean().default(false),
+});
 const lotNumberRef = z
   .string()
   .regex(/^(?:LOT|DEMO|DEMO-PREVIEW)-[A-Z0-9]{4,16}$/);
 export const supportCardRefSchema = z.discriminatedUnion('type', [
-  z
-    .object({ type: z.literal('lot'), ref: z.union([z.uuid(), lotNumberRef]) })
-    .strict(),
-  z.object({ type: z.literal('invoice'), ref: z.uuid() }).strict(),
-  z.object({ type: z.literal('wallet'), ref: z.literal('me') }).strict(),
+  z.object({ type: z.literal('lot'), ref: z.union([z.uuid(), lotNumberRef]) }),
+  z.object({ type: z.literal('invoice'), ref: z.uuid() }),
+  z.object({ type: z.literal('wallet'), ref: z.literal('me') }),
   // Part 3a: help articles and the assistant's look-ups.
-  z
-    .object({
-      type: z.literal('article'),
-      ref: z.string().max(80).regex(HELP_SLUG),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal('transfer'),
-      ref: z
-        .string()
-        .regex(
-          /^[pr]-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
-        ),
-    })
-    .strict(),
-  z.object({ type: z.literal('pickup'), ref: z.uuid() }).strict(),
+  z.object({
+    type: z.literal('article'),
+    ref: z.string().max(80).regex(HELP_SLUG),
+  }),
+  z.object({
+    type: z.literal('transfer'),
+    ref: z
+      .string()
+      .regex(
+        /^[pr]-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+      ),
+  }),
+  z.object({ type: z.literal('pickup'), ref: z.uuid() }),
 ]);
 /** A quick-reply button under an assistant message. */
-export const supportQuickReplySchema = z
-  .object({
-    id: z.string().regex(/^[a-z_]+(?::[a-z0-9_-]{1,40})?$/),
-    label: z.string().min(1).max(40),
-  })
-  .strict();
-export const supportMessageSchema = z
-  .object({
-    id: z.uuid(),
-    author: z.enum(['buyer', 'staff', 'assistant', 'system']),
-    authorName: z.string(),
-    text: z.string(),
-    internal: z.boolean(),
-    createdAt: z.iso.datetime(),
-    attachments: z.array(supportAttachmentSchema),
-    sequence: z.number().int().nonnegative(),
-    /** Part 2b: edited or deleted staff messages, and our own link cards. */
-    editedAt: z.iso.datetime().nullable().default(null),
-    deleted: z.boolean().default(false),
-    cards: z.array(supportCardRefSchema).max(SUPPORT_MAX_CARDS).default([]),
-    /** Set for your own staff message while you may still change it. */
-    editableUntil: z.iso.datetime().nullable().default(null),
-    /** Part 3a: quick replies under an assistant message. */
-    actions: z.array(supportQuickReplySchema).max(8).default([]),
-  })
-  .strict();
-export const supportPageSchema = z
-  .object({
-    items: z.array(supportConversationSchema).max(50),
-    nextCursor: z.string().nullable(),
-  })
-  .strict();
-export const supportSeenMarkSchema = z
-  .object({
-    sequence: z.number().int().nonnegative(),
-    at: z.iso.datetime(),
-  })
-  .strict();
-export const supportMessagePageSchema = z
-  .object({
-    items: z.array(supportMessageSchema).max(50),
-    nextCursor: z.string().nullable(),
-    /** Last message each side has seen, for "Seen" ticks. */
-    buyerSeen: supportSeenMarkSchema.nullable(),
-    staffSeen: supportSeenMarkSchema.nullable(),
-  })
-  .strict();
-export const supportAvailabilitySchema = z
-  .object({
-    available: z.boolean(),
-    attachmentsEnabled: z.boolean().default(false),
-  })
-  .strict();
+export const supportQuickReplySchema = z.object({
+  id: z.string().regex(/^[a-z_]+(?::[a-z0-9_-]{1,40})?$/),
+  label: z.string().min(1).max(40),
+});
+/** A list that keeps only the items this version understands. */
+function known<T extends z.ZodType>(item: T, max: number) {
+  return z
+    .array(z.unknown())
+    .max(max)
+    .default([])
+    .transform((list) =>
+      list.flatMap((value) => {
+        const parsed = item.safeParse(value);
+        return parsed.success ? [parsed.data as z.output<T>] : [];
+      }),
+    );
+}
+export const supportMessageSchema = z.object({
+  id: z.uuid(),
+  author: z.enum(['buyer', 'staff', 'assistant', 'system']),
+  authorName: z.string(),
+  text: z.string(),
+  internal: z.boolean(),
+  createdAt: z.iso.datetime(),
+  attachments: z.array(supportAttachmentSchema),
+  sequence: z.number().int().nonnegative(),
+  /** Part 2b: edited or deleted staff messages, and our own link cards. */
+  editedAt: z.iso.datetime().nullable().default(null),
+  deleted: z.boolean().default(false),
+  // Unknown card types and buttons from a newer server are dropped, so
+  // installed apps keep working (part 3b).
+  cards: known(supportCardRefSchema, SUPPORT_MAX_CARDS),
+  /** Set for your own staff message while you may still change it. */
+  editableUntil: z.iso.datetime().nullable().default(null),
+  /** Part 3a: quick replies under an assistant message. */
+  actions: known(supportQuickReplySchema, 8),
+});
+export const supportPageSchema = z.object({
+  items: z.array(supportConversationSchema).max(50),
+  nextCursor: z.string().nullable(),
+});
+export const supportSeenMarkSchema = z.object({
+  sequence: z.number().int().nonnegative(),
+  at: z.iso.datetime(),
+});
+export const supportMessagePageSchema = z.object({
+  items: z.array(supportMessageSchema).max(50),
+  nextCursor: z.string().nullable(),
+  /** Last message each side has seen, for "Seen" ticks. */
+  buyerSeen: supportSeenMarkSchema.nullable(),
+  staffSeen: supportSeenMarkSchema.nullable(),
+});
+export const supportAvailabilitySchema = z.object({
+  available: z.boolean(),
+  attachmentsEnabled: z.boolean().default(false),
+});
 export const supportDeliveryReportSchema = z
   .object({ ok: z.literal(true) })
   .strict();
 export const supportPresenceSchema = z
   .object({ accepting: z.boolean() })
   .strict();
-export const supportSignalSchema = z
-  .object({ conversationId: z.uuid() })
-  .strict();
+export const supportSignalSchema = z.object({ conversationId: z.uuid() });
 export const supportChangeTypeSchema = z.enum(['message', 'ticket']);
 export const supportBridgeSchema = supportSignalSchema
   .extend({
@@ -377,17 +370,15 @@ export const supportTypingInputSchema = z
     note: z.boolean().default(false),
   })
   .strict();
-export const supportTypingEventSchema = z
-  .object({
-    conversationId: z.uuid(),
-    by: supportSideSchema,
-    userId: z.uuid(),
-    name: z.string().min(1).max(60),
-    typing: z.boolean(),
-    /** Staff writing an internal note; buyers never receive these. */
-    note: z.boolean(),
-  })
-  .strict();
+export const supportTypingEventSchema = z.object({
+  conversationId: z.uuid(),
+  by: supportSideSchema,
+  userId: z.uuid(),
+  name: z.string().min(1).max(60),
+  typing: z.boolean(),
+  /** Staff writing an internal note; buyers never receive these. */
+  note: z.boolean(),
+});
 export const supportTypingBridgeSchema = supportTypingEventSchema
   .extend({ buyerId: z.uuid(), socketId: z.string().min(1).max(40) })
   .strict();
@@ -405,9 +396,10 @@ export const supportPresenceWatchSchema = z
     buyerIds: z.array(z.uuid()).max(SUPPORT_PRESENCE_WATCH_MAX),
   })
   .strict();
-export const supportPresenceEventSchema = z
-  .object({ buyerId: z.uuid(), online: z.boolean() })
-  .strict();
+export const supportPresenceEventSchema = z.object({
+  buyerId: z.uuid(),
+  online: z.boolean(),
+});
 export type SupportConversation = z.infer<typeof supportConversationSchema>;
 export type SupportMessage = z.infer<typeof supportMessageSchema>;
 export type SupportCreate = z.input<typeof supportCreateSchema>;
@@ -452,81 +444,69 @@ export const supportCardsInputSchema = z
   .strict();
 const money = z.number().int().nonnegative();
 export const supportCardSchema = z.discriminatedUnion('type', [
-  z
-    .object({
-      type: z.literal('lot'),
-      ref: z.string(),
-      id: z.uuid(),
-      lotNumber: z.string(),
-      title: z.string(),
-      path: z.string(),
-      imageUrl: z.string().nullable(),
-      priceKobo: money,
-      endAt: z.iso.datetime(),
-      state: z.enum(['upcoming', 'live', 'ended']),
-      /** The conversation buyer's position on this lot. */
-      position: z.enum(['winning', 'outbid', 'won', 'lost']).nullable(),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal('invoice'),
-      ref: z.string(),
-      id: z.uuid(),
-      number: z.string(),
-      totalKobo: money,
-      status: z.string(),
-      path: z.string(),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal('wallet'),
-      ref: z.literal('me'),
-      availableKobo: money,
-      heldKobo: money,
-      path: z.string(),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal('article'),
-      ref: z.string(),
-      title: z.string(),
-      summary: z.string(),
-      path: z.string(),
-    })
-    .strict(),
+  z.object({
+    type: z.literal('lot'),
+    ref: z.string(),
+    id: z.uuid(),
+    lotNumber: z.string(),
+    title: z.string(),
+    path: z.string(),
+    imageUrl: z.string().nullable(),
+    priceKobo: money,
+    endAt: z.iso.datetime(),
+    state: z.enum(['upcoming', 'live', 'ended']),
+    /** The conversation buyer's position on this lot. */
+    position: z.enum(['winning', 'outbid', 'won', 'lost']).nullable(),
+  }),
+  z.object({
+    type: z.literal('invoice'),
+    ref: z.string(),
+    id: z.uuid(),
+    number: z.string(),
+    totalKobo: money,
+    status: z.string(),
+    path: z.string(),
+  }),
+  z.object({
+    type: z.literal('wallet'),
+    ref: z.literal('me'),
+    availableKobo: money,
+    heldKobo: money,
+    path: z.string(),
+  }),
+  z.object({
+    type: z.literal('article'),
+    ref: z.string(),
+    title: z.string(),
+    summary: z.string(),
+    path: z.string(),
+  }),
   /** A transfer into the buyer's GiddyDeal account, as we recorded it. */
-  z
-    .object({
-      type: z.literal('transfer'),
-      ref: z.string(),
-      amountKobo: money,
-      receivedAt: z.iso.datetime(),
-      credited: z.boolean(),
-      /** Wallet entry number when credited. */
-      entry: z.string().nullable(),
-    })
-    .strict(),
+  z.object({
+    type: z.literal('transfer'),
+    ref: z.string(),
+    amountKobo: money,
+    receivedAt: z.iso.datetime(),
+    credited: z.boolean(),
+    /** Wallet entry number when credited. */
+    entry: z.string().nullable(),
+  }),
   /** An order waiting for pickup. The pass code is never shown in chat. */
-  z
-    .object({
-      type: z.literal('pickup'),
-      ref: z.string(),
-      invoiceNumber: z.string(),
-      hub: z.string(),
-      address: z.string(),
-      slotAt: z.iso.datetime().nullable(),
-      path: z.string(),
-    })
-    .strict(),
+  z.object({
+    type: z.literal('pickup'),
+    ref: z.string(),
+    invoiceNumber: z.string(),
+    hub: z.string(),
+    address: z.string(),
+    slotAt: z.iso.datetime().nullable(),
+    path: z.string(),
+  }),
   /** Not found, or not yours to see: the same answer for both. */
-  z.object({ type: z.literal('missing'), ref: z.string() }).strict(),
+  z.object({ type: z.literal('missing'), ref: z.string() }),
 ]);
-export const supportCardsSchema = z
-  .object({ items: z.array(supportCardSchema).max(SUPPORT_MAX_CARDS) })
-  .strict();
+export const supportCardsSchema = z.object({
+  items: known(supportCardSchema, SUPPORT_MAX_CARDS),
+});
 
 const replyTitle = z.string().trim().min(1).max(80);
 const replyBody = z.string().trim().min(1).max(supportRules.maxText);
@@ -688,28 +668,23 @@ export const supportRatingInputSchema = z
   })
   .strict();
 /** What the buyer's chat shows beside the messages. */
-export const supportChatStatusSchema = z
-  .object({
-    ticketNo: z.string(),
-    state: z.string(),
-    /** While waiting for a person: place in line and a rough wait. */
-    queue: z
-      .object({
-        position: z.number().int().positive(),
-        waitMinutes: z.number().int().nonnegative().nullable(),
-      })
-      .strict()
-      .nullable(),
-    /** Outside support hours: when a person will reply. */
-    closedNote: z.string().nullable(),
-    rating: z
-      .object({
-        canRate: z.boolean(),
-        stars: z.number().int().min(1).max(5).nullable(),
-      })
-      .strict(),
-  })
-  .strict();
+export const supportChatStatusSchema = z.object({
+  ticketNo: z.string(),
+  state: z.string(),
+  /** While waiting for a person: place in line and a rough wait. */
+  queue: z
+    .object({
+      position: z.number().int().positive(),
+      waitMinutes: z.number().int().nonnegative().nullable(),
+    })
+    .nullable(),
+  /** Outside support hours: when a person will reply. */
+  closedNote: z.string().nullable(),
+  rating: z.object({
+    canRate: z.boolean(),
+    stars: z.number().int().min(1).max(5).nullable(),
+  }),
+});
 export type SupportAssistantFlow = z.infer<typeof supportAssistantFlowSchema>;
 export type SupportAssistantPage = z.infer<typeof supportAssistantPageSchema>;
 export type SupportAssistantUpdate = z.input<
@@ -719,13 +694,39 @@ export type SupportRatingInput = z.input<typeof supportRatingInputSchema>;
 export type SupportChatStatus = z.infer<typeof supportChatStatusSchema>;
 export type SupportQuickReply = z.infer<typeof supportQuickReplySchema>;
 /** The assistant's first message, shown before a chat is started. */
-export const supportAssistantGreetingSchema = z
-  .object({
-    text: z.string(),
-    actions: z.array(supportQuickReplySchema).max(8),
-    closedNote: z.string().nullable(),
-  })
-  .strict();
+export const supportAssistantGreetingSchema = z.object({
+  text: z.string(),
+  actions: z.array(supportQuickReplySchema).max(8),
+  closedNote: z.string().nullable(),
+});
 export type SupportAssistantGreeting = z.infer<
   typeof supportAssistantGreetingSchema
 >;
+
+// ── Buyer Help home (support part 3b) ───────────────────────────────────
+export const supportHomeConversationSchema = z.object({
+  id: z.uuid(),
+  ticketNo: z.string(),
+  subject: z.string(),
+  state: z.string(),
+  /** The person handling it, when there is one. */
+  agentName: z.string().nullable(),
+  /** The latest public message, shortened. */
+  preview: z.string(),
+  previewFrom: z.enum(['you', 'assistant', 'staff', 'system']),
+  /** Replies the buyer hasn't seen. */
+  unread: z.number().int().nonnegative(),
+  updatedAt: z.iso.datetime(),
+});
+export const supportHomeSchema = z.object({
+  /** Open conversations first, then the latest; at most 5. */
+  conversations: z.array(supportHomeConversationSchema).max(5),
+  /** Typical first reply after a hand-over (last 7 days), in minutes. */
+  replyMinutes: z.number().int().positive().nullable(),
+  /** Outside support hours: when a person will reply. */
+  closedNote: z.string().nullable(),
+});
+export type SupportHomeConversation = z.infer<
+  typeof supportHomeConversationSchema
+>;
+export type SupportHome = z.infer<typeof supportHomeSchema>;
