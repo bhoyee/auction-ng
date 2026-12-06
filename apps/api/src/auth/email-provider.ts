@@ -1,5 +1,7 @@
 import { MailpitDelivery } from '../email/mail-delivery';
 import signInTemplate from './sign-in-email.generated.json';
+import { accountExistsEmail } from './account-exists-email';
+import { buyerSiteOrigin } from './welcome-queue';
 
 export function signInEmail(
   code: string,
@@ -78,6 +80,8 @@ export function signInEmail(
 }
 
 export interface EmailProvider {
+  /** Sign-up for an email that already has a buyer account (optional). */
+  sendAccountExists?(email: string): Promise<void>;
   sendCode(
     email: string,
     code: string,
@@ -103,5 +107,8 @@ export class MailpitEmailProvider implements EmailProvider {
       | 'security' = 'login',
   ): Promise<void> {
     await this.delivery.send(email, signInEmail(code, purpose));
+  }
+  async sendAccountExists(email: string): Promise<void> {
+    await this.delivery.send(email, accountExistsEmail(buyerSiteOrigin()));
   }
 }

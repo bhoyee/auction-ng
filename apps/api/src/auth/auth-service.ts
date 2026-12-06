@@ -42,7 +42,8 @@ import type { Prisma } from '../generated/prisma/client';
 import { decryptPii, encryptPii, hashPii } from '../security/pii';
 import { signInEmail, type EmailProvider } from './email-provider';
 import { createMailDelivery } from '../email/mail-delivery';
-import { queueWelcomeEmail } from './welcome-queue';
+import { buyerSiteOrigin, queueWelcomeEmail } from './welcome-queue';
+import { accountExistsEmail } from './account-exists-email';
 import type { z } from 'zod';
 import {
   hashStaffPassword as hashPassword,
@@ -116,6 +117,10 @@ export class AuthService {
               sendCode: (email, code, purpose) =>
                 delivery
                   .send(email, signInEmail(code, purpose))
+                  .then(() => undefined),
+              sendAccountExists: (email) =>
+                delivery
+                  .send(email, accountExistsEmail(buyerSiteOrigin()))
                   .then(() => undefined),
             }
           : undefined;
@@ -330,7 +335,10 @@ export class AuthService {
         throw new UnauthorizedException('Invalid email or password.');
       passwordHash = encoded;
     } else if (input.purpose === 'signup') {
-      if (user) return acknowledgement;
+      if (user) {
+        await this.tellOwner(provider, user, input.email);
+        return acknowledgement;
+      }
       // One account per phone number (owner, 2026-12-02).
       if (
         await this.db.user.findUnique({
@@ -513,6 +521,19 @@ export class AuthService {
     };
   }
   /**
+   * Sign-up with an email that already has a buyer account: tell the inbox
+   * owner instead of sending a code. Same screen for the requester; a mail
+   * failure is swallowed so it can't reveal anything either.
+   */
+  private async tellOwner(
+    provider: EmailProvider,
+    user: { role: string },
+    email: string,
+  ) {
+    if (user.role !== 'buyer' || !provider.sendAccountExists) return;
+    await provider.sendAccountExists(email).catch(() => undefined);
+  }
+  /**
    * "Send a new code": retires the open code request and issues a fresh one
    * with the same details (stored password hash, name, phone), so the buyer
    * stays on the code step. An unknown, used or other-device request gets the
@@ -604,7 +625,16 @@ export class AuthService {
       });
       return true;
     });
-    if (!issued) return acknowledgement;
+    if (!issued) {
+      if (old.purpose === 'signup') {
+        const owner = await this.db.user.findUnique({
+          where: { emailHash: old.emailHash },
+          select: { role: true },
+        });
+        if (owner) await this.tellOwner(provider, owner, email);
+      }
+      return acknowledgement;
+    }
     try {
       await provider.sendCode(
         email,
