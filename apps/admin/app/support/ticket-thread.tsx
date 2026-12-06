@@ -1,10 +1,10 @@
 'use client';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { createSupportClient } from '@auction-ng/api-client/support';
+import type { createSupportTicketsClient } from '@auction-ng/api-client/support-tickets';
 import {
   mergeMessages,
   newestSequence,
-  typingNotifier,
   type SupportConversation,
   type SupportMessage,
   type SupportSeenEvent,
@@ -13,41 +13,19 @@ import {
 } from '@auction-ng/shared';
 import { ApiError } from '@auction-ng/api-client/auth';
 import { Button } from '@auction-ng/ui/web/button';
-import { Bot, Lock, Send } from '@auction-ng/ui/web/icons';
+import { Bot, Lock, Pencil, Trash2 } from '@auction-ng/ui/web/icons';
 import { BidCancellationApproval } from '../bid-cancellation-approval';
+import { Composer, type Outgoing } from './composer';
+import { Attachments, LinkCards, MessageText } from './message-parts';
 import { Avatar, dayLabel, newKey, sameLagosDay, timeOf } from './support-ui';
 import type { TypingEntry } from './use-support-live';
 
 // The middle column of Support › Inbox: the conversation and the reply box,
-// with typing dots, "Seen" and catch-up after a reconnect (part 2a). Link
-// cards and saved replies come in part 2b.
+// with typing dots, "Seen" and catch-up after a reconnect (part 2a), and
+// link cards, files, saved replies and five-minute edits (part 2b).
 
 type Client = ReturnType<typeof createSupportClient>;
-
-function PrivateImage({ id, client }: { id: string; client: Client }) {
-  const [src, setSrc] = useState('');
-  useEffect(() => {
-    let url = '';
-    let active = true;
-    void client
-      .attachment(id)
-      .then((blob) => {
-        if (!active) return;
-        url = URL.createObjectURL(blob);
-        setSrc(url);
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [id, client]);
-  return src ? (
-    <img className="lv-sp-image" src={src} alt="Attachment from the chat" />
-  ) : (
-    <span className="lv-sp-image is-loading" aria-label="Loading image" />
-  );
-}
+type Tickets = ReturnType<typeof createSupportTicketsClient>;
 
 // Catch-up asks for newer messages a page at a time; past this many pages
 // it reloads the newest page instead.
@@ -77,9 +55,39 @@ function TypingDots({ entries }: { entries: TypingEntry[] }) {
   );
 }
 
+/** Edit or delete your own message while the five minutes last. */
+function OwnMessageTools({
+  message,
+  now,
+  onEdit,
+  onDelete,
+}: {
+  message: SupportMessage;
+  now: number;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  if (
+    !message.editableUntil ||
+    new Date(message.editableUntil).getTime() <= now
+  )
+    return null;
+  return (
+    <span className="lv-sp-own-tools">
+      <button type="button" onClick={onEdit}>
+        <Pencil size={13} aria-hidden /> Edit
+      </button>
+      <button type="button" onClick={onDelete}>
+        <Trash2 size={13} aria-hidden /> Delete
+      </button>
+    </span>
+  );
+}
+
 export function TicketThread({
   detail,
   client,
+  tickets,
   version,
   me,
   typing,
@@ -91,6 +99,7 @@ export function TicketThread({
 }: {
   detail: SupportTicketDetail;
   client: Client;
+  tickets: Tickets;
   /** Bumps when the server says this conversation changed. */
   version: number;
   me: string;
@@ -109,16 +118,19 @@ export function TicketThread({
   const [older, setOlder] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [mode, setMode] = useState<'reply' | 'note'>('reply');
-  const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(
+    null,
+  );
+  const [removing, setRemoving] = useState('');
+  const [editError, setEditError] = useState('');
+  const [clock, setClock] = useState(() => Date.now());
   const [sendError, setSendError] = useState('');
   const [conversation, setConversation] = useState<SupportConversation>();
   const [buyerSeenPage, setBuyerSeenPage] = useState<SupportSeenMark | null>(
     null,
   );
   const end = useRef<HTMLDivElement>(null);
-  const box = useRef<HTMLTextAreaElement>(null);
   const pending = useRef<{ key: string; text: string } | null>(null);
   // Newest sequence held, for catch-up; and what staff have marked seen.
   const newest = useRef<number | null>(null);
@@ -134,17 +146,21 @@ export function TicketThread({
   useEffect(() => {
     setMessages([]);
     setOlder(null);
-    setText('');
+    setEditing(null);
+    setRemoving('');
     setLoading(true);
     setBuyerSeenPage(null);
     pending.current = null;
     newest.current = null;
     staffSeen.current = -1;
   }, [id]);
-  // Reply when you may; otherwise only notes.
+  // The Edit and Delete buttons go when the five minutes are up.
+  const anyEditable = messages.some((m) => m.editableUntil);
   useEffect(() => {
-    setMode(canReply ? 'reply' : 'note');
-  }, [canReply, id]);
+    if (!anyEditable) return;
+    const t = setInterval(() => setClock(Date.now()), 15_000);
+    return () => clearInterval(t);
+  }, [anyEditable]);
 
   const load = useCallback(async () => {
     try {
@@ -172,6 +188,15 @@ export function TicketThread({
           newestSequence(incoming) ?? undefined,
         );
         incoming = [...incoming, ...page.items];
+      }
+      // Nothing newer, yet something changed: an edit or a delete (part
+      // 2b). Those stay within the newest page, so read it again.
+      if (newest.current !== null && !incoming.length) {
+        const latest = await client.messages(id);
+        setMessages((current) => mergeMessages(current, latest.items));
+        setBuyerSeenPage((was) => laterMark(was, latest.buyerSeen));
+        setError('');
+        return;
       }
       const fresh = newest.current === null;
       setMessages((current) =>
@@ -224,24 +249,6 @@ export function TicketThread({
     return () => document.removeEventListener('visibilitychange', mark);
   }, [messages, client, id]);
 
-  // Typing dots for the buyer (replies) and colleagues (replies and notes).
-  const modeRef = useRef(mode);
-  modeRef.current = mode;
-  const typingRef = useRef(onTyping);
-  typingRef.current = onTyping;
-  const notifier = useMemo(
-    () =>
-      typingNotifier((on) => typingRef.current(on, modeRef.current === 'note')),
-    [id],
-  );
-  useEffect(() => () => notifier.stop(), [notifier]);
-  useEffect(() => notifier.stop(), [mode, notifier]);
-  // R / N from the inbox.
-  useEffect(() => {
-    if (!compose.n) return;
-    setMode(compose.mode === 'reply' && canReply ? 'reply' : 'note');
-    box.current?.focus();
-  }, [compose.n]);
   useEffect(() => {
     if (!canReviewCancellation) return;
     void client
@@ -264,39 +271,180 @@ export function TicketThread({
     }
   }
 
-  async function send() {
-    const body = text.trim();
-    if (!body || sending) return;
-    if (mode === 'reply' && !canReply) return;
+  async function send(out: Outgoing) {
+    if (sending) return false;
+    if (out.mode === 'reply' && !canReply) return false;
     // A retry after a dropped connection reuses the same key.
-    if (!pending.current || pending.current.text !== body + mode)
-      pending.current = { key: newKey(), text: body + mode };
+    const signature = JSON.stringify([
+      out.text,
+      out.mode,
+      out.images.map((i) => i.data.length),
+      out.files.map((f) => f.name + f.data.length),
+    ]);
+    if (!pending.current || pending.current.text !== signature)
+      pending.current = { key: newKey(), text: signature };
     setSending(true);
     setSendError('');
     try {
       await client.send(id, {
-        text: body,
-        internal: mode === 'note',
+        text: out.text,
+        internal: out.mode === 'note',
+        images: out.images.map(({ mime, data }) => ({ mime, data })),
+        files: out.files,
         idempotencyKey: pending.current.key,
       });
       pending.current = null;
-      notifier.stop();
-      // Only clear what was sent; the box may hold a new draft by now.
-      setText((current) => (current.trim() === body ? '' : current));
       await load();
+      if (out.waiting)
+        try {
+          const fresh = await tickets.detail(id);
+          await tickets.act(id, {
+            action: 'state',
+            state: 'waiting_buyer',
+            expectedVersion: fresh.ticket.version,
+            idempotencyKey: newKey(),
+          });
+        } catch {
+          setSendError(
+            'Sent, but the status didn’t change. Set Waiting on buyer from the ticket panel.',
+          );
+        }
       onChanged();
+      return true;
     } catch (failure) {
       setSendError(
         failure instanceof ApiError && failure.status === 409
-          ? mode === 'reply'
+          ? out.mode === 'reply'
             ? 'Take this ticket before replying, or reopen it.'
             : 'This ticket changed. Refresh and try again.'
-          : 'Not sent. Check your connection and press Send again.',
+          : failure instanceof ApiError && failure.status === 400
+            ? failure.message ||
+              'This message couldn’t be sent. Check the files and try again.'
+            : failure instanceof ApiError && failure.status === 413
+              ? 'Files on one message must add up to less than 5 MB.'
+              : 'Not sent. Check your connection and press Send again.',
       );
+      return false;
     } finally {
       setSending(false);
     }
   }
+
+  async function saveEdit() {
+    if (!editing) return;
+    const body = editing.text.trim();
+    if (!body) return;
+    setEditError('');
+    try {
+      const saved = await client.edit(editing.id, { text: body });
+      setMessages((current) => mergeMessages(current, [saved]));
+      setEditing(null);
+    } catch (failure) {
+      setEditError(
+        failure instanceof ApiError && failure.status === 409
+          ? 'The 5 minutes to change this message are over. Send a new message instead.'
+          : 'Not saved. Check your connection and try again.',
+      );
+    }
+  }
+  async function confirmDelete(messageId: string) {
+    setEditError('');
+    try {
+      const saved = await client.edit(messageId, { delete: true });
+      setMessages((current) => mergeMessages(current, [saved]));
+      setRemoving('');
+    } catch (failure) {
+      setEditError(
+        failure instanceof ApiError && failure.status === 409
+          ? 'The 5 minutes to delete this message are over.'
+          : 'Not deleted. Check your connection and try again.',
+      );
+    }
+  }
+  /** The text of a staff message, or its editor, or its delete check. */
+  function ownBody(m: SupportMessage) {
+    if (editing?.id === m.id)
+      return (
+        <div className="lv-sp-edit">
+          <label className="lv-sp-sr" htmlFor={'edit-' + m.id}>
+            Change your message
+          </label>
+          <textarea
+            id={'edit-' + m.id}
+            autoFocus
+            value={editing.text}
+            maxLength={4000}
+            rows={3}
+            onChange={(e) => setEditing({ id: m.id, text: e.target.value })}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setEditing(null);
+              if (
+                e.key === 'Enter' &&
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing
+              ) {
+                e.preventDefault();
+                void saveEdit();
+              }
+            }}
+          />
+          <div>
+            <Button size="small" onClick={() => void saveEdit()}>
+              Save change
+            </Button>
+            <Button
+              size="small"
+              variant="secondary"
+              onClick={() => setEditing(null)}
+            >
+              Cancel
+            </Button>
+          </div>
+        </div>
+      );
+    if (m.deleted) return <p className="lv-sp-deleted">Message deleted</p>;
+    return (
+      <>
+        <MessageText text={m.text} />
+        {removing === m.id && (
+          <div className="lv-sp-edit" role="group" aria-label="Delete message">
+            <p>Delete this message for everyone?</p>
+            <div>
+              <Button
+                size="small"
+                variant="danger"
+                onClick={() => void confirmDelete(m.id)}
+              >
+                Delete message
+              </Button>
+              <Button
+                size="small"
+                variant="secondary"
+                onClick={() => setRemoving('')}
+              >
+                Keep it
+              </Button>
+            </div>
+          </div>
+        )}
+      </>
+    );
+  }
+  const tools = (m: SupportMessage) =>
+    editing?.id === m.id || removing === m.id ? null : (
+      <OwnMessageTools
+        message={m}
+        now={clock}
+        onEdit={() => {
+          setRemoving('');
+          setEditing({ id: m.id, text: m.text });
+        }}
+        onDelete={() => {
+          setEditing(null);
+          setRemoving(m.id);
+        }}
+      />
+    );
 
   // "Seen" or "Sent" goes under the latest public staff reply only.
   const lastOut = [...messages]
@@ -352,10 +500,23 @@ export function TicketThread({
                   <Lock size={14} aria-hidden /> Internal note · only staff see
                   this
                 </b>
-                <p>{m.text}</p>
+                {ownBody(m)}
+                {!m.deleted && (
+                  <>
+                    <LinkCards
+                      client={client}
+                      conversationId={id}
+                      refs={m.cards}
+                      version={version}
+                    />
+                    <Attachments client={client} files={m.attachments} />
+                  </>
+                )}
                 <small>
                   {m.authorName} · {timeOf(m.createdAt)}
+                  {m.editedAt && !m.deleted && ' · edited'}
                 </small>
+                {tools(m)}
               </div>,
             ];
           const side =
@@ -380,14 +541,19 @@ export function TicketThread({
                   />
                 ))}
               <div className="lv-sp-bubble-wrap">
-                <div className="lv-sp-bubble">
-                  {m.text.split('\n').map((line, n) => (
-                    <p key={n}>{line}</p>
-                  ))}
-                  {m.attachments.map((a) => (
-                    <PrivateImage key={a.id} id={a.id} client={client} />
-                  ))}
+                <div
+                  className="lv-sp-bubble"
+                  data-deleted={m.deleted || undefined}
+                >
+                  {side === 'out' ? ownBody(m) : <MessageText text={m.text} />}
+                  <Attachments client={client} files={m.attachments} />
                 </div>
+                <LinkCards
+                  client={client}
+                  conversationId={id}
+                  refs={m.cards}
+                  version={version}
+                />
                 <small>
                   {side === 'bot'
                     ? 'Assistant · '
@@ -395,6 +561,7 @@ export function TicketThread({
                       ? m.authorName + ' · '
                       : ''}
                   {timeOf(m.createdAt)}
+                  {m.editedAt && !m.deleted && ' · edited'}
                   {m.id === lastOut?.id &&
                     (buyerSeen && buyerSeen.sequence >= m.sequence ? (
                       <>
@@ -410,6 +577,7 @@ export function TicketThread({
                       ' · Sent'
                     ))}
                 </small>
+                {side === 'out' && tools(m)}
               </div>
               {side === 'out' && (
                 <Avatar id={m.authorName} name={m.authorName} size="sm" />
@@ -429,90 +597,22 @@ export function TicketThread({
           />
         </div>
       )}
-      <div className="lv-sp-composer" data-mode={mode}>
-        <div className="lv-sp-modes" role="tablist" aria-label="Message type">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'reply'}
-            disabled={!canReply}
-            onClick={() => setMode('reply')}
-          >
-            Reply
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'note'}
-            onClick={() => setMode('note')}
-          >
-            Internal note
-          </button>
-          {!canReply && (
-            <span className="lv-sp-modes-hint">
-              {detail.ticket.state === 'solved' ||
-              detail.ticket.state === 'closed'
-                ? 'Reopen this ticket to reply to the buyer.'
-                : 'Take this ticket to reply to the buyer.'}
-            </span>
-          )}
-        </div>
-        <div className="lv-sp-box">
-          <label className="lv-sp-sr" htmlFor={'reply-' + id}>
-            {mode === 'reply'
-              ? 'Reply to ' + detail.buyer.name
-              : 'Internal note'}
-          </label>
-          <textarea
-            ref={box}
-            id={'reply-' + id}
-            value={text}
-            maxLength={4000}
-            rows={2}
-            placeholder={
-              mode === 'reply'
-                ? 'Write a reply to ' + detail.buyer.name.split(' ')[0]
-                : 'Only staff see notes'
-            }
-            onChange={(e) => {
-              setText(e.target.value);
-              // Only replies show to the buyer; notes only to colleagues.
-              if (mode === 'note' || canReply) notifier.input(e.target.value);
-            }}
-            onKeyDown={(e) => {
-              if (
-                e.key === 'Enter' &&
-                !e.shiftKey &&
-                !e.nativeEvent.isComposing
-              ) {
-                e.preventDefault();
-                void send();
-              }
-            }}
-          />
-          <div className="lv-sp-box-foot">
-            <small>
-              Enter to send · Shift+Enter new line · R reply, N note, E resolve,
-              J/K next or previous
-            </small>
-            <Button
-              size="small"
-              onClick={() => void send()}
-              disabled={
-                !text.trim() || sending || (mode === 'reply' && !canReply)
-              }
-            >
-              {sending ? 'Sending…' : mode === 'reply' ? 'Send' : 'Add note'}
-              <Send size={16} aria-hidden />
-            </Button>
-          </div>
-        </div>
-        {sendError && (
-          <p className="lv-sp-error" role="alert">
-            {sendError}
-          </p>
-        )}
-      </div>
+      {editError && (
+        <p className="lv-sp-error" role="alert">
+          {editError}
+        </p>
+      )}
+      <Composer
+        detail={detail}
+        tickets={tickets}
+        canReply={canReply}
+        compose={compose}
+        version={version}
+        sending={sending}
+        error={sendError}
+        onTyping={onTyping}
+        onSend={send}
+      />
     </div>
   );
 }
