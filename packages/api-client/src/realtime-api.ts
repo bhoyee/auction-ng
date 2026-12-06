@@ -2,6 +2,7 @@ import {
   liveLotSchema,
   realtimeSessionSchema,
   subscribeLotSchema,
+  supportLiveAccessSchema,
   type RealtimeCredentials,
 } from '@auction-ng/shared';
 export class RealtimeApiError extends Error {
@@ -53,6 +54,18 @@ export function createRealtimeApiClient(baseUrl: string) {
       realtimeSessionSchema.parse(
         await request('/auth/realtime-session', credentials),
       ),
+    supportAccess: async (
+      credentials: RealtimeCredentials,
+      conversationId: string,
+    ) => {
+      subscribeLotSchema.parse({ lotId: conversationId });
+      return supportLiveAccessSchema.parse(
+        await request(
+          `/support/conversations/${encodeURIComponent(conversationId)}/live-access`,
+          credentials,
+        ),
+      );
+    },
     snapshot: async (credentials: RealtimeCredentials, lotId: string) => {
       subscribeLotSchema.parse({ lotId });
       return liveLotSchema.parse(

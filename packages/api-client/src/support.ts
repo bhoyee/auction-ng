@@ -11,6 +11,15 @@ import {
   supportListInputSchema,
   supportPageSchema,
   supportSignalSchema,
+  supportSeenInputSchema,
+  supportSeenResultSchema,
+  supportSeenEventSchema,
+  supportTypingEventSchema,
+  supportTypingInputSchema,
+  supportPresenceEventSchema,
+  type SupportSeenEvent,
+  type SupportTypingEvent,
+  type SupportPresenceEvent,
   bidCancellationRequestSchema,
   bidCancellationStateSchema,
   type SupportCreate,
@@ -166,10 +175,12 @@ export function createSupportClient(
         ).json(),
       );
     },
-    async messages(id: string, cursor?: string) {
+    /** Newest page; older pages with `cursor`; or newer than `after`. */
+    async messages(id: string, cursor?: string, after?: number) {
       const query = supportMessagesInputSchema.parse({
         limit: 50,
         ...(cursor ? { cursor } : {}),
+        ...(after === undefined ? {} : { after }),
       });
       return supportMessagePageSchema.parse(
         await (
@@ -190,6 +201,16 @@ export function createSupportClient(
           await request(
             'conversations/' + id + '/messages',
             supportMessageInputSchema.parse(input),
+          )
+        ).json(),
+      );
+    },
+    async seen(id: string, sequence: number) {
+      return supportSeenResultSchema.parse(
+        await (
+          await request(
+            'conversations/' + id + '/seen',
+            supportSeenInputSchema.parse({ sequence }),
           )
         ).json(),
       );
@@ -219,11 +240,23 @@ export function createSupportClient(
     },
   };
 }
-export function connectSupport(
+export type SupportLiveHandlers = {
+  /** A conversation changed; '' after (re)connecting means "refetch all". */
+  onChange: (id: string, type: 'message' | 'ticket' | 'any') => void;
+  onStatus: (connected: boolean) => void;
+  onTyping?: (event: SupportTypingEvent) => void;
+  onSeen?: (event: SupportSeenEvent) => void;
+  onPresence?: (event: SupportPresenceEvent) => void;
+};
+/**
+ * The support socket with typing, seen and presence. Typing goes through
+ * `typing()`; staff call `watch()` with the buyers on screen to get and
+ * follow their online dots.
+ */
+export function connectSupportLive(
   baseUrl: string,
   credentials: { accessToken: string; deviceId: string },
-  onChange: (id: string) => void,
-  onStatus: (connected: boolean) => void,
+  handlers: SupportLiveHandlers,
 ) {
   const socket = io(baseUrl, {
     auth: credentials,
@@ -233,18 +266,91 @@ export function connectSupport(
     reconnectionDelay: 1000,
     reconnectionDelayMax: 10000,
   });
+  let watching: string[] = [];
+  let onWatch: ((online: string[]) => void) | undefined;
+  const sendWatch = () => {
+    socket.emit(
+      'support:presence:watch',
+      { buyerIds: watching },
+      (reply: unknown) => {
+        if (
+          reply &&
+          typeof reply === 'object' &&
+          'ok' in reply &&
+          reply.ok === true &&
+          'online' in reply &&
+          Array.isArray(reply.online)
+        )
+          onWatch?.(
+            reply.online.filter((v): v is string => typeof v === 'string'),
+          );
+      },
+    );
+  };
   socket.on('connect', () => {
-    onStatus(true);
-    onChange('');
+    handlers.onStatus(true);
+    handlers.onChange('', 'any');
+    if (watching.length) sendWatch();
   });
-  socket.on('disconnect', () => onStatus(false));
-  socket.on('connect_error', () => onStatus(false));
+  socket.on('disconnect', () => handlers.onStatus(false));
+  socket.on('connect_error', () => handlers.onStatus(false));
+  // Every server sends support:changed; newer ones also say what changed.
+  // Listen to the typed events only, falling back for older servers.
+  let typed = false;
   socket.on('support:changed', (value) => {
     const parsed = supportSignalSchema.safeParse(value);
-    if (parsed.success) onChange(parsed.data.conversationId);
+    if (parsed.success && !typed)
+      handlers.onChange(parsed.data.conversationId, 'any');
   });
-  return () => {
-    socket.removeAllListeners();
-    socket.disconnect();
+  for (const type of ['message', 'ticket'] as const)
+    socket.on('support:' + type, (value) => {
+      const parsed = supportSignalSchema.safeParse(value);
+      if (!parsed.success) return;
+      typed = true;
+      handlers.onChange(parsed.data.conversationId, type);
+    });
+  socket.on('support:typing', (value) => {
+    const parsed = supportTypingEventSchema.safeParse(value);
+    if (parsed.success) handlers.onTyping?.(parsed.data);
+  });
+  socket.on('support:seen', (value) => {
+    const parsed = supportSeenEventSchema.safeParse(value);
+    if (parsed.success) handlers.onSeen?.(parsed.data);
+  });
+  socket.on('support:presence', (value) => {
+    const parsed = supportPresenceEventSchema.safeParse(value);
+    if (parsed.success) handlers.onPresence?.(parsed.data);
+  });
+  return {
+    typing(conversationId: string, typing: boolean, note = false) {
+      if (!socket.connected) return;
+      socket.emit(
+        'support:typing',
+        supportTypingInputSchema.parse({ conversationId, typing, note }),
+      );
+    },
+    /** Follow these buyers' online dots; `online` gets who is on now. */
+    watch(buyerIds: string[], online: (ids: string[]) => void) {
+      watching = [...new Set(buyerIds)].slice(0, 60);
+      onWatch = online;
+      if (socket.connected) sendWatch();
+    },
+    close() {
+      socket.removeAllListeners();
+      socket.disconnect();
+    },
   };
+}
+/** The plain "something changed" socket used by older screens. */
+export function connectSupport(
+  baseUrl: string,
+  credentials: { accessToken: string; deviceId: string },
+  onChange: (id: string) => void,
+  onStatus: (connected: boolean) => void,
+) {
+  const live = connectSupportLive(baseUrl, credentials, {
+    onChange: (id) => onChange(id),
+    onStatus,
+  });
+  return () => live.close();
 }
