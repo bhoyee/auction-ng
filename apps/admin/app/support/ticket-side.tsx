@@ -126,7 +126,7 @@ export function TicketSide({
         </a>
       </section>
 
-      <section className="lv-sp-side-block">
+      <section className="lv-sp-side-block lv-sp-side-ticket">
         <div className="lv-sp-side-head">
           <h3>Ticket {t.ticketNo}</h3>
           {sla.tone !== 'none' && (

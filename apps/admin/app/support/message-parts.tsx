@@ -115,14 +115,14 @@ export function LinkCards({
   if (!refs.length) return null;
   if (!cards)
     return failed ? null : (
-      <div className="lv-sp-cards" aria-busy="true">
+      <div className="lv-sp-lcards" aria-busy="true">
         {refs.map((r) => (
-          <span key={supportCardKey(r)} className="lv-sp-card is-loading" />
+          <span key={supportCardKey(r)} className="lv-sp-lcard is-loading" />
         ))}
       </div>
     );
   return (
-    <div className="lv-sp-cards">
+    <div className="lv-sp-lcards">
       {cards.map((card, i) => (
         <Card key={card.ref + i} card={card} />
       ))}
@@ -140,24 +140,24 @@ const positionLabel = {
 function Card({ card }: { card: SupportCard }) {
   if (card.type === 'missing')
     return (
-      <div className="lv-sp-card is-missing">
+      <div className="lv-sp-lcard is-missing">
         This link can’t be shown. It may have been removed.
       </div>
     );
   if (card.type === 'wallet')
     return (
       <a
-        className="lv-sp-card"
+        className="lv-sp-lcard"
         href={buyerUrl + card.path}
         target="_blank"
         rel="noopener noreferrer"
       >
-        <span className="lv-sp-card-icon" aria-hidden>
+        <span className="lv-sp-lcard-icon" aria-hidden>
           <Wallet size={20} />
         </span>
-        <span className="lv-sp-card-body">
+        <span className="lv-sp-lcard-body">
           <b>Buyer’s wallet</b>
-          <span className="lv-sp-card-meta">
+          <span className="lv-sp-lcard-meta">
             <span className="lv-sp-num">{formatNaira(card.availableKobo)}</span>{' '}
             available
             {card.heldKobo > 0 && (
@@ -176,17 +176,17 @@ function Card({ card }: { card: SupportCard }) {
   if (card.type === 'invoice')
     return (
       <a
-        className="lv-sp-card"
+        className="lv-sp-lcard"
         href={buyerUrl + card.path}
         target="_blank"
         rel="noopener noreferrer"
       >
-        <span className="lv-sp-card-icon" aria-hidden>
+        <span className="lv-sp-lcard-icon" aria-hidden>
           <FileText size={20} />
         </span>
-        <span className="lv-sp-card-body">
+        <span className="lv-sp-lcard-body">
           <b>Invoice {card.number}</b>
-          <span className="lv-sp-card-meta">
+          <span className="lv-sp-lcard-meta">
             <span className="lv-sp-num">{formatNaira(card.totalKobo)}</span> ·{' '}
             {card.status.replace(/_/g, ' ')}
           </span>
@@ -195,19 +195,19 @@ function Card({ card }: { card: SupportCard }) {
     );
   return (
     <a
-      className="lv-sp-card"
+      className="lv-sp-lcard"
       href={buyerUrl + card.path}
       target="_blank"
       rel="noopener noreferrer"
     >
       {card.imageUrl ? (
-        <img className="lv-sp-card-photo" src={card.imageUrl} alt="" />
+        <img className="lv-sp-lcard-photo" src={card.imageUrl} alt="" />
       ) : (
-        <span className="lv-sp-card-photo" aria-hidden />
+        <span className="lv-sp-lcard-photo" aria-hidden />
       )}
-      <span className="lv-sp-card-body">
+      <span className="lv-sp-lcard-body">
         <b>{card.title}</b>
-        <span className="lv-sp-card-meta">
+        <span className="lv-sp-lcard-meta">
           {card.state === 'live'
             ? 'Current bid '
             : card.state === 'upcoming'
@@ -222,7 +222,7 @@ function Card({ card }: { card: SupportCard }) {
               : 'ended'}
         </span>
         {card.position && (
-          <span className="lv-sp-card-status" data-position={card.position}>
+          <span className="lv-sp-lcard-status" data-position={card.position}>
             {positionLabel[card.position]}
           </span>
         )}

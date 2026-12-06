@@ -3,10 +3,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { createSupportClient } from '@auction-ng/api-client/support';
 import type { createSupportTicketsClient } from '@auction-ng/api-client/support-tickets';
 import { ApiError } from '@auction-ng/api-client/auth';
-import type {
-  SupportTicketDetail,
-  SupportTicketPage,
-  SupportTicketRow,
+import {
+  formatSupportMinutes,
+  type SupportTicketDetail,
+  type SupportTicketPage,
+  type SupportTicketRow,
 } from '@auction-ng/shared';
 import { Button } from '@auction-ng/ui/web/button';
 import { ArrowLeft, Inbox, Search } from '@auction-ng/ui/web/icons';
@@ -29,6 +30,7 @@ import {
 type Tickets = ReturnType<typeof createSupportTicketsClient>;
 type Chat = ReturnType<typeof createSupportClient>;
 type Chip = 'mine' | 'waiting' | 'assistant' | 'open';
+// Each queue has its own colour so agents can tell them apart at a glance.
 const chips: { id: Chip; label: string }[] = [
   { id: 'mine', label: 'Mine' },
   { id: 'waiting', label: 'Waiting' },
@@ -329,6 +331,7 @@ export function SupportInbox({
                 type="button"
                 role="tab"
                 aria-selected={chip === c.id}
+                data-chip={c.id}
                 onClick={() => setChip(c.id)}
               >
                 {c.label} {page ? page.counts[c.id] : ''}
@@ -373,7 +376,9 @@ export function SupportInbox({
               <>
                 <h3 className="lv-sp-group">
                   <span>Waiting for a person · {waiting.length}</span>
-                  {longest > 0 && <b>longest {longest} min</b>}
+                  {longest > 0 && (
+                    <b>longest {formatSupportMinutes(longest)}</b>
+                  )}
                 </h3>
                 <ul className="lv-sp-rows">
                   {waiting.map((r) => (

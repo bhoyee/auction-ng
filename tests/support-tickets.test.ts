@@ -171,7 +171,9 @@ describe('SLA labels', () => {
     [38, '38m'],
     [110, '1h 50m'],
     [120, '2h'],
-    [3000, '2d'],
+    [1440, '1d'],
+    [3000, '2d 2h'],
+    [45211, '31d 9h 31m'],
   ])('%d minutes → %s', (m, label) => {
     expect(formatSupportMinutes(m)).toBe(label);
   });
