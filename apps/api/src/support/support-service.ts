@@ -28,6 +28,7 @@ import {
   fromLedgerKobo,
   type SupportListInput,
   type SupportAction,
+  type SupportChangeType,
 } from '@auction-ng/shared';
 import { BID_STREAM_NAMESPACE } from '@auction-ng/shared';
 import type { Prisma } from '../generated/prisma/client';
@@ -393,49 +394,133 @@ export class SupportService {
     id: string,
     limit: number,
     page?: string,
+    after?: number,
   ) {
-    await this.conversation(this.db, identity, id);
+    const conversation = await this.conversation(this.db, identity, id);
     const scope = `${identity.user.id}:${id}:messages`,
       at = cursor(page, scope);
     if (at && at.n === undefined) throw new BadRequestException();
+    const catchUp = after !== undefined;
     const rows = await this.db.supportMessage.findMany({
       where: {
         conversationId: id,
         ...(staff(identity) ? {} : { internal: false }),
-        ...(at ? { sequence: { lt: at.n } } : {}),
+        ...(catchUp
+          ? { sequence: { gt: after } }
+          : at
+            ? { sequence: { lt: at.n } }
+            : {}),
       },
       include: {
         author: { select: { name: true } },
         attachments: { select: { id: true, bytes: true } },
       },
-      orderBy: { sequence: 'desc' },
+      // Catch-up reads oldest first; the client asks again if it got a full
+      // page.
+      orderBy: { sequence: catchUp ? 'asc' : 'desc' },
       take: limit + 1,
     });
+    const shown = catchUp
+      ? rows.slice(0, limit)
+      : rows.slice(0, limit).reverse();
     const last = rows.slice(0, limit).at(-1);
+    const mark = (sequence: number | null, seenAt: Date | null) =>
+      sequence === null || !seenAt
+        ? null
+        : { sequence, at: seenAt.toISOString() };
     return {
-      items: rows
-        .slice(0, limit)
-        .reverse()
-        .map((row) =>
-          supportMessageSchema.parse({
-            id: row.id,
-            author: row.kind,
-            authorName:
-              row.author?.name ??
-              (row.kind === 'assistant' ? 'Support assistant' : 'GiddyDeal'),
-            text: text(row.bodyCiphertext),
-            internal: row.internal,
-            createdAt: row.createdAt.toISOString(),
-            attachments: row.attachments.map((file) => ({
-              ...file,
-              mime: 'image/webp',
-            })),
-          }),
-        ),
+      items: shown.map((row) =>
+        supportMessageSchema.parse({
+          id: row.id,
+          author: row.kind,
+          authorName:
+            row.author?.name ??
+            (row.kind === 'assistant' ? 'Support assistant' : 'GiddyDeal'),
+          text: text(row.bodyCiphertext),
+          internal: row.internal,
+          createdAt: row.createdAt.toISOString(),
+          attachments: row.attachments.map((file) => ({
+            ...file,
+            mime: 'image/webp',
+          })),
+          sequence: row.sequence,
+        }),
+      ),
       nextCursor:
-        rows.length > limit && last
+        !catchUp && rows.length > limit && last
           ? next(last.createdAt, last.id, scope, last.sequence)
           : null,
+      buyerSeen: mark(conversation.buyerSeenSequence, conversation.buyerSeenAt),
+      staffSeen: mark(conversation.staffSeenSequence, conversation.staffSeenAt),
+    };
+  }
+  /**
+   * Move this side's "seen" marker forward. It never goes back, and never
+   * past the newest message this side can read.
+   */
+  async seen(identity: AuthIdentity, id: string, sequence: number) {
+    const conversation = await this.conversation(this.db, identity, id);
+    const side = staff(identity) ? 'staff' : 'buyer';
+    const newest = await this.db.supportMessage.aggregate({
+      where: {
+        conversationId: id,
+        ...(side === 'buyer' ? { internal: false } : {}),
+      },
+      _max: { sequence: true },
+    });
+    const top = newest._max.sequence;
+    if (top === null)
+      return { sequence: 0, at: new Date().toISOString(), moved: false };
+    const target = Math.min(sequence, top);
+    const now = new Date();
+    const moved =
+      side === 'buyer'
+        ? await this.db.$executeRaw`UPDATE support_conversations
+            SET buyer_seen_sequence = ${target}, buyer_seen_at = ${now}
+            WHERE id = ${id}::uuid AND COALESCE(buyer_seen_sequence, -1) < ${target}`
+        : await this.db.$executeRaw`UPDATE support_conversations
+            SET staff_seen_sequence = ${target}, staff_seen_at = ${now}
+            WHERE id = ${id}::uuid AND COALESCE(staff_seen_sequence, -1) < ${target}`;
+    const fresh = await this.db.supportConversation.findUniqueOrThrow({
+      where: { id },
+      select: {
+        buyerSeenSequence: true,
+        buyerSeenAt: true,
+        staffSeenSequence: true,
+        staffSeenAt: true,
+      },
+    });
+    const value =
+      side === 'buyer'
+        ? { sequence: fresh.buyerSeenSequence, at: fresh.buyerSeenAt }
+        : { sequence: fresh.staffSeenSequence, at: fresh.staffSeenAt };
+    const mark = {
+      sequence: value.sequence ?? 0,
+      at: (value.at ?? now).toISOString(),
+    };
+    if (moved > 0)
+      await this.publish('support-seen', {
+        conversationId: id,
+        buyerId: conversation.buyerId,
+        by: side,
+        ...mark,
+      });
+    return { ...mark, moved: moved > 0 };
+  }
+  /**
+   * The realtime server checks, with the caller's own session, that they may
+   * type in this conversation before it relays typing dots.
+   */
+  async liveAccess(identity: AuthIdentity, id: string) {
+    const conversation = await this.conversation(this.db, identity, id);
+    const name =
+      identity.user.name.trim().split(/\s+/)[0]?.slice(0, 60) ||
+      (staff(identity) ? 'Support' : 'Buyer');
+    return {
+      conversationId: id,
+      buyerId: conversation.buyerId,
+      by: staff(identity) ? ('staff' as const) : ('buyer' as const),
+      name,
     };
   }
   private async record(
@@ -600,7 +685,7 @@ export class SupportService {
       await this.audit(tx, identity, row.id, 'created');
       return { id: row.id, human };
     });
-    await this.signal(created.id, false);
+    await this.signal(created.id, false, 'message');
     await this.routed(created.human && !staffInput);
     return this.get(identity, created.id);
   }
@@ -806,7 +891,7 @@ export class SupportService {
           value.internal ? 'internal_note' : 'replied',
         );
     });
-    await this.signal(id, value.internal);
+    await this.signal(id, value.internal, 'message');
     await this.routed(handoff);
     return this.get(identity, id);
   }
@@ -1084,7 +1169,7 @@ export class SupportService {
       ],
     });
   }
-  async signal(id: string, staffOnly: boolean) {
+  private async publish(channel: string, payload: unknown) {
     if (!process.env.REDIS_URL) return;
     try {
       if (!this.redis) {
@@ -1095,16 +1180,34 @@ export class SupportService {
         this.redis.on('error', () => {});
       }
       if (!this.redis.isOpen) await this.redis.connect();
+      await this.redis.publish(
+        `${process.env.BID_NAMESPACE || BID_STREAM_NAMESPACE}${channel}`,
+        JSON.stringify(payload),
+      );
+    } catch {
+      /* Durable reads reconcile missed signals; never fail a committed change. */
+    }
+  }
+  /** Tell sockets a conversation changed. `message`: new messages to fetch. */
+  async signal(
+    id: string,
+    staffOnly: boolean,
+    type: SupportChangeType = 'ticket',
+  ) {
+    if (!process.env.REDIS_URL) return;
+    try {
       const row = await this.db.supportConversation.findUniqueOrThrow({
         where: { id },
         select: { buyerId: true },
       });
-      await this.redis.publish(
-        `${process.env.BID_NAMESPACE || BID_STREAM_NAMESPACE}support-updates`,
-        JSON.stringify({ conversationId: id, buyerId: row.buyerId, staffOnly }),
-      );
+      await this.publish('support-updates', {
+        conversationId: id,
+        buyerId: row.buyerId,
+        staffOnly,
+        type,
+      });
     } catch {
-      /* Durable reads reconcile missed signals; never fail a committed message. */
+      /* As above. */
     }
   }
   async onModuleDestroy() {

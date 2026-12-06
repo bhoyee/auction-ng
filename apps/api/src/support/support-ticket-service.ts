@@ -256,9 +256,13 @@ export class SupportTicketService {
           ? tx.$queryRaw<{ conversation_id: string; n: number }[]>`
               SELECT m.conversation_id::text, count(*)::int AS n
               FROM support_messages m
+              JOIN support_conversations c ON c.id = m.conversation_id
               WHERE m.conversation_id = ANY(${ids}::uuid[]) AND m.kind = 'buyer'
-                AND m.sequence > COALESCE((SELECT max(s.sequence) FROM support_messages s
-                  WHERE s.conversation_id = m.conversation_id AND s.kind = 'staff' AND NOT s.internal), -1)
+                -- Unread: buyer messages after what staff last saw, or after
+                -- the last public staff reply if that came later.
+                AND m.sequence > GREATEST(COALESCE(c.staff_seen_sequence, -1),
+                  COALESCE((SELECT max(s.sequence) FROM support_messages s
+                    WHERE s.conversation_id = m.conversation_id AND s.kind = 'staff' AND NOT s.internal), -1))
               GROUP BY m.conversation_id`
           : [],
         this.counts(tx, me, now),
@@ -454,6 +458,7 @@ export class SupportTicketService {
         load: loads.get(who.user.id) ?? 0,
         chatLimit: agent.chatLimit,
         sound: agent.sound,
+        titleCount: agent.titleCount,
         lead: access.lead,
       });
     });
@@ -474,6 +479,9 @@ export class SupportTicketService {
           updatedAt: now,
           ...(value.presence ? { presence: value.presence } : {}),
           ...(value.sound === undefined ? {} : { sound: value.sound }),
+          ...(value.titleCount === undefined
+            ? {}
+            : { titleCount: value.titleCount }),
         },
       });
       if (value.presence && value.presence !== agent.presence) {

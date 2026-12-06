@@ -12,6 +12,7 @@
     "./prebid-schemas": "./src/prebid-schemas.ts",
     "./auction-fee-schemas": "./src/auction-fee-schemas.ts",
     "./support-schemas": "./src/support-schemas.ts",
+    "./support-live": "./src/support-live.ts",
     "./support-tickets": "./src/support-tickets.ts",
     "./lot-setup": "./src/lot-setup.ts",
     "./lot-setup-views": "./src/lot-setup-views.ts",

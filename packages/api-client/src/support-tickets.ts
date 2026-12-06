@@ -40,7 +40,11 @@ export function createSupportTicketsClient(
     me: async () => s.supportMeSchema.parse(await json('/me')),
     /** Empty body: a heartbeat while the Inbox is open. */
     updateMe: async (
-      body: { presence?: s.SupportAgentPresence; sound?: boolean } = {},
+      body: {
+        presence?: s.SupportAgentPresence;
+        sound?: boolean;
+        titleCount?: boolean;
+      } = {},
     ) => s.supportMeSchema.parse(await json('/me', {}, body)),
     detail: async (id: string) =>
       s.supportTicketDetailSchema.parse(

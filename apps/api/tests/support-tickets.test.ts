@@ -620,3 +620,185 @@ describe('lists, figures and the team', () => {
     ).rejects.toMatchObject({ status: 400 });
   });
 });
+
+describe('live layer (part 2a): seen, catch-up and live access', () => {
+  it('moves "seen" forward only, never past what that side can read', async () => {
+    const agent = await account('support');
+    const buyer = await account();
+    const { id } = await chat(buyer);
+    await act(agent.identity, id, { action: 'take' });
+    await support.send(agent.identity, id, {
+      text: 'Checking Paystack now.',
+      idempotencyKey: randomUUID(),
+    });
+    await support.send(agent.identity, id, {
+      text: 'Private: looks like a missed webhook.',
+      internal: true,
+      idempotencyKey: randomUUID(),
+    });
+    const all = await support.messages(agent.identity, id, 50);
+    const top = Math.max(...all.items.map((m) => m.sequence));
+    const publicTop = Math.max(
+      ...all.items.filter((m) => !m.internal).map((m) => m.sequence),
+    );
+    expect(top).toBeGreaterThan(publicTop);
+    // The buyer can't mark the private note as seen, even by asking.
+    const first = await support.seen(buyer.identity, id, 999);
+    expect(first).toMatchObject({ sequence: publicTop, moved: true });
+    const back = await support.seen(buyer.identity, id, 0);
+    expect(back).toMatchObject({ sequence: publicTop, moved: false });
+    // Staff see everything and their marker is separate.
+    expect(await support.seen(agent.identity, id, top)).toMatchObject({
+      sequence: top,
+      moved: true,
+    });
+    const page = await support.messages(agent.identity, id, 50);
+    expect(page.buyerSeen?.sequence).toBe(publicTop);
+    expect(page.staffSeen?.sequence).toBe(top);
+    // Over HTTP too, with the read rate limit and strict input.
+    const bad = await fetch(`${url}/support/conversations/${id}/seen`, {
+      method: 'POST',
+      headers: headers(buyer),
+      body: JSON.stringify({ sequence: 1, extra: true }),
+    });
+    expect(bad.status).toBe(400);
+    const stranger = await account();
+    const theirs = await fetch(`${url}/support/conversations/${id}/seen`, {
+      method: 'POST',
+      headers: headers(stranger),
+      body: JSON.stringify({ sequence: 1 }),
+    });
+    expect(theirs.status).toBe(404);
+  });
+
+  it('catches up with only newer messages, oldest first, and never shows notes to the buyer', async () => {
+    const agent = await account('support');
+    const buyer = await account();
+    const { id } = await chat(buyer);
+    await act(agent.identity, id, { action: 'take' });
+    const before = await support.messages(buyer.identity, id, 50);
+    const last = Math.max(...before.items.map((m) => m.sequence));
+    await support.send(agent.identity, id, {
+      text: 'Note for the team',
+      internal: true,
+      idempotencyKey: randomUUID(),
+    });
+    const key = randomUUID();
+    await support.send(agent.identity, id, {
+      text: 'Found it. Crediting you now.',
+      idempotencyKey: key,
+    });
+    // A retry with the same client id is not a second message.
+    await support.send(agent.identity, id, {
+      text: 'Found it. Crediting you now.',
+      idempotencyKey: key,
+    });
+    await support.send(buyer.identity, id, {
+      text: 'Thank you!',
+      idempotencyKey: randomUUID(),
+    });
+    const response = await fetch(
+      `${url}/support/conversations/${id}/messages?after=${last}`,
+      { headers: headers(buyer) },
+    );
+    expect(response.status).toBe(200);
+    const page = (await response.json()) as Awaited<
+      ReturnType<typeof support.messages>
+    >;
+    expect(page.items.map((m) => m.text)).toEqual([
+      'Found it. Crediting you now.',
+      'Thank you!',
+    ]);
+    expect(page.items[0]?.sequence).toBeLessThan(page.items[1]?.sequence ?? 0);
+    expect(page.nextCursor).toBeNull();
+    const staffPage = await support.messages(
+      agent.identity,
+      id,
+      50,
+      undefined,
+      last,
+    );
+    expect(staffPage.items.map((m) => m.text)).toEqual([
+      'Note for the team',
+      'Found it. Crediting you now.',
+      'Thank you!',
+    ]);
+    // Small pages: ask again from the last one received.
+    const one = await support.messages(agent.identity, id, 1, undefined, last);
+    expect(one.items).toHaveLength(1);
+    const two = await support.messages(
+      agent.identity,
+      id,
+      1,
+      undefined,
+      one.items[0]?.sequence,
+    );
+    expect(two.items[0]?.text).toBe('Found it. Crediting you now.');
+    const mixed = await fetch(
+      `${url}/support/conversations/${id}/messages?after=1&cursor=a.b`,
+      { headers: headers(buyer) },
+    );
+    expect(mixed.status).toBe(400);
+  });
+
+  it('counts unread from what staff last saw', async () => {
+    const agent = await account('support');
+    const buyer = await account();
+    const { id } = await chat(buyer);
+    await support.send(buyer.identity, id, {
+      text: 'Anyone there?',
+      idempotencyKey: randomUUID(),
+    });
+    const unread = async () =>
+      (
+        await tickets.list(agent.identity, { tab: 'open', limit: 50 })
+      ).items.find((r) => r.id === id)?.unread;
+    expect(await unread()).toBeGreaterThanOrEqual(2);
+    const page = await support.messages(agent.identity, id, 50);
+    await support.seen(
+      agent.identity,
+      id,
+      Math.max(...page.items.map((m) => m.sequence)),
+    );
+    expect(await unread()).toBe(0);
+    await support.send(buyer.identity, id, {
+      text: 'Hello?',
+      idempotencyKey: randomUUID(),
+    });
+    expect(await unread()).toBe(1);
+  });
+
+  it('lets only the owner and support staff type in a conversation', async () => {
+    const agent = await account('support', 'Kelechi Obi');
+    const buyer = await account('buyer', 'Tunde Bakare');
+    const stranger = await account();
+    const finance = await account('finance');
+    const { id } = await chat(buyer);
+    const ask = (who: Account) =>
+      fetch(`${url}/support/conversations/${id}/live-access`, {
+        method: 'POST',
+        headers: headers(who),
+        body: '{}',
+      });
+    const mine = await ask(buyer);
+    expect(mine.status).toBe(200);
+    expect(await mine.json()).toEqual({
+      conversationId: id,
+      buyerId: buyer.identity.user.id,
+      by: 'buyer',
+      name: 'Tunde',
+    });
+    const staff = await ask(agent);
+    expect(await staff.json()).toMatchObject({ by: 'staff', name: 'Kelechi' });
+    expect((await ask(stranger)).status).toBe(404);
+    expect([401, 403]).toContain((await ask(finance)).status);
+  });
+
+  it('saves the tab-title setting per agent', async () => {
+    const agent = await account('support');
+    expect((await tickets.me(agent.identity)).titleCount).toBe(true);
+    const off = await tickets.updateMe(agent.identity, { titleCount: false });
+    expect(off.titleCount).toBe(false);
+    expect(off.sound).toBe(true);
+  });
+});
