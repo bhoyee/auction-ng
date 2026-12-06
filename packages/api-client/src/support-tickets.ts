@@ -1,4 +1,5 @@
 import * as s from '@auction-ng/shared/support-tickets';
+import * as c from '@auction-ng/shared/support-schemas';
 import { apiErrorFromResponse } from './auth';
 
 type Query = Record<string, string | number | undefined>;
@@ -13,7 +14,7 @@ export function createSupportTicketsClient(
     path: string,
     query: Query = {},
     body?: unknown,
-    method?: 'POST' | 'PUT',
+    method?: 'POST' | 'PUT' | 'PATCH',
   ) {
     const url = new URL('/admin/support' + path, baseUrl);
     for (const [k, v] of Object.entries(query))
@@ -66,5 +67,35 @@ export function createSupportTicketsClient(
       s.supportSettingsSchema.parse(await json('/settings')),
     saveSettings: async (body: s.SupportSettings) =>
       s.supportSettingsSchema.parse(await json('/settings', {}, body, 'PUT')),
+    // Composer tools (part 2b).
+    savedReplies: async (query: c.SupportSavedReplyListInput = {}) =>
+      c.supportSavedReplyPageSchema.parse(
+        await json('/saved-replies', query as Query),
+      ),
+    suggestReplies: async (ticket: string) =>
+      c.supportSavedReplySuggestSchema.parse(
+        await json('/saved-replies/suggest', { ticket }),
+      ),
+    createReply: async (body: c.SupportSavedReplyCreate) =>
+      c.supportSavedReplySchema.parse(
+        await json(
+          '/saved-replies',
+          {},
+          c.supportSavedReplyCreateSchema.parse(body),
+        ),
+      ),
+    updateReply: async (id: string, body: c.SupportSavedReplyUpdate) =>
+      c.supportSavedReplySchema.parse(
+        await json(
+          '/saved-replies/' + encodeURIComponent(id),
+          {},
+          c.supportSavedReplyUpdateSchema.parse(body),
+          'PATCH',
+        ),
+      ),
+    linkSearch: async (ticket: string, q: string) =>
+      c.supportLinkSearchSchema.parse(
+        await json('/link-search', { ticket, q }),
+      ),
   };
 }

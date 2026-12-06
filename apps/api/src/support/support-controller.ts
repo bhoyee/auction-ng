@@ -9,6 +9,7 @@ import {
   HttpCode,
   Inject,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -44,10 +45,14 @@ import {
   supportStaffCreateSchema,
   bidCancellationRequestSchema,
   bidCancellationStateSchema,
+  supportCardsSchema,
+  supportMessageEditSchema,
+  supportMessageSchema,
 } from '@auction-ng/shared';
 import { AuthService } from '../auth/auth-service';
 import { Roles, type AuthRequest } from '../auth/auth-guard';
 import { SupportService } from './support-service';
+import { SupportComposerService } from './support-composer-service';
 const schema = (value: z.ZodType) =>
   z.toJSONSchema(value, { target: 'openapi-3.0', io: 'input' }) as SchemaObject;
 const parse = <T>(value: z.ZodType<T>, input: unknown) => {
@@ -66,6 +71,8 @@ export class SupportController {
   constructor(
     @Inject(SupportService) private readonly service: SupportService,
     @Inject(AuthService) private readonly auth: AuthService,
+    @Inject(SupportComposerService)
+    private readonly composer: SupportComposerService,
   ) {}
   private async owner(req: AuthRequest, write = false) {
     if (!req.identity) throw new UnauthorizedException();
@@ -313,14 +320,62 @@ export class SupportController {
       parse(supportActionSchema, body),
     );
   }
+  @Get('conversations/:id/cards')
+  @ApiQuery({
+    name: 'refs',
+    required: true,
+    type: String,
+    description:
+      'Up to five links from the messages, e.g. lot:LOT-2XXGQGJX,invoice:<id>,wallet:me.',
+  })
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary:
+      'Link cards for this conversation, built for its buyer now: lot price, end time and their position; their own invoice; their wallet. Anything else is "missing".',
+  })
+  @ApiOkResponse({ schema: schema(supportCardsSchema) })
+  async cards(
+    @Param('id') id: string,
+    @Query() query: unknown,
+    @Req() req: AuthRequest,
+  ) {
+    return this.composer.cards(
+      await this.owner(req),
+      parse(z.uuid(), id),
+      query,
+    );
+  }
+  @Patch('messages/:id')
+  @Roles('admin', 'support')
+  @Capabilities('support.manage')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary:
+      'Change ({text}) or delete ({delete: true}) your own staff message within 5 minutes of sending. Repeats are harmless; every change is audited.',
+  })
+  @ApiBody({ schema: schema(supportMessageEditSchema) })
+  @ApiOkResponse({ schema: schema(supportMessageSchema) })
+  async edit(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Req() req: AuthRequest,
+  ) {
+    return this.service.edit(
+      await this.owner(req, true),
+      parse(z.uuid(), id),
+      parse(supportMessageEditSchema, body),
+    );
+  }
   @Get('attachments/:id')
+  @ApiQuery({ name: 'size', required: false, enum: ['full', 'thumb'] })
   @ApiOkResponse({
-    description: 'Authorised private WebP image, no-store.',
+    description:
+      'Authorised private file, no-store: a WebP image (shown) or a PDF (always downloaded).',
     schema: { type: 'string', format: 'binary' },
   })
   @ApiOperation({
     summary:
-      'Download an authorised private, metadata-stripped WebP attachment. Bearer session required.',
+      'Download an authorised private attachment: a re-encoded WebP image (size=thumb for the chat preview) or a checked PDF. Bearer session required.',
   })
   async attachment(
     @Param('id') id: string,
@@ -328,18 +383,35 @@ export class SupportController {
     @Req() req: AuthRequest,
     @Res() res: ServerResponse,
   ) {
-    parse(z.object({}).strict(), query);
-    const bytes = await this.service.attachment(
+    const { size } = parse(
+      z.object({ size: z.enum(['full', 'thumb']).default('full') }).strict(),
+      query,
+    );
+    const file = await this.service.attachment(
       await this.owner(req),
       parse(z.uuid(), id),
+      size,
     );
     res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('Content-Type', 'image/webp');
+    res.setHeader('Content-Type', file.mime);
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader(
-      'Content-Disposition',
-      'inline; filename="support-image.webp"',
-    );
-    res.end(bytes);
+    if (file.mime === 'application/pdf') {
+      // Always a download, never opened in the browser.
+      const safe =
+        (file.name ?? 'support-file.pdf')
+          .replace(/[^\w.\- ]+/g, '_')
+          .replace(/\.pdf$/i, '')
+          .slice(0, 100) + '.pdf';
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${safe}"; filename*=UTF-8''${encodeURIComponent((file.name ?? 'support-file.pdf').slice(0, 120)).replace(/'/g, '%27')}`,
+      );
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    } else
+      res.setHeader(
+        'Content-Disposition',
+        'inline; filename="support-image.webp"',
+      );
+    res.end(file.bytes);
   }
 }

@@ -9,6 +9,7 @@ import { createApi } from '../src/app';
 import { AuthService, type AuthIdentity } from '../src/auth/auth-service';
 import { SupportService } from '../src/support/support-service';
 import { SupportTicketService } from '../src/support/support-ticket-service';
+import { SupportComposerService } from '../src/support/support-composer-service';
 import { LedgerService } from '../src/ledger/ledger-service';
 import { encryptPii, hashPii } from '../src/security/pii';
 import {
@@ -800,5 +801,511 @@ describe('live layer (part 2a): seen, catch-up and live access', () => {
     const off = await tickets.updateMe(agent.identity, { titleCount: false });
     expect(off.titleCount).toBe(false);
     expect(off.sound).toBe(true);
+  });
+});
+
+describe('composer, cards and files (part 2b)', () => {
+  const pdf = Buffer.from(
+    '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n',
+    'latin1',
+  );
+  const take = async () => {
+    const agent = await account('support', 'Kelechi Agent');
+    const buyer = await account('buyer', 'Adaeze Okafor');
+    const { id } = await chat(buyer);
+    await act(agent.identity, id, { action: 'take' });
+    return { agent, buyer, id };
+  };
+
+  it('keeps checked PDFs as downloads and refuses anything doubtful', async () => {
+    const { agent, buyer, id } = await take();
+    await support.send(agent.identity, id, {
+      text: 'Here is your receipt.',
+      files: [
+        {
+          mime: 'application/pdf',
+          name: 'Receipt 12.pdf',
+          data: pdf.toString('base64'),
+        },
+      ],
+      idempotencyKey: randomUUID(),
+    });
+    const page = await support.messages(buyer.identity, id, 50);
+    const file = page.items.flatMap((m) => m.attachments)[0];
+    expect(file).toMatchObject({
+      mime: 'application/pdf',
+      name: 'Receipt 12.pdf',
+      bytes: pdf.length,
+      thumb: false,
+    });
+    const download = await fetch(`${url}/support/attachments/${file?.id}`, {
+      headers: headers(buyer),
+    });
+    expect(download.status).toBe(200);
+    expect(download.headers.get('content-type')).toBe('application/pdf');
+    expect(download.headers.get('content-disposition')).toMatch(/^attachment;/);
+    expect(download.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(Buffer.from(await download.arrayBuffer()).equals(pdf)).toBe(true);
+    // Stored encrypted: the raw file never appears in the row.
+    const stored = await auth.db.supportAttachment.findUniqueOrThrow({
+      where: { id: file?.id },
+    });
+    expect(stored.kind).toBe('pdf');
+    expect(
+      Buffer.from(stored.contentCiphertext ?? []).includes(Buffer.from('%PDF')),
+    ).toBe(false);
+
+    // A real-sized statement (about 1 MB) is fine too.
+    const big = Buffer.from(
+      pdf
+        .toString('latin1')
+        .replace('trailer', '%' + 'x'.repeat(1_000_000) + '\ntrailer'),
+      'latin1',
+    );
+    await support.send(agent.identity, id, {
+      text: '',
+      files: [
+        {
+          mime: 'application/pdf',
+          name: 'Statement.pdf',
+          data: big.toString('base64'),
+        },
+      ],
+      idempotencyKey: randomUUID(),
+    });
+    expect(
+      (await support.messages(agent.identity, id, 50)).items.some((m) =>
+        m.attachments.some((a) => a.bytes === big.length),
+      ),
+    ).toBe(true);
+    const refuse = async (bytes: Buffer, name = 'statement.pdf') =>
+      expect(
+        support.send(agent.identity, id, {
+          text: '',
+          files: [
+            { mime: 'application/pdf', name, data: bytes.toString('base64') },
+          ],
+          idempotencyKey: randomUUID(),
+        }),
+      ).rejects.toThrow(/PDF could not be attached/);
+    // A program renamed to .pdf, a PDF that runs a script, a cut-off PDF.
+    await refuse(
+      Buffer.concat([Buffer.from('MZ\x90\x00', 'latin1'), pdf]),
+      'setup.pdf',
+    );
+    await refuse(
+      Buffer.from(
+        pdf
+          .toString('latin1')
+          .replace(
+            '/Type/Catalog',
+            '/Type/Catalog/OpenAction<</S/JavaScript/JS(app.alert(1))>>',
+          ),
+        'latin1',
+      ),
+    );
+    await refuse(pdf.subarray(0, pdf.length - 8));
+  });
+
+  it('re-encodes images with a small preview, and hides files on private notes', async () => {
+    const sharp = (await import('sharp')).default;
+    const png = await sharp({
+      create: { width: 1200, height: 900, channels: 3, background: '#1C2A6B' },
+    })
+      .png()
+      .toBuffer();
+    const { agent, buyer, id } = await take();
+    await support.send(buyer.identity, id, {
+      text: 'Photo of the box',
+      images: [{ mime: 'image/png', data: png.toString('base64') }],
+      idempotencyKey: randomUUID(),
+    });
+    const [image] = (
+      await support.messages(agent.identity, id, 50)
+    ).items.flatMap((m) => m.attachments);
+    expect(image).toMatchObject({
+      mime: 'image/webp',
+      thumb: true,
+      name: null,
+    });
+    const full = await support.attachment(agent.identity, image?.id ?? '');
+    const thumb = await support.attachment(
+      agent.identity,
+      image?.id ?? '',
+      'thumb',
+    );
+    const size = async (b: Buffer) => (await sharp(b).metadata()).width ?? 0;
+    expect(await size(full.bytes)).toBe(1200);
+    expect(await size(thumb.bytes)).toBe(320);
+    expect(thumb.bytes.length).toBeLessThan(full.bytes.length);
+
+    await support.send(agent.identity, id, {
+      text: 'Private copy of the bank letter',
+      internal: true,
+      files: [
+        {
+          mime: 'application/pdf',
+          name: 'bank.pdf',
+          data: pdf.toString('base64'),
+        },
+      ],
+      idempotencyKey: randomUUID(),
+    });
+    const note = (await support.messages(agent.identity, id, 50)).items.find(
+      (m) => m.internal,
+    );
+    const noteFile = note?.attachments[0]?.id ?? '';
+    await expect(
+      support.attachment(buyer.identity, noteFile),
+    ).rejects.toThrow();
+    expect(
+      (await support.messages(buyer.identity, id, 50)).items.some((m) =>
+        m.attachments.some((a) => a.id === noteFile),
+      ),
+    ).toBe(false);
+  });
+
+  it('lets only the author change or delete a message, for five minutes, audited', async () => {
+    const { agent, buyer, id } = await take();
+    const colleague = await account('support');
+    await support.send(agent.identity, id, {
+      text: 'Your refund is ₦12,000.',
+      idempotencyKey: randomUUID(),
+    });
+    const mine = (await support.messages(agent.identity, id, 50)).items.find(
+      (m) => m.author === 'staff' && !m.internal,
+    );
+    if (!mine) throw Error('Missing fixture');
+    expect(mine.editableUntil).not.toBeNull();
+    // The buyer and colleagues see no edit window.
+    expect(
+      (await support.messages(buyer.identity, id, 50)).items.find(
+        (m) => m.id === mine.id,
+      )?.editableUntil,
+    ).toBeNull();
+    await expect(
+      support.edit(colleague.identity, mine.id, { text: 'Hijacked' }),
+    ).rejects.toThrow();
+    await expect(
+      support.edit(buyer.identity, mine.id, { text: 'Hijacked' }),
+    ).rejects.toThrow();
+
+    const edited = await support.edit(agent.identity, mine.id, {
+      text: 'Your refund is ₦12,500.',
+    });
+    expect(edited).toMatchObject({
+      text: 'Your refund is ₦12,500.',
+      deleted: false,
+    });
+    expect(edited.editedAt).not.toBeNull();
+    // The same change again is harmless and isn't audited twice.
+    await support.edit(agent.identity, mine.id, {
+      text: 'Your refund is ₦12,500.',
+    });
+    const audits = await auth.db.auditLog.findMany({
+      where: { entityType: 'support_message', entityId: mine.id },
+    });
+    expect(audits.map((a) => a.action)).toEqual(['support.message_edited']);
+
+    // Over HTTP, with strict input.
+    const bad = await fetch(`${url}/support/messages/${mine.id}`, {
+      method: 'PATCH',
+      headers: headers(agent),
+      body: JSON.stringify({ text: 'x', delete: true }),
+    });
+    expect(bad.status).toBe(400);
+    const removed = await fetch(`${url}/support/messages/${mine.id}`, {
+      method: 'PATCH',
+      headers: headers(agent),
+      body: JSON.stringify({ delete: true }),
+    });
+    expect(removed.status).toBe(200);
+    expect(await removed.json()).toMatchObject({
+      deleted: true,
+      text: '',
+      cards: [],
+    });
+    const seenByBuyer = (
+      await support.messages(buyer.identity, id, 50)
+    ).items.find((m) => m.id === mine.id);
+    expect(seenByBuyer).toMatchObject({ deleted: true, text: '' });
+    // Deleting again is fine; editing a deleted message isn't.
+    await support.edit(agent.identity, mine.id, { delete: true });
+    await expect(
+      support.edit(agent.identity, mine.id, { text: 'Back again' }),
+    ).rejects.toThrow(/deleted/);
+
+    // After five minutes, no more changes.
+    await support.send(agent.identity, id, {
+      text: 'Old message',
+      idempotencyKey: randomUUID(),
+    });
+    const old = (await support.messages(agent.identity, id, 50)).items.find(
+      (m) => m.text === 'Old message',
+    );
+    await auth.db.supportMessage.update({
+      where: { id: old?.id },
+      data: { createdAt: new Date(Date.now() - 5 * 60_000 - 1000) },
+    });
+    await expect(
+      support.edit(agent.identity, old?.id ?? '', { text: 'Too late' }),
+    ).rejects.toThrow(/5 minutes/);
+    expect(
+      (await support.messages(agent.identity, id, 50)).items.find(
+        (m) => m.id === old?.id,
+      )?.editableUntil,
+    ).toBeNull();
+  });
+
+  it('builds cards for the conversation buyer only: their invoice, wallet and bid position', async () => {
+    const { agent, buyer, id } = await take();
+    const other = await account();
+    const mineInvoice = await ledger.db.invoice.create({
+      data: {
+        userId: buyer.identity.user.id,
+        hammerTotalKobo: 1_200_000n,
+        premiumKobo: 0n,
+        lotFeeKobo: 0n,
+        vatKobo: 0n,
+        totalKobo: 1_200_000n,
+        status: 'paid',
+        paidAt: new Date(),
+      },
+    });
+    const theirInvoice = await ledger.db.invoice.create({
+      data: {
+        userId: other.identity.user.id,
+        hammerTotalKobo: 900_000n,
+        premiumKobo: 0n,
+        lotFeeKobo: 0n,
+        vatKobo: 0n,
+        totalKobo: 900_000n,
+        status: 'paid',
+        paidAt: new Date(),
+      },
+    });
+    const category = await ledger.db.category.create({
+      data: {
+        name: `Support cards ${randomUUID().slice(0, 8)}`,
+        slug: randomUUID(),
+      },
+    });
+    const location = await ledger.db.location.create({
+      data: {
+        code: randomUUID().slice(0, 30),
+        name: `Support cards ${randomUUID().slice(0, 8)}`,
+        address: 'Lagos test',
+        hours: {},
+        capacityPerSlot: 20,
+      },
+    });
+    const lot = await ledger.db.lot.create({
+      data: {
+        title: 'Samsung 55 inch TV, open box',
+        description: 'Synthetic',
+        condition: 'open_box',
+        retailPriceKobo: 45_000_000n,
+        startPriceKobo: 50_000n,
+        status: 'open',
+        startAt: new Date(Date.now() - 1000),
+        endAt: new Date(Date.now() + 3_600_000),
+        categoryId: category.id,
+        locationId: location.id,
+      },
+    });
+    await support.send(agent.identity, id, {
+      text: `Your invoice https://giddydeal.ng/invoices/${mineInvoice.id} and the TV /lots/${lot.id}`,
+      idempotencyKey: randomUUID(),
+    });
+    const sent = (await support.messages(buyer.identity, id, 50)).items.find(
+      (m) => m.author === 'staff',
+    );
+    expect(sent?.cards).toEqual([
+      { type: 'invoice', ref: mineInvoice.id },
+      { type: 'lot', ref: lot.id },
+    ]);
+    const composer = app.get(SupportComposerService);
+    const cards = await composer.cards(buyer.identity, id, {
+      refs: `invoice:${mineInvoice.id},invoice:${theirInvoice.id},wallet:me,lot:${lot.id}`,
+    });
+    expect(cards.items[0]).toMatchObject({
+      type: 'invoice',
+      number: mineInvoice.number,
+      totalKobo: 1_200_000,
+    });
+    // Someone else's invoice looks exactly like one that doesn't exist.
+    expect(cards.items[1]).toEqual({ type: 'missing', ref: theirInvoice.id });
+    expect(cards.items[2]).toMatchObject({ type: 'wallet', availableKobo: 0 });
+    expect(cards.items[3]).toMatchObject({
+      type: 'lot',
+      title: 'Samsung 55 inch TV, open box',
+      priceKobo: 50_000,
+      state: 'live',
+      position: null,
+    });
+    // Staff see the same cards, built for this conversation's buyer.
+    const staffView = await composer.cards(agent.identity, id, {
+      refs: `invoice:${mineInvoice.id}`,
+    });
+    expect(staffView.items[0]).toMatchObject({ type: 'invoice' });
+    // Another buyer can't read cards from this conversation at all.
+    const outsider = await fetch(
+      `${url}/support/conversations/${id}/cards?refs=wallet:me`,
+      { headers: headers(other) },
+    );
+    expect(outsider.status).toBe(404);
+    const junk = await fetch(
+      `${url}/support/conversations/${id}/cards?refs=user:${randomUUID()}`,
+      { headers: headers(buyer) },
+    );
+    expect(junk.status).toBe(400);
+
+    // Insert link: this buyer's invoices and wallet, never another buyer's.
+    const found = await composer.linkSearch(agent.identity, {
+      ticket: id,
+      q: '',
+    });
+    expect(found.items.map((i) => i.path)).toContain(
+      `/invoices/${mineInvoice.id}`,
+    );
+    expect(found.items.map((i) => i.path)).not.toContain(
+      `/invoices/${theirInvoice.id}`,
+    );
+    expect(found.items.at(-1)).toMatchObject({
+      type: 'wallet',
+      path: '/wallet',
+    });
+    const byNumber = await composer.linkSearch(agent.identity, {
+      ticket: id,
+      q: lot.lotNumber,
+    });
+    expect(byNumber.items[0]).toMatchObject({ type: 'lot', label: lot.title });
+  });
+
+  it('keeps personal replies private, lets only leads share, and suggests by ticket', async () => {
+    const agent = await account('support', 'Kelechi Agent');
+    const colleague = await account('support', 'Bola Agent');
+    const lead = await account('manager', 'Ngozi Lead');
+    const composer = app.get(SupportComposerService);
+    const title = 'Refund timeline ' + randomUUID().slice(0, 6);
+    const personal = await composer.createReply(agent.identity, {
+      title,
+      body: 'Hi {first_name}, refunds reach your wallet within 24 hours.',
+      categoryKey: 'refund',
+    });
+    expect(personal).toMatchObject({
+      shared: false,
+      canEdit: true,
+      version: 0,
+    });
+    // A retry returns the same reply; a different text under the title doesn't.
+    expect(
+      (
+        await composer.createReply(agent.identity, {
+          title: title.toUpperCase(),
+          body: 'Hi {first_name}, refunds reach your wallet within 24 hours.',
+          categoryKey: 'refund',
+        })
+      ).id,
+    ).toBe(personal.id);
+    await expect(
+      composer.createReply(agent.identity, { title, body: 'Something else' }),
+    ).rejects.toThrow(/already exists/);
+    // Colleagues never see it, and can't change it.
+    const theirs = await composer.listReplies(colleague.identity, { q: title });
+    expect(theirs.items).toHaveLength(0);
+    await expect(
+      composer.updateReply(colleague.identity, personal.id, {
+        body: 'Changed',
+        expectedVersion: 0,
+      }),
+    ).rejects.toThrow(/not found/i);
+
+    // Sharing needs a team lead.
+    await expect(
+      composer.createReply(agent.identity, {
+        title: 'Shared ' + title,
+        body: 'For everyone',
+        shared: true,
+      }),
+    ).rejects.toThrow(/team lead/);
+    const shared = await composer.createReply(lead.identity, {
+      title: 'Pickup hours ' + title,
+      body: 'Pickup is open 9am to 5pm, Monday to Saturday.',
+      categoryKey: 'pickup',
+      shared: true,
+    });
+    const seen = await composer.listReplies(colleague.identity, {
+      scope: 'shared',
+      q: title,
+    });
+    expect(seen.items.map((r) => r.id)).toEqual([shared.id]);
+    expect(seen.items[0]).toMatchObject({ canEdit: false, shared: true });
+    expect(seen.canShare).toBe(false);
+    await expect(
+      composer.updateReply(colleague.identity, shared.id, {
+        body: 'Changed',
+        expectedVersion: 0,
+      }),
+    ).rejects.toThrow(/team lead/);
+    // Version checks and archiving, audited.
+    const changed = await composer.updateReply(agent.identity, personal.id, {
+      body: 'Hi {first_name}, refunds reach your wallet within one day.',
+      expectedVersion: 0,
+    });
+    expect(changed.version).toBe(1);
+    await expect(
+      composer.updateReply(agent.identity, personal.id, {
+        archived: true,
+        expectedVersion: 0,
+      }),
+    ).rejects.toThrow(/changed/);
+    await composer.updateReply(agent.identity, personal.id, {
+      archived: true,
+      expectedVersion: 1,
+    });
+    expect(
+      (await composer.listReplies(agent.identity, { scope: 'mine', q: title }))
+        .items,
+    ).toEqual([]);
+    expect(
+      (
+        await composer.listReplies(agent.identity, {
+          scope: 'archived',
+          q: title,
+        })
+      ).items[0]?.id,
+    ).toBe(personal.id);
+    const trail = await auth.db.auditLog.findMany({
+      where: { entityType: 'support_saved_reply', entityId: personal.id },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(trail.map((a) => a.action)).toEqual([
+      'support.saved_reply_created',
+      'support.saved_reply_updated',
+      'support.saved_reply_archived',
+    ]);
+    await composer.updateReply(agent.identity, personal.id, {
+      archived: false,
+      expectedVersion: 2,
+    });
+
+    // Suggestions: a refund ticket gets the refund reply first.
+    const buyer = await account();
+    const refundChat = await support.create(buyer.identity, {
+      subject: 'Refund for my order',
+      topic: 'wallet',
+      text: 'When will my refund reach my wallet?',
+      human: true,
+      idempotencyKey: randomUUID(),
+    });
+    const suggested = await composer.suggest(agent.identity, refundChat.id);
+    expect(suggested.items[0]?.id).toBe(personal.id);
+    expect(suggested.items.length).toBeLessThanOrEqual(3);
+    // Over HTTP, buyers can't reach saved replies.
+    const denied = await fetch(`${url}/admin/support/saved-replies`, {
+      headers: headers(buyer),
+    });
+    expect(denied.status).toBe(403);
   });
 });

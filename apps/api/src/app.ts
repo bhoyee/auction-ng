@@ -45,6 +45,8 @@ import { SupportController } from './support/support-controller';
 import { SupportDeliveryController } from './support/support-delivery-controller';
 import { SupportTicketController } from './support/support-ticket-controller';
 import { SupportTicketService } from './support/support-ticket-service';
+import { SupportComposerService } from './support/support-composer-service';
+import { SupportComposerController } from './support/support-composer-controller';
 import { ArrivalService } from './pickup/arrival-service';
 import { ArrivalController } from './pickup/arrival-controller';
 import { VisitController } from './pickup/visit-controller';
@@ -249,6 +251,7 @@ export async function createApi(
   const preBids = new PreBidService(ledger, bids);
   const support = new SupportService(auth, imageStore);
   const supportTickets = new SupportTicketService(ledger, support);
+  const supportComposer = new SupportComposerService(ledger, support);
   support.afterHandoff = () => supportTickets.route();
   const cancellations = new BidCancellationService(ledger, bids, support);
   closing.beforeRun = async () => {
@@ -276,6 +279,7 @@ export async function createApi(
       SupportController,
       SupportDeliveryController,
       SupportTicketController,
+      SupportComposerController,
       HealthController,
       ArrivalController,
       VisitController,
@@ -436,6 +440,7 @@ export async function createApi(
         useValue: support,
       },
       { provide: SupportTicketService, useValue: supportTickets },
+      { provide: SupportComposerService, useValue: supportComposer },
       { provide: ArrivalService, useValue: new ArrivalService(ledger) },
       { provide: VisitService, useValue: new VisitService(ledger) },
       {
@@ -570,7 +575,8 @@ export async function createApi(
     req.method === 'POST' &&
     /^\/admin\/expenses(\?|$)/.test(req.url ?? '') &&
     /^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '');
-  app.useBodyParser('json', { limit: '1mb', type: supportJson });
+  // Support messages may carry up to three files (a PDF is up to 5 MB).
+  app.useBodyParser('json', { limit: '8mb', type: supportJson });
   app.useBodyParser('json', { limit: '8mb', type: expenseJson });
   app.useBodyParser('json', { limit: '8mb', type: batchFileJson });
   app.useBodyParser('json', { limit: '5mb', type: lotsCsvJson });
