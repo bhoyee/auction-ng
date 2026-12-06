@@ -65,7 +65,7 @@ function Kpis({ k }: { k?: SupportKpis }) {
           label: 'Waiting for a person',
           value: String(k.waiting),
           note: k.waiting
-            ? `longest ${k.longestWaitMinutes} min`
+            ? `longest ${formatSupportMinutes(k.longestWaitMinutes)}`
             : 'nobody waiting',
           tone: k.longestWaitMinutes >= 5 ? 'red' : undefined,
         },

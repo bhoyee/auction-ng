@@ -154,7 +154,7 @@ test('All tickets shows the figures, the queue and the team', async ({
     table.getByText('Transferred ₦100,000 last night, not in wallet'),
   ).toBeVisible();
   await expect(table.getByText(/Past by 4\dm/)).toBeVisible();
-  await expect(table.getByText(/\d+ min waiting/)).toBeVisible();
+  await expect(table.getByText(/\d+m waiting/)).toBeVisible();
   await expect(table.getByText('paused')).toBeVisible();
   const team = page.getByRole('complementary', { name: 'Team right now' });
   await expect(team.getByText('Tunde Adeyemi')).toBeVisible();

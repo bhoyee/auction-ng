@@ -285,10 +285,11 @@ export function supportSlaView(input: {
 export function formatSupportMinutes(minutes: number) {
   const value = Math.max(0, Math.round(minutes));
   if (value < 60) return `${value}m`;
-  const h = Math.floor(value / 60),
+  // Days, hours and minutes (owner request 2026-12-06), not "45211 min".
+  const d = Math.floor(value / 1440),
+    h = Math.floor((value % 1440) / 60),
     m = value % 60;
-  if (h < 48) return m ? `${h}h ${m}m` : `${h}h`;
-  return `${Math.floor(h / 24)}d`;
+  return [d && `${d}d`, h && `${h}h`, m && `${m}m`].filter(Boolean).join(' ');
 }
 
 // ── Routing ────────────────────────────────────────────────────────────────

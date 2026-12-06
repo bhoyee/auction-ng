@@ -137,7 +137,7 @@ export const categoryLabel = (category: string | null) =>
     ? (supportCategoryLabels[category as SupportCategory] ?? 'Other')
     : 'Other';
 
-/** "38m left", "Past by 40m", "9 min waiting", "paused" or "—". */
+/** "38m left", "Past by 40m", "9m waiting", "paused" or "—". */
 export function SlaText({
   row,
   now,
@@ -169,7 +169,7 @@ export function SlaText({
     );
     return (
       <b className="lv-sp-sla" data-tone={waited >= 5 ? 'breached' : 'soon'}>
-        {waited} min waiting
+        {formatSupportMinutes(waited)} waiting
       </b>
     );
   }
