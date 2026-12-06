@@ -38,6 +38,9 @@ import {
   supportMessagesInputSchema,
   supportPageSchema,
   supportPresenceSchema,
+  supportSeenInputSchema,
+  supportSeenResultSchema,
+  supportLiveAccessSchema,
   supportStaffCreateSchema,
   bidCancellationRequestSchema,
   bidCancellationStateSchema,
@@ -199,11 +202,18 @@ export class SupportController {
   }
   @Get('conversations/:id/messages')
   @ApiQuery({ name: 'cursor', required: false, type: String })
+  @ApiQuery({
+    name: 'after',
+    required: false,
+    type: Number,
+    description:
+      'Catch-up after a reconnect: only messages with a higher sequence, oldest first. Ask again while a full page comes back.',
+  })
   @ApiQuery({ name: 'limit', required: false, type: Number, maximum: 50 })
   @Header('Cache-Control', 'no-store')
   @ApiOperation({
     summary:
-      'Newest message page, displayed chronologically; older cursor pages. Buyer reads exclude private notes and their files.',
+      'Newest message page, displayed chronologically; older cursor pages, or newer messages with after=. Buyer reads exclude private notes and their files. Includes both sides’ seen markers.',
   })
   @ApiOkResponse({ schema: schema(supportMessagePageSchema) })
   async messages(
@@ -217,6 +227,50 @@ export class SupportController {
       parse(z.uuid(), id),
       value.limit,
       value.cursor,
+      value.after,
+    );
+  }
+  @Post('conversations/:id/seen')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary:
+      'Mark messages up to this sequence as seen by your side (buyer or staff). Only moves forward; the other side is told live.',
+  })
+  @ApiBody({ schema: schema(supportSeenInputSchema) })
+  @ApiOkResponse({ schema: schema(supportSeenResultSchema) })
+  async seen(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Req() req: AuthRequest,
+  ) {
+    const value = parse(supportSeenInputSchema, body);
+    // A read-rate call: it fires as messages scroll into view.
+    return supportSeenResultSchema.parse(
+      await this.service.seen(
+        await this.owner(req),
+        parse(z.uuid(), id),
+        value.sequence,
+      ),
+    );
+  }
+  @Post('conversations/:id/live-access')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary:
+      'Realtime server only, with the caller’s own session: may this person show typing in this conversation? Never another buyer’s conversation.',
+  })
+  @ApiBody({ schema: { type: 'object', additionalProperties: false } })
+  @ApiOkResponse({ schema: schema(supportLiveAccessSchema) })
+  async liveAccess(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Req() req: AuthRequest,
+  ) {
+    parse(z.object({}).strict(), body ?? {});
+    return supportLiveAccessSchema.parse(
+      await this.service.liveAccess(await this.owner(req), parse(z.uuid(), id)),
     );
   }
   @Post('conversations/:id/messages')

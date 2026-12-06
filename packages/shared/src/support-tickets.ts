@@ -455,6 +455,8 @@ export const supportMeSchema = z
     load: z.number().int().nonnegative(),
     chatLimit: z.number().int().positive(),
     sound: z.boolean(),
+    /** Show "(3) Support" in the tab title while the tab is hidden. */
+    titleCount: z.boolean(),
     lead: z.boolean(),
   })
   .strict();
@@ -463,6 +465,7 @@ export const supportMeUpdateSchema = z
   .object({
     presence: z.enum(supportAgentPresences).optional(),
     sound: z.boolean().optional(),
+    titleCount: z.boolean().optional(),
   })
   .strict();
 

@@ -1,9 +1,6 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  connectSupport,
-  createSupportClient,
-} from '@auction-ng/api-client/support';
+import { createSupportClient } from '@auction-ng/api-client/support';
 import { createSupportTicketsClient } from '@auction-ng/api-client/support-tickets';
 import { createStaffAuthClient } from '@auction-ng/api-client/staff-auth';
 import { ApiError } from '@auction-ng/api-client/auth';
@@ -22,6 +19,7 @@ import { Toast } from '@auction-ng/ui/web/toast';
 import { SupportInbox } from './support-inbox';
 import { SupportTicketsPage } from './support-tickets-page';
 import { newKey } from './support-ui';
+import { useSupportLive } from './use-support-live';
 
 // Support (owner brief 2026-12-05): Inbox and All tickets. Live updates come
 // over the support socket; a quiet refresh catches anything missed.
@@ -193,10 +191,6 @@ export function SupportArea({
 }) {
   const [view, setView] = useState<View>('inbox');
   const [selected, setSelected] = useState('');
-  const [signal, setSignal] = useState({ id: '', n: 0 });
-  // 'lost' only after a live connection dropped; never-connected stays quiet
-  // and the page refreshes on its own.
-  const [live, setLive] = useState<'unknown' | 'up' | 'lost'>('unknown');
   const [me, setMe] = useState<SupportMe>();
   const [now, setNow] = useState(() => new Date());
   const [creating, setCreating] = useState(false);
@@ -206,6 +200,14 @@ export function SupportArea({
     () => ({ accessToken: session.accessToken, deviceId }),
     [session.accessToken, deviceId],
   );
+  // 'lost' only after a live connection dropped; never-connected stays quiet
+  // and the page refreshes on its own.
+  const liveLayer = useSupportLive(realtime, credentials, {
+    me: session.user.id,
+    sound: me?.sound ?? false,
+    titleCount: me?.titleCount ?? false,
+  });
+  const { live, signal } = liveLayer;
   const tickets = useMemo(
     () => createSupportTicketsClient(api, credentials),
     [credentials],
@@ -245,19 +247,6 @@ export function SupportArea({
     const t = setInterval(() => setNow(new Date()), 30_000);
     return () => clearInterval(t);
   }, []);
-  useEffect(
-    () =>
-      connectSupport(
-        realtime,
-        credentials,
-        (id) => setSignal((s) => ({ id, n: s.n + 1 })),
-        (up) =>
-          setLive((was) =>
-            up ? 'up' : was === 'unknown' ? 'unknown' : 'lost',
-          ),
-      ),
-    [credentials],
-  );
   // While this page is open you count as active; idle agents go away.
   useEffect(() => {
     let active = true;
@@ -285,12 +274,18 @@ export function SupportArea({
         .catch(() => undefined);
   }, [signal.n, tickets]);
 
-  async function setPresence(presence: SupportAgentPresence) {
+  async function setPresence(
+    change: NonNullable<Parameters<typeof tickets.updateMe>[0]>,
+  ) {
     setPresenceError('');
     try {
-      setMe(await tickets.updateMe({ presence }));
+      setMe(await tickets.updateMe(change));
     } catch {
-      setPresenceError('Your status didn’t change. Try again.');
+      setPresenceError(
+        change.presence
+          ? 'Your status didn’t change. Try again.'
+          : 'That setting didn’t save. Try again.',
+      );
     }
   }
 
@@ -328,7 +323,7 @@ export function SupportArea({
                       (
                         e.currentTarget.closest('details') as HTMLDetailsElement
                       ).open = false;
-                      void setPresence(p);
+                      void setPresence({ presence: p });
                     }}
                   >
                     {p === 'online'
@@ -338,6 +333,28 @@ export function SupportArea({
                         : 'Offline'}
                   </button>
                 ))}
+                <hr />
+                <p className="lv-sp-menu-label">
+                  When the tab is in the background
+                </p>
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={me.sound}
+                  onClick={() => void setPresence({ sound: !me.sound })}
+                >
+                  Play a sound for new messages
+                </button>
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={me.titleCount}
+                  onClick={() =>
+                    void setPresence({ titleCount: !me.titleCount })
+                  }
+                >
+                  Show new messages in the tab title
+                </button>
               </div>
             </details>
           )}
@@ -367,6 +384,8 @@ export function SupportArea({
           selected={selected}
           onSelect={(id) => go('inbox', id)}
           signal={signal}
+          live={liveLayer}
+          me={session.user.id}
           now={now}
           online={online}
           canReviewCancellation={canReviewCancellation}

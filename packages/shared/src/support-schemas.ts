@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SUPPORT_PRESENCE_WATCH_MAX } from './support-live';
 import {
   LIVE_BID_COMMITMENT_NOTICE,
   bidCancellationRequestSchema,
@@ -167,7 +168,15 @@ export const supportListInputSchema = z
   .strict();
 export const supportMessagesInputSchema = supportListInputSchema
   .omit({ status: true })
-  .strict();
+  .extend({
+    // Catch-up after a reconnect: only messages newer than this sequence,
+    // oldest first. Not combined with the older-pages cursor.
+    after: z.coerce.number().int().min(0).max(1_000_000).optional(),
+  })
+  .strict()
+  .refine((v) => v.after === undefined || v.cursor === undefined, {
+    message: 'Use either after or cursor.',
+  });
 export const supportAttachmentSchema = z
   .object({
     id: z.uuid(),
@@ -184,6 +193,7 @@ export const supportMessageSchema = z
     internal: z.boolean(),
     createdAt: z.iso.datetime(),
     attachments: z.array(supportAttachmentSchema),
+    sequence: z.number().int().nonnegative(),
   })
   .strict();
 export const supportPageSchema = z
@@ -192,10 +202,19 @@ export const supportPageSchema = z
     nextCursor: z.string().nullable(),
   })
   .strict();
+export const supportSeenMarkSchema = z
+  .object({
+    sequence: z.number().int().nonnegative(),
+    at: z.iso.datetime(),
+  })
+  .strict();
 export const supportMessagePageSchema = z
   .object({
     items: z.array(supportMessageSchema).max(50),
     nextCursor: z.string().nullable(),
+    /** Last message each side has seen, for "Seen" ticks. */
+    buyerSeen: supportSeenMarkSchema.nullable(),
+    staffSeen: supportSeenMarkSchema.nullable(),
   })
   .strict();
 export const supportAvailabilitySchema = z
@@ -213,8 +232,68 @@ export const supportPresenceSchema = z
 export const supportSignalSchema = z
   .object({ conversationId: z.uuid() })
   .strict();
+export const supportChangeTypeSchema = z.enum(['message', 'ticket']);
 export const supportBridgeSchema = supportSignalSchema
-  .extend({ buyerId: z.uuid(), staffOnly: z.boolean() })
+  .extend({
+    buyerId: z.uuid(),
+    staffOnly: z.boolean(),
+    type: supportChangeTypeSchema.default('ticket'),
+  })
+  .strict();
+
+// ── Live layer (support part 2a, 2026-12-06) ──────────────────────────────
+// Typing and presence are never stored; "seen" is.
+export const supportSideSchema = z.enum(['buyer', 'staff']);
+export const supportSeenInputSchema = z
+  .object({ sequence: z.number().int().min(0).max(1_000_000) })
+  .strict();
+export const supportSeenResultSchema = supportSeenMarkSchema
+  .extend({ moved: z.boolean() })
+  .strict();
+export const supportSeenEventSchema = supportSeenMarkSchema
+  .extend({ conversationId: z.uuid(), by: supportSideSchema })
+  .strict();
+export const supportSeenBridgeSchema = supportSeenEventSchema
+  .extend({ buyerId: z.uuid() })
+  .strict();
+/** What a socket sends while someone types. `note`: an internal note. */
+export const supportTypingInputSchema = z
+  .object({
+    conversationId: z.uuid(),
+    typing: z.boolean(),
+    note: z.boolean().default(false),
+  })
+  .strict();
+export const supportTypingEventSchema = z
+  .object({
+    conversationId: z.uuid(),
+    by: supportSideSchema,
+    userId: z.uuid(),
+    name: z.string().min(1).max(60),
+    typing: z.boolean(),
+    /** Staff writing an internal note; buyers never receive these. */
+    note: z.boolean(),
+  })
+  .strict();
+export const supportTypingBridgeSchema = supportTypingEventSchema
+  .extend({ buyerId: z.uuid(), socketId: z.string().min(1).max(40) })
+  .strict();
+/** The realtime server asks the API once whether a socket may type here. */
+export const supportLiveAccessSchema = z
+  .object({
+    conversationId: z.uuid(),
+    buyerId: z.uuid(),
+    by: supportSideSchema,
+    name: z.string().min(1).max(60),
+  })
+  .strict();
+export const supportPresenceWatchSchema = z
+  .object({
+    buyerIds: z.array(z.uuid()).max(SUPPORT_PRESENCE_WATCH_MAX),
+  })
+  .strict();
+export const supportPresenceEventSchema = z
+  .object({ buyerId: z.uuid(), online: z.boolean() })
   .strict();
 export type SupportConversation = z.infer<typeof supportConversationSchema>;
 export type SupportMessage = z.infer<typeof supportMessageSchema>;
@@ -222,3 +301,10 @@ export type SupportCreate = z.input<typeof supportCreateSchema>;
 export type SupportMessageInput = z.input<typeof supportMessageInputSchema>;
 export type SupportAction = z.infer<typeof supportActionSchema>;
 export type SupportListInput = z.input<typeof supportListInputSchema>;
+export type SupportSeenMark = z.infer<typeof supportSeenMarkSchema>;
+export type SupportSeenEvent = z.infer<typeof supportSeenEventSchema>;
+export type SupportTypingEvent = z.infer<typeof supportTypingEventSchema>;
+export type SupportTypingInput = z.input<typeof supportTypingInputSchema>;
+export type SupportLiveAccess = z.infer<typeof supportLiveAccessSchema>;
+export type SupportPresenceEvent = z.infer<typeof supportPresenceEventSchema>;
+export type SupportChangeType = z.infer<typeof supportChangeTypeSchema>;

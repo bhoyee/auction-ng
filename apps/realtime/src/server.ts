@@ -6,7 +6,18 @@ import { createAdapter } from '@socket.io/redis-adapter';
 import { createClient } from 'redis';
 import { publicMarket } from './public-market';
 import { LivePresence, type LivePresencePeer } from './live-presence';
-import { supportBridgeSchema, staffSignalSchema } from '@auction-ng/shared';
+import {
+  supportBridgeSchema,
+  staffSignalSchema,
+  supportPresenceEventSchema,
+  supportPresenceWatchSchema,
+  supportSeenBridgeSchema,
+  supportTypingBridgeSchema,
+  supportTypingInputSchema,
+  SUPPORT_TYPING_IDLE_MS,
+  SUPPORT_TYPING_THROTTLE_MS,
+  type SupportLiveAccess,
+} from '@auction-ng/shared';
 import {
   liveMonitorPrefix,
   monitorSignalSchema,
@@ -42,7 +53,21 @@ type SocketData = {
   requests: number;
   resetAt: number;
   lots: Map<string, number>;
+  /** Conversations this socket may type in, checked with the API. */
+  support: Map<string, { access: SupportLiveAccess | null; at: number }>;
+  typing: Map<
+    string,
+    { timer: ReturnType<typeof setTimeout>; note: boolean; sent: number }
+  >;
+  /** Buyers whose online dot this staff socket shows. */
+  watching: Set<string>;
 };
+// Typing relays: how long an access answer is trusted, and caps per socket.
+const SUPPORT_ACCESS_TTL_MS = 120_000;
+const SUPPORT_ACCESS_MAX = 20;
+const SUPPORT_TYPING_MAX = 10;
+// A buyer counts as online while any socket refreshes this lease.
+const SUPPORT_ONLINE_LEASE_MS = 15_000;
 type RealtimeOptions = {
   namespace?: string;
   apiUrl?: string;
@@ -54,6 +79,10 @@ type RealtimeOptions = {
     lotId: string,
   ) => Promise<LiveLot>;
   publicSnapshot?: (lotId: string) => Promise<LiveLot>;
+  supportAccess?: (
+    credentials: RealtimeCredentials,
+    conversationId: string,
+  ) => Promise<SupportLiveAccess>;
 };
 export async function createRealtime(
   redisUrl: string,
@@ -67,6 +96,7 @@ export async function createRealtime(
   );
   const authenticate = options.authenticate ?? api.authenticate;
   const snapshot = options.snapshot ?? api.snapshot;
+  const supportAccess = options.supportAccess ?? api.supportAccess;
   const origins =
     options.origins ??
     (
@@ -196,6 +226,9 @@ export async function createRealtime(
         requests: 0,
         resetAt: Date.now() + 60000,
         lots: new Map<string, number>(),
+        support: new Map(),
+        typing: new Map(),
+        watching: new Set(),
       } satisfies SocketData;
       next();
     } catch (cause) {
@@ -214,14 +247,125 @@ export async function createRealtime(
       next(error);
     }
   });
+  // ── Support live layer ──────────────────────────────────────────────
+  const onlineKey = `${namespace}support:online`;
+  const publishPresence = (buyerId: string, online: boolean) =>
+    publisher.publish(
+      `${namespace}support-presence`,
+      JSON.stringify({ buyerId, online }),
+    );
+  async function buyerSeen(userIds: string[]) {
+    if (!userIds.length) return;
+    const until = Date.now() + SUPPORT_ONLINE_LEASE_MS;
+    const ids = [...new Set(userIds)];
+    const batch = publisher.multi();
+    for (const value of ids) batch.zAdd(onlineKey, { score: until, value });
+    const added = await batch.exec();
+    // zAdd says 1 only for a buyer who wasn't already online.
+    await Promise.all(
+      ids.map((userId, i) =>
+        Number(added[i]) > 0 ? publishPresence(userId, true) : undefined,
+      ),
+    );
+  }
+  async function expireOnline() {
+    const gone = await publisher.zRangeByScore(onlineKey, '-inf', Date.now(), {
+      LIMIT: { offset: 0, count: 200 },
+    });
+    for (const userId of gone)
+      if ((await publisher.zRem(onlineKey, userId)) > 0)
+        await publishPresence(userId, false);
+  }
+  async function accessFor(
+    socket: ReturnType<typeof localSockets>[number],
+    conversationId: string,
+  ) {
+    const current = data(socket);
+    const cached = current.support.get(conversationId);
+    if (cached && Date.now() - cached.at < SUPPORT_ACCESS_TTL_MS)
+      return cached.access;
+    if (!cached && current.support.size >= SUPPORT_ACCESS_MAX) {
+      const oldest = current.support.keys().next().value;
+      if (oldest) current.support.delete(oldest);
+    }
+    let access: SupportLiveAccess | null = null;
+    try {
+      access = await supportAccess(current.credentials, conversationId);
+      if (access.conversationId !== conversationId) access = null;
+    } catch (cause) {
+      // Only a clear "no" is remembered; a hiccup is asked again next time.
+      if (
+        !(cause instanceof RealtimeApiError) ||
+        ![403, 404].includes(cause.status)
+      )
+        return null;
+    }
+    current.support.set(conversationId, { access, at: Date.now() });
+    return access;
+  }
+  async function relayTyping(
+    socket: ReturnType<typeof localSockets>[number],
+    conversationId: string,
+    typing: boolean,
+    note: boolean,
+  ) {
+    const access = await accessFor(socket, conversationId);
+    if (!access) return;
+    await publisher.publish(
+      `${namespace}support-typing`,
+      JSON.stringify({
+        conversationId,
+        buyerId: access.buyerId,
+        by: access.by,
+        userId: data(socket).identity.userId,
+        name: access.name,
+        typing,
+        // Only staff write internal notes.
+        note: access.by === 'staff' && note,
+        socketId: socket.id,
+      }),
+    );
+  }
+  function stopTyping(
+    socket: ReturnType<typeof localSockets>[number],
+    conversationId: string,
+  ) {
+    const state = data(socket).typing.get(conversationId);
+    if (!state) return;
+    clearTimeout(state.timer);
+    data(socket).typing.delete(conversationId);
+    void relayTyping(socket, conversationId, false, state.note).catch(() => {});
+  }
   io.on('connection', (socket) => {
     if (data(socket).identity.buyer) {
       const peer = presencePeer(socket);
       void presence.connect(peer).catch(() => {});
+      void buyerSeen([data(socket).identity.userId]).catch(() => {});
       socket.on('disconnect', (reason) => {
         void presence.disconnect(peer, reason).catch(() => {});
+        const userId = data(socket).identity.userId;
+        // Offline only when this was the buyer's last socket here; another
+        // server's socket puts them back within one heartbeat.
+        if (
+          !localSockets().some(
+            (other) =>
+              other.id !== socket.id &&
+              other.connected &&
+              data(other).identity.userId === userId,
+          )
+        )
+          void publisher
+            .zRem(onlineKey, userId)
+            .then((removed) =>
+              removed > 0 ? publishPresence(userId, false) : undefined,
+            )
+            .catch(() => {});
       });
     }
+    socket.on('disconnect', () => {
+      for (const conversationId of [...data(socket).typing.keys()])
+        stopTyping(socket, conversationId);
+    });
     socket.use((_packet, next) => {
       const current = data(socket);
       if (Date.now() >= current.resetAt) {
@@ -313,6 +457,66 @@ export async function createRealtime(
         void socket.leave(`lot:${parsed.data.lotId}`);
       }
     });
+    socket.on('support:typing', (input: unknown) => {
+      const parsed = supportTypingInputSchema.safeParse(input);
+      if (!parsed.success || !available) return;
+      const { conversationId, typing, note } = parsed.data;
+      const current = data(socket);
+      const state = current.typing.get(conversationId);
+      if (!typing) {
+        stopTyping(socket, conversationId);
+        return;
+      }
+      if (!state && current.typing.size >= SUPPORT_TYPING_MAX) return;
+      if (state) clearTimeout(state.timer);
+      // Stop by itself if the client goes quiet without saying so.
+      const timer = setTimeout(
+        () => stopTyping(socket, conversationId),
+        SUPPORT_TYPING_IDLE_MS,
+      );
+      const now = Date.now();
+      const due =
+        !state ||
+        state.note !== note ||
+        now - state.sent >= SUPPORT_TYPING_THROTTLE_MS;
+      current.typing.set(conversationId, {
+        timer,
+        note,
+        sent: due ? now : state.sent,
+      });
+      if (due)
+        void relayTyping(socket, conversationId, true, note).catch(() => {});
+    });
+    socket.on(
+      'support:presence:watch',
+      async (input: unknown, ack: unknown) => {
+        if (typeof ack !== 'function') return;
+        const reply = ack as (value: unknown) => void;
+        const parsed = supportPresenceWatchSchema.safeParse(input);
+        if (!parsed.success || !available) {
+          reply({ ok: false, code: 'invalid' });
+          return;
+        }
+        if (!data(socket).identity.supportStaff) {
+          reply({ ok: false, code: 'forbidden' });
+          return;
+        }
+        const ids = [...new Set(parsed.data.buyerIds)];
+        data(socket).watching = new Set(ids);
+        try {
+          const scores = ids.length
+            ? await publisher.zmScore(onlineKey, ids)
+            : [];
+          const now = Date.now();
+          reply({
+            ok: true,
+            online: ids.filter((_, i) => (scores[i] ?? 0) > now),
+          });
+        } catch {
+          reply({ ok: false, code: 'unavailable' });
+        }
+      },
+    );
     socket.on('clock:sync', (input: unknown, ack: unknown) => {
       if (
         typeof ack === 'function' &&
@@ -416,10 +620,64 @@ export async function createRealtime(
             (!event.staffOnly && socket.rooms.has(`user:${event.buyerId}`)),
         ),
       );
-      for (const socket of sockets)
+      for (const socket of sockets) {
+        // Typed event first, so new clients can ignore the old one.
+        socket.emit('support:' + event.type, {
+          conversationId: event.conversationId,
+        });
         socket.emit('support:changed', {
           conversationId: event.conversationId,
         });
+      }
+    })().catch(() => {});
+  };
+  const onTyping = (raw: string) => {
+    void (async () => {
+      const parsed = supportTypingBridgeSchema.safeParse(JSON.parse(raw));
+      if (!parsed.success) return;
+      const { buyerId, socketId, ...event } = parsed.data;
+      const sockets = await validSockets(
+        localSockets().filter(
+          (socket) =>
+            socket.id !== socketId &&
+            (socket.rooms.has('support:staff') ||
+              // Buyers see staff replies being typed, never notes.
+              (event.by === 'staff' &&
+                !event.note &&
+                socket.rooms.has(`user:${buyerId}`))),
+        ),
+      );
+      for (const socket of sockets) socket.emit('support:typing', event);
+    })().catch(() => {});
+  };
+  const onSeen = (raw: string) => {
+    void (async () => {
+      const parsed = supportSeenBridgeSchema.safeParse(JSON.parse(raw));
+      if (!parsed.success) return;
+      const { buyerId, ...event } = parsed.data;
+      const sockets = await validSockets(
+        localSockets().filter(
+          (socket) =>
+            socket.rooms.has('support:staff') ||
+            socket.rooms.has(`user:${buyerId}`),
+        ),
+      );
+      for (const socket of sockets) socket.emit('support:seen', event);
+    })().catch(() => {});
+  };
+  const onPresence = (raw: string) => {
+    void (async () => {
+      const parsed = supportPresenceEventSchema.safeParse(JSON.parse(raw));
+      if (!parsed.success) return;
+      const sockets = await validSockets(
+        localSockets().filter(
+          (socket) =>
+            socket.rooms.has('support:staff') &&
+            data(socket).watching.has(parsed.data.buyerId),
+        ),
+      );
+      for (const socket of sockets)
+        socket.emit('support:presence', parsed.data);
     })().catch(() => {});
   };
   const onStaff = (raw: string) => {
@@ -499,6 +757,9 @@ export async function createRealtime(
         updates.subscribe(`${namespace}cancellation-updates`, onPurchase),
       )
       .then(() => updates.subscribe(`${namespace}support-updates`, onSupport))
+      .then(() => updates.subscribe(`${namespace}support-typing`, onTyping))
+      .then(() => updates.subscribe(`${namespace}support-seen`, onSeen))
+      .then(() => updates.subscribe(`${namespace}support-presence`, onPresence))
       .then(() =>
         updates.subscribe(
           auctionControlPrefix(namespace) + 'lot-updates',
@@ -543,12 +804,12 @@ export async function createRealtime(
     heartbeat = setInterval(() => {
       void validSockets(localSockets())
         .then(async (sockets) => {
-          void presence
-            .heartbeat(
-              sockets
-                .filter((socket) => data(socket).identity.buyer)
-                .map(presencePeer),
-            )
+          const buyers = sockets.filter(
+            (socket) => data(socket).identity.buyer,
+          );
+          void presence.heartbeat(buyers.map(presencePeer)).catch(() => {});
+          void buyerSeen(buyers.map((socket) => data(socket).identity.userId))
+            .then(expireOnline)
             .catch(() => {});
           if (available)
             sockets.forEach((socket) =>

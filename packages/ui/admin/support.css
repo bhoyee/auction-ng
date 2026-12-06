@@ -1465,3 +1465,102 @@
     width: 100%;
   }
 }
+
+/* Live layer (support part 2a, 2026-12-06) */
+.lv-sp-menu [role='menu'] hr {
+  width: 100%;
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--color-line);
+}
+.lv-sp-menu-label {
+  margin: 4px 12px 2px;
+  color: var(--color-slate-600);
+  font-size: 12px;
+}
+.lv-sp-menu [role='menuitemcheckbox']::before {
+  content: '';
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 8px;
+  border: 1px solid var(--color-slate-600);
+  border-radius: 4px;
+  vertical-align: -2px;
+}
+.lv-sp-menu [role='menuitemcheckbox'][aria-checked='true']::before {
+  border-color: var(--color-indigo-900);
+  background: var(--color-indigo-900)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")
+    center / 12px no-repeat;
+}
+.lv-sp-menu [role='menuitemcheckbox'][aria-checked='true'] {
+  font-weight: 400;
+}
+.lv-sp-row-preview.is-typing {
+  color: var(--color-win-600);
+  font-weight: 600;
+}
+.lv-sp-typing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
+.lv-sp-typing-dots {
+  display: inline-flex;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card, 12px);
+  background: var(--color-surface);
+}
+.lv-sp-typing-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-slate-600);
+  animation: lv-sp-typing 1.2s infinite ease-in-out;
+}
+.lv-sp-typing-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.lv-sp-typing-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes lv-sp-typing {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: none;
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lv-sp-typing-dots i {
+    animation: none;
+  }
+}
+.lv-sp-seen {
+  color: var(--color-win-600);
+  font-weight: 600;
+}
+.lv-sp-keys {
+  margin: 0;
+  color: var(--color-slate-600);
+  font-size: 12px;
+}
+.lv-sp-keys kbd {
+  padding: 0 4px;
+  border: 1px solid var(--color-line);
+  border-radius: 4px;
+  background: var(--color-surface);
+  font: inherit;
+  font-size: 11px;
+}

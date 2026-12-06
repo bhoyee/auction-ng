@@ -274,3 +274,136 @@ test('only team leads assign; agents cannot transfer someone else’s ticket', a
   await expect(main.getByRole('button', { name: 'Resolve' })).toHaveCount(0);
   expect(problems).toEqual([]);
 });
+
+// Part 2a (2026-12-06): typing dots, online dots, "Seen", the typing pings
+// the composer sends, and the J/K/R/N keys. The socket server is simulated
+// here; the real relay is covered by the realtime integration test.
+test('shows the buyer typing and seeing replies, and tells them when staff type', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  let push: (event: string, body: unknown) => void = () => undefined;
+  const pings: { conversationId: string; typing: boolean; note: boolean }[] =
+    [];
+  let watched: string[] = [];
+  const offline = new Set<string>();
+  await page.routeWebSocket(/localhost:4001\/socket\.io\//, (socket) => {
+    socket.send(
+      '0' +
+        JSON.stringify({
+          sid: 'synthetic',
+          upgrades: [],
+          pingInterval: 25000,
+          pingTimeout: 20000,
+          maxPayload: 1000000,
+        }),
+    );
+    push = (event, body) => socket.send('42' + JSON.stringify([event, body]));
+    socket.onMessage((message) => {
+      if (typeof message !== 'string') return;
+      if (message.startsWith('40')) {
+        socket.send('40' + JSON.stringify({ sid: 'synthetic-support' }));
+        return;
+      }
+      const match = /^42(\d*)(\[.*)$/.exec(message);
+      if (!match?.[2]) return;
+      const [event, body] = JSON.parse(match[2]) as [string, unknown];
+      if (event === 'support:typing')
+        pings.push(body as (typeof pings)[number]);
+      if (event === 'support:presence:watch' && match[1]) {
+        watched = (body as { buyerIds: string[] }).buyerIds;
+        // Everyone on screen is online until they leave.
+        const online = watched.filter((id) => !offline.has(id));
+        socket.send('43' + match[1] + JSON.stringify([{ ok: true, online }]));
+      }
+    });
+  });
+  const problems = await open(
+    page,
+    '/?section=support&conversation=' + tickets.kelechi,
+  );
+  const main = page.getByRole('region', { name: 'Conversation' });
+  const list = page.getByRole('region', { name: 'Tickets' });
+  await expect(
+    main.getByText('Will my bid on the Tecno still count?', { exact: false }),
+  ).toBeVisible();
+  await expect.poll(() => watched.length).toBeGreaterThan(0);
+  await expect(
+    main.locator('.lv-sp-main-head').getByLabel('Online'),
+  ).toBeVisible();
+
+  // The buyer types: dots in the chat, green "typing…" in the list.
+  const buyerTyping = (typing: boolean) =>
+    push('support:typing', {
+      conversationId: tickets.kelechi,
+      by: 'buyer',
+      userId: '00000000-0000-4000-8000-000000000001',
+      name: 'Kelechi',
+      typing,
+      note: false,
+    });
+  buyerTyping(true);
+  await expect(main.getByText('Kelechi is typing…')).toBeVisible();
+  const row = list.getByRole('button', { name: /Kelechi Uba/ });
+  await expect(row.getByText('typing…')).toBeVisible();
+  await shot(page, 'admin-support-typing-1440');
+  buyerTyping(false);
+  await expect(main.getByText('Kelechi is typing…')).toHaveCount(0);
+  await expect(row.getByText('typing…')).toHaveCount(0);
+
+  // A colleague writing a note shows as a note, never as a reply.
+  push('support:typing', {
+    conversationId: tickets.kelechi,
+    by: 'staff',
+    userId: '00000000-0000-4000-8000-000000000002',
+    name: 'Chika',
+    typing: true,
+    note: true,
+  });
+  await expect(main.getByText('Chika is writing a note…')).toBeVisible();
+
+  // Our reply shows "Sent" until the buyer sees it.
+  const box = main.getByRole('textbox', { name: 'Reply to Kelechi Uba' });
+  await box.fill('I’m checking your transfer now.');
+  await expect
+    .poll(() => pings.at(-1))
+    .toEqual({ conversationId: tickets.kelechi, typing: true, note: false });
+  await box.press('Enter');
+  await expect(
+    main.locator('.lv-sp-bubble').getByText('I’m checking your transfer now.'),
+  ).toBeVisible();
+  await expect.poll(() => pings.at(-1)?.typing).toBe(false);
+  await expect(main.getByText(/· Sent$/)).toBeVisible();
+  push('support:seen', {
+    conversationId: tickets.kelechi,
+    by: 'buyer',
+    sequence: 100000,
+    at: new Date().toISOString(),
+  });
+  await expect(
+    main.locator('.lv-sp-seen', { hasText: /^Seen \d\d:\d\d$/ }),
+  ).toBeVisible();
+
+  // The buyer leaves.
+  const leaving = watched[0] ?? '';
+  offline.add(leaving);
+  push('support:presence', { buyerId: leaving, online: false });
+  await expect(
+    page.locator('.lv-sp-dot[data-presence="offline"]').first(),
+  ).toBeVisible();
+
+  // Keys: N opens a note, J moves to the next conversation.
+  await main.locator('.lv-sp-messages').click();
+  await page.keyboard.press('n');
+  await expect(
+    main.getByRole('tab', { name: 'Internal note' }),
+  ).toHaveAttribute('aria-selected', 'true');
+  await expect(
+    main.getByRole('textbox', { name: 'Internal note' }),
+  ).toBeFocused();
+  await main.getByRole('textbox', { name: 'Internal note' }).blur();
+  const before = page.url();
+  await page.keyboard.press('j');
+  await expect.poll(() => page.url()).not.toBe(before);
+  expect(problems).toEqual([]);
+});

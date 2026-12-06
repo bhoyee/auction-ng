@@ -3780,6 +3780,7 @@ Indexes (including those backing primary/unique keys):
 | last_active_at   | timestamp(3) with time zone | Yes      | —                            |
 | last_assigned_at | timestamp(3) with time zone | Yes      | —                            |
 | updated_at       | timestamp(3) with time zone | No       | now()                        |
+| title_count      | boolean                     | No       | true                         |
 
 Relations and constraints:
 
@@ -3878,11 +3879,17 @@ Indexes (including those backing primary/unique keys):
 | rating                          | smallint                    | Yes      | —                                                       |
 | rating_comment_ciphertext       | bytea                       | Yes      | —                                                       |
 | rated_at                        | timestamp(3) with time zone | Yes      | —                                                       |
+| buyer_seen_sequence             | integer                     | Yes      | —                                                       |
+| buyer_seen_at                   | timestamp(3) with time zone | Yes      | —                                                       |
+| staff_seen_sequence             | integer                     | Yes      | —                                                       |
+| staff_seen_at                   | timestamp(3) with time zone | Yes      | —                                                       |
 
 Relations and constraints:
 
 - `support_conversations_assignee_id_fkey`: `FOREIGN KEY (assignee_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `support_conversations_buyer_id_fkey`: `FOREIGN KEY (buyer_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `support_conversations_buyer_seen_pair`: `CHECK ((buyer_seen_sequence IS NULL) = (buyer_seen_at IS NULL))`
+- `support_conversations_buyer_seen_sequence_check`: `CHECK (buyer_seen_sequence >= 0)`
 - `support_conversations_category_key_fkey`: `FOREIGN KEY (category_key) REFERENCES support_categories(key) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `support_conversations_channel_check`: `CHECK (channel::text = ANY (ARRAY['live_chat'::character varying, 'email'::character varying, 'ticket'::character varying]::text[]))`
 - `support_conversations_closed`: `CHECK ((state::text = 'closed'::text) = (closed_at IS NOT NULL))`
@@ -3895,6 +3902,8 @@ Relations and constraints:
 - `support_conversations_rated`: `CHECK ((rating IS NULL) = (rated_at IS NULL) AND (rating IS NOT NULL OR rating_comment_ciphertext IS NULL))`
 - `support_conversations_rating_check`: `CHECK (rating >= 1 AND rating <= 5)`
 - `support_conversations_snooze`: `CHECK ((state::text = 'snoozed'::text) = (snoozed_until IS NOT NULL))`
+- `support_conversations_staff_seen_pair`: `CHECK ((staff_seen_sequence IS NULL) = (staff_seen_at IS NULL))`
+- `support_conversations_staff_seen_sequence_check`: `CHECK (staff_seen_sequence >= 0)`
 - `support_conversations_state_check`: `CHECK (state::text = ANY (ARRAY['assistant'::character varying, 'waiting'::character varying, 'open'::character varying, 'waiting_buyer'::character varying, 'snoozed'::character varying, 'solved'::character varying, 'closed'::character varying]::text[]))`
 - `support_conversations_state_legacy`: `CHECK (state::text = 'assistant'::text AND status::text = 'open'::text AND mode::text = 'assistant'::text OR state::text = 'waiting'::text AND status::text = 'open'::text AND mode::text = 'human'::text OR (state::text = ANY (ARRAY['open'::character varying, 'waiting_buyer'::character varying, 'snoozed'::character varying]::text[])) AND status::text = 'in_progress'::text AND mode::text = 'human'::text OR (state::text = ANY (ARRAY['solved'::character varying, 'closed'::character varying]::text[])) AND status::text = 'resolved'::text)`
 - `support_conversations_status_check`: `CHECK (status::text = ANY (ARRAY['open'::character varying, 'in_progress'::character varying, 'resolved'::character varying]::text[]))`

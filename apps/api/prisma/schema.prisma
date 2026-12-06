@@ -263,6 +263,10 @@ model SupportConversation {
   rating Int? @db.SmallInt
   ratingCommentCiphertext Bytes? @map("rating_comment_ciphertext")
   ratedAt DateTime? @map("rated_at") @db.Timestamptz(3)
+  buyerSeenSequence Int? @map("buyer_seen_sequence")
+  buyerSeenAt DateTime? @map("buyer_seen_at") @db.Timestamptz(3)
+  staffSeenSequence Int? @map("staff_seen_sequence")
+  staffSeenAt DateTime? @map("staff_seen_at") @db.Timestamptz(3)
   events SupportTicketEvent[]
   @@index([state, assigneeId, lastMessageAt(sort: Desc), id], map: "support_conversations_inbox_idx")
   @@index([categoryKey, state], map: "support_conversations_category_idx")
@@ -347,6 +351,7 @@ model SupportAgent {
   presence String @default("offline") @db.VarChar(8)
   chatLimit Int @default(4) @map("chat_limit")
   sound Boolean @default(true)
+  titleCount Boolean @default(true) @map("title_count")
   lastActiveAt DateTime? @map("last_active_at") @db.Timestamptz(3)
   lastAssignedAt DateTime? @map("last_assigned_at") @db.Timestamptz(3)
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)

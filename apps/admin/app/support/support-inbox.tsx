@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { createSupportClient } from '@auction-ng/api-client/support';
 import type { createSupportTicketsClient } from '@auction-ng/api-client/support-tickets';
 import { ApiError } from '@auction-ng/api-client/auth';
@@ -13,6 +13,7 @@ import { ArrowLeft, Inbox, Search } from '@auction-ng/ui/web/icons';
 import { useBatchLoad } from '../batches/batch-ui';
 import { TicketSide, type ActInput } from './ticket-side';
 import { TicketThread } from './ticket-thread';
+import type { SupportLive, TypingEntry } from './use-support-live';
 import {
   Avatar,
   ChannelBadge,
@@ -35,15 +36,28 @@ const chips: { id: Chip; label: string }[] = [
   { id: 'open', label: 'All open' },
 ];
 
+/** "Tunde is typing…" from the buyer or a colleague, else null. */
+function typingLabel(list: TypingEntry[] | undefined) {
+  const first = list?.[0];
+  if (!first) return null;
+  return first.by === 'buyer'
+    ? 'typing…'
+    : `${first.name} is ${first.note ? 'writing a note' : 'typing'}…`;
+}
+
 function Row({
   row,
   current,
   now,
+  typing,
+  online,
   onOpen,
 }: {
   row: SupportTicketRow;
   current: boolean;
   now: Date;
+  typing: string | null;
+  online: boolean | undefined;
   onOpen: () => void;
 }) {
   return (
@@ -54,7 +68,13 @@ function Row({
         aria-current={current}
         onClick={onOpen}
       >
-        <Avatar id={row.buyerId} name={row.buyerName} />
+        <Avatar
+          id={row.buyerId}
+          name={row.buyerName}
+          presence={
+            online === undefined ? undefined : online ? 'online' : 'offline'
+          }
+        />
         <span className="lv-sp-row-main">
           <span className="lv-sp-row-top">
             <b>{row.buyerName}</b>
@@ -62,11 +82,15 @@ function Row({
               {shortWhen(row.lastMessageAt, now)}
             </time>
           </span>
-          <span className="lv-sp-row-preview">
-            {row.state === 'waiting_buyer'
-              ? 'Waiting on buyer · ' + (row.preview || row.subject)
-              : row.preview || row.subject}
-          </span>
+          {typing ? (
+            <span className="lv-sp-row-preview is-typing">{typing}</span>
+          ) : (
+            <span className="lv-sp-row-preview">
+              {row.state === 'waiting_buyer'
+                ? 'Waiting on buyer · ' + (row.preview || row.subject)
+                : row.preview || row.subject}
+            </span>
+          )}
           <span className="lv-sp-row-meta">
             <ChannelBadge channel={row.channel} />
             <small>{categoryLabel(row.category)}</small>
@@ -91,6 +115,8 @@ export function SupportInbox({
   selected,
   onSelect,
   signal,
+  live,
+  me,
   now,
   online,
   canReviewCancellation,
@@ -102,6 +128,9 @@ export function SupportInbox({
   onSelect: (id: string) => void;
   /** Bumps with the id that changed whenever the socket says so. */
   signal: { id: string; n: number };
+  live: SupportLive;
+  /** The signed-in agent's user id. */
+  me: string;
   now: Date;
   online: boolean;
   canReviewCancellation: boolean;
@@ -128,7 +157,8 @@ export function SupportInbox({
     30_000,
   );
   useEffect(() => {
-    if (signal.id && signal.id === selected) {
+    // '' means the socket (re)connected: catch up on whatever was missed.
+    if (selected && (!signal.id || signal.id === selected)) {
       detail.reload();
       setThreadVersion((v) => v + 1);
     }
@@ -190,6 +220,73 @@ export function SupportInbox({
     0,
   );
   const d = detail.data;
+  // J/K follow the order on screen: the waiting group first on All open.
+  const ordered = chip === 'open' ? [...waiting, ...rest] : rows;
+  const watchIds = rows.map((r) => r.buyerId).join(',');
+  const { watch } = live;
+  useEffect(() => {
+    const ids = watchIds ? watchIds.split(',') : [];
+    if (d && !ids.includes(d.buyer.id)) ids.push(d.buyer.id);
+    watch(ids);
+  }, [watchIds, d?.buyer.id, watch]);
+  const liveUp = live.live === 'up';
+  const [compose, setCompose] = useState({
+    mode: 'reply' as 'reply' | 'note',
+    n: 0,
+  });
+  async function resolve() {
+    if (!d) return;
+    if (await act({ action: 'state', state: 'solved' }))
+      onToast(`${d.ticket.ticketNo} solved. The buyer has been told.`);
+  }
+  // The key handler reads the latest screen through a ref, so it is added
+  // once.
+  const keys = useRef({ ordered, selected, d, busy, onSelect, resolve });
+  keys.current = { ordered, selected, d, busy, onSelect, resolve };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const { ordered, selected, d, busy, onSelect, resolve } = keys.current;
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.isContentEditable ||
+          /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
+      )
+        return;
+      // Leave keys alone while a menu or dialog is open.
+      if (document.querySelector('dialog[open], details.lv-sp-menu[open]'))
+        return;
+      const key = e.key.toLowerCase();
+      if (key === 'j' || key === 'k') {
+        if (!ordered.length) return;
+        const at = ordered.findIndex((r) => r.id === selected);
+        const next =
+          at === -1
+            ? ordered[0]
+            : ordered[
+                key === 'j'
+                  ? Math.min(at + 1, ordered.length - 1)
+                  : Math.max(at - 1, 0)
+              ];
+        if (next) {
+          e.preventDefault();
+          onSelect(next.id);
+        }
+      } else if ((key === 'r' || key === 'n') && d) {
+        e.preventDefault();
+        setCompose((c) => ({
+          mode: key === 'r' ? 'reply' : 'note',
+          n: c.n + 1,
+        }));
+      } else if (key === 'e' && d?.can.resolve && !d.can.take && !busy) {
+        e.preventDefault();
+        void resolve();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const snoozeTimes = [
     { label: '1 hour', at: () => new Date(now.getTime() + 3_600_000) },
     { label: '4 hours', at: () => new Date(now.getTime() + 4 * 3_600_000) },
@@ -285,6 +382,8 @@ export function SupportInbox({
                       row={r}
                       now={now}
                       current={r.id === selected}
+                      typing={typingLabel(live.typing[r.id])}
+                      online={liveUp ? live.online.has(r.buyerId) : undefined}
                       onOpen={() => onSelect(r.id)}
                     />
                   ))}
@@ -301,6 +400,8 @@ export function SupportInbox({
                   row={r}
                   now={now}
                   current={r.id === selected}
+                  typing={typingLabel(live.typing[r.id])}
+                  online={liveUp ? live.online.has(r.buyerId) : undefined}
                   onOpen={() => onSelect(r.id)}
                 />
               ))}
@@ -347,13 +448,25 @@ export function SupportInbox({
               <Avatar
                 id={d.buyer.id}
                 name={d.buyer.name}
-                presence={d.buyer.online ? 'online' : 'offline'}
+                presence={
+                  (liveUp ? live.online.has(d.buyer.id) : d.buyer.online)
+                    ? 'online'
+                    : 'offline'
+                }
               />
               <div className="lv-sp-main-title">
                 <h2>
                   {d.buyer.name} <small>· {d.ticket.ticketNo}</small>
                 </h2>
-                <p>{d.ticket.subject}</p>
+                <p>
+                  {(live.typing[d.ticket.id] ?? []).some(
+                    (t) => t.by === 'buyer',
+                  ) ? (
+                    <span className="lv-sp-seen">typing…</span>
+                  ) : (
+                    d.ticket.subject
+                  )}
+                </p>
               </div>
               <div className="lv-sp-main-actions">
                 {d.can.take && (
@@ -399,12 +512,8 @@ export function SupportInbox({
                     <Button
                       size="small"
                       disabled={busy}
-                      onClick={async () => {
-                        if (await act({ action: 'state', state: 'solved' }))
-                          onToast(
-                            `${d.ticket.ticketNo} solved. The buyer has been told.`,
-                          );
-                      }}
+                      aria-keyshortcuts="E"
+                      onClick={() => void resolve()}
                     >
                       Resolve
                     </Button>
@@ -431,6 +540,11 @@ export function SupportInbox({
               detail={d}
               client={chat}
               version={threadVersion}
+              me={me}
+              typing={live.typing[d.ticket.id] ?? []}
+              buyerSeenLive={live.seen[d.ticket.id + ':buyer'] ?? null}
+              onTyping={(on, note) => live.sendTyping(d.ticket.id, on, note)}
+              compose={compose}
               canReviewCancellation={canReviewCancellation}
               onChanged={() => {
                 detail.reload();
