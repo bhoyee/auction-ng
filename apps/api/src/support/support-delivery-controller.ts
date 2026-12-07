@@ -22,6 +22,7 @@ import { z } from 'zod';
 import { Public, type AuthRequest } from '../auth/auth-guard';
 import { NotificationService } from '../closing/notification-service';
 import { SupportService } from './support-service';
+import { SupportRetentionService } from './support-retention';
 import { SupportTicketService } from './support-ticket-service';
 @Controller('internal/support')
 @ApiTags('Support delivery worker')
@@ -32,6 +33,8 @@ export class SupportDeliveryController {
     @Inject(SupportService) private readonly support: SupportService,
     @Inject(SupportTicketService)
     private readonly tickets: SupportTicketService,
+    @Inject(SupportRetentionService)
+    private readonly retention: SupportRetentionService,
   ) {}
   @Post('deliver')
   @Public()
@@ -82,6 +85,12 @@ export class SupportDeliveryController {
       await this.tickets.tick();
     } catch {
       console.warn('Support ticket upkeep will retry.');
+    }
+    // Chats closed 2 years ago are cleared; hourly, and never blocks email.
+    try {
+      await this.retention.run();
+    } catch {
+      console.warn('Support retention will retry.');
     }
     return { ok: true };
   }

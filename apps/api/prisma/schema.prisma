@@ -229,10 +229,11 @@ model SupportConversation {
   cancellationApprovals BidCancellationApproval[]
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   number String @unique @db.VarChar(12)
-  buyerId String @map("buyer_id") @db.Uuid
-  buyer User @relation("SupportBuyer", fields: [buyerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  createdById String @map("created_by_id") @db.Uuid
-  createdBy User @relation("SupportCreator", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /** Empty once the ticket is cleared after 2 years (support part 4). */
+  buyerId String? @map("buyer_id") @db.Uuid
+  buyer User? @relation("SupportBuyer", fields: [buyerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdById String? @map("created_by_id") @db.Uuid
+  createdBy User? @relation("SupportCreator", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
   assigneeId String? @map("assignee_id") @db.Uuid
   assignee User? @relation("SupportAssignee", fields: [assigneeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   createKey String @map("create_key") @db.Uuid
@@ -275,6 +276,8 @@ model SupportConversation {
   staffSeenAt DateTime? @map("staff_seen_at") @db.Timestamptz(3)
   assistantState Json @default("{}") @map("assistant_state")
   notifiedAt DateTime? @map("notified_at") @db.Timestamptz(3)
+  /** When the content was cleared, 2 years after closing. */
+  anonymisedAt DateTime? @map("anonymised_at") @db.Timestamptz(3)
   events SupportTicketEvent[]
   @@index([state, assigneeId, lastMessageAt(sort: Desc), id], map: "support_conversations_inbox_idx")
   @@index([categoryKey, state], map: "support_conversations_category_idx")

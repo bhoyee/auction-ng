@@ -3910,8 +3910,8 @@ Indexes (including those backing primary/unique keys):
 | ------------------------------- | --------------------------- | -------- | ------------------------------------------------------- |
 | id                              | uuid                        | No       | gen_random_uuid()                                       |
 | number                          | character varying(12)       | No       | —                                                       |
-| buyer_id                        | uuid                        | No       | —                                                       |
-| created_by_id                   | uuid                        | No       | —                                                       |
+| buyer_id                        | uuid                        | Yes      | —                                                       |
+| created_by_id                   | uuid                        | Yes      | —                                                       |
 | assignee_id                     | uuid                        | Yes      | —                                                       |
 | create_key                      | uuid                        | No       | —                                                       |
 | request_hash                    | character varying(64)       | No       | —                                                       |
@@ -3950,6 +3950,7 @@ Indexes (including those backing primary/unique keys):
 | staff_seen_at                   | timestamp(3) with time zone | Yes      | —                                                       |
 | assistant_state                 | jsonb                       | No       | '{}'::jsonb                                             |
 | notified_at                     | timestamp(3) with time zone | Yes      | —                                                       |
+| anonymised_at                   | timestamp(3) with time zone | Yes      | —                                                       |
 
 Relations and constraints:
 
@@ -3965,6 +3966,7 @@ Relations and constraints:
 - `support_conversations_created_by_id_fkey`: `FOREIGN KEY (created_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `support_conversations_mode_check`: `CHECK (mode::text = ANY (ARRAY['assistant'::character varying, 'human'::character varying]::text[]))`
 - `support_conversations_number_key`: `UNIQUE (number)`
+- `support_conversations_owner_check`: `CHECK (anonymised_at IS NOT NULL OR buyer_id IS NOT NULL AND created_by_id IS NOT NULL)`
 - `support_conversations_pkey`: `PRIMARY KEY (id)`
 - `support_conversations_priority_check`: `CHECK (priority::text = ANY (ARRAY['low'::character varying, 'normal'::character varying, 'high'::character varying, 'urgent'::character varying]::text[]))`
 - `support_conversations_rated`: `CHECK ((rating IS NULL) = (rated_at IS NULL) AND (rating IS NOT NULL OR rating_comment_ciphertext IS NULL))`
@@ -3993,6 +3995,7 @@ Indexes (including those backing primary/unique keys):
 - `support_conversations_next_sla_idx`: `CREATE INDEX support_conversations_next_sla_idx ON public.support_conversations USING btree (sla_next_due_at) WHERE (sla_next_due_at IS NOT NULL)`
 - `support_conversations_number_key`: `CREATE UNIQUE INDEX support_conversations_number_key ON public.support_conversations USING btree (number)`
 - `support_conversations_pkey`: `CREATE UNIQUE INDEX support_conversations_pkey ON public.support_conversations USING btree (id)`
+- `support_conversations_retention_idx`: `CREATE INDEX support_conversations_retention_idx ON public.support_conversations USING btree (closed_at, id) WHERE ((anonymised_at IS NULL) AND (closed_at IS NOT NULL))`
 - `support_conversations_sla_idx`: `CREATE INDEX support_conversations_sla_idx ON public.support_conversations USING btree (sla_first_due_at) WHERE (sla_first_due_at IS NOT NULL)`
 - `support_conversations_snooze_idx`: `CREATE INDEX support_conversations_snooze_idx ON public.support_conversations USING btree (snoozed_until) WHERE (snoozed_until IS NOT NULL)`
 - `support_conversations_solved_idx`: `CREATE INDEX support_conversations_solved_idx ON public.support_conversations USING btree (solved_at) WHERE ((state)::text = 'solved'::text)`
@@ -4170,7 +4173,7 @@ Relations and constraints:
 - `support_ticket_events_conversation_id_fkey`: `FOREIGN KEY (conversation_id) REFERENCES support_conversations(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `support_ticket_events_conversation_id_request_key_key`: `UNIQUE (conversation_id, request_key)`
 - `support_ticket_events_pkey`: `PRIMARY KEY (id)`
-- `support_ticket_events_type_check`: `CHECK (type::text = ANY (ARRAY['created'::character varying, 'state'::character varying, 'assigned'::character varying, 'transferred'::character varying, 'priority'::character varying, 'category'::character varying, 'tags'::character varying, 'snoozed'::character varying, 'sla_breached'::character varying, 'first_reply'::character varying, 'reopened'::character varying, 'closed'::character varying, 'assistant'::character varying, 'rated'::character varying]::text[]))`
+- `support_ticket_events_type_check`: `CHECK (type::text = ANY (ARRAY['created'::character varying, 'state'::character varying, 'assigned'::character varying, 'transferred'::character varying, 'priority'::character varying, 'category'::character varying, 'tags'::character varying, 'snoozed'::character varying, 'sla_breached'::character varying, 'first_reply'::character varying, 'reopened'::character varying, 'closed'::character varying, 'assistant'::character varying, 'rated'::character varying, 'retention_files'::character varying, 'retention_done'::character varying]::text[]))`
 
 Indexes (including those backing primary/unique keys):
 

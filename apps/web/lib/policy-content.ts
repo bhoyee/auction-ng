@@ -66,7 +66,7 @@ export const policyContent = {
       },
       {
         title: 'Support conversations',
-        text: 'Customer service stores your messages, attached images and conversation status so our authorised support team can help you. Private staff notes are not shown to buyers. The guided assistant uses predefined help topics; your messages are not sent to a generative AI provider. Support messages and images are encrypted at rest. Email notifications link back to your conversation rather than including its contents. Never send passwords, verification codes, BVN, full card details or pickup passes in chat.',
+        text: 'Customer service stores your messages, attached images and conversation status so our authorised support team can help you. Private staff notes are not shown to buyers. The guided assistant uses predefined help topics; your messages are not sent to a generative AI provider. Support messages and images are encrypted at rest. Reply emails say who replied, quote the reply and link back to your conversation. Conversations are deleted 2 years after they close: messages, images, files and the link to your account are removed, and only the ticket number, dates and any star rating are kept for our service figures. Never send passwords, verification codes, BVN, full card details or pickup passes in chat.',
       },
       {
         title: 'Payments and service providers',

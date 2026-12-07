@@ -3,6 +3,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  GoneException,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -55,6 +56,7 @@ import {
   LIVE_BIDDER_HASH_DOMAIN,
   liveMonitorPrefix,
 } from '@auction-ng/shared';
+import { SUPPORT_CLEARED_MESSAGE } from './support-retention';
 import type { Prisma } from '../generated/prisma/client';
 import { AuthService, type AuthIdentity } from '../auth/auth-service';
 import type { ImageStore } from '../catalogue/image-store';
@@ -241,10 +243,14 @@ export class SupportService {
       include: selected,
     });
     if (!row) throw new NotFoundException();
-    return row;
+    // Cleared 2 years after closing (support part 4): nothing left to open.
+    const { buyer, buyerId, createdById } = row;
+    if (!buyer || !buyerId || !createdById || row.anonymisedAt)
+      throw new GoneException(SUPPORT_CLEARED_MESSAGE);
+    return { ...row, buyer, buyerId, createdById };
   }
   private present(
-    row: Awaited<ReturnType<SupportService['conversation']>>,
+    row: Prisma.SupportConversationGetPayload<{ include: typeof selected }>,
     identity: AuthIdentity,
   ) {
     return supportConversationSchema.parse({
@@ -256,7 +262,7 @@ export class SupportService {
       status: row.status,
       mode: row.mode,
       version: row.version,
-      buyerName: row.buyer.name,
+      buyerName: row.buyer?.name ?? '',
       assigneeName: row.assignee?.name ?? null,
       assignedToMe: row.assigneeId === identity.user.id,
       createdAt: row.createdAt.toISOString(),
@@ -477,6 +483,7 @@ export class SupportService {
     const rows = await this.db.supportConversation.findMany({
       where: {
         ...(staff(identity) ? {} : { buyerId: identity.user.id }),
+        anonymisedAt: null,
         ...(status === 'all' ? {} : { status }),
         ...(at
           ? {
@@ -1720,6 +1727,9 @@ export class SupportService {
       where: { id },
       include: { buyer: { select: { emailCiphertext: true } } },
     });
+    // A cleared ticket has nobody left to email.
+    const { buyer, buyerId } = row;
+    if (!buyer || !buyerId) return;
     const now = new Date();
     if (options.reply) {
       if (
@@ -1729,7 +1739,7 @@ export class SupportService {
         return;
       let online = false;
       try {
-        online = await this.isBuyerOnline(row.buyerId);
+        online = await this.isBuyerOnline(buyerId);
       } catch {
         online = false;
       }
@@ -1743,14 +1753,14 @@ export class SupportService {
       skipDuplicates: true,
       data: [
         {
-          userId: row.buyerId,
+          userId: buyerId,
           reference: `support:${id}:${eventId}`,
           channel: 'email',
           template: 'support-v1',
           payloadCiphertext: encryptPii(
             JSON.stringify({
-              emailCiphertext: row.buyer.emailCiphertext
-                ? Buffer.from(row.buyer.emailCiphertext).toString('base64')
+              emailCiphertext: buyer.emailCiphertext
+                ? Buffer.from(buyer.emailCiphertext).toString('base64')
                 : null,
               message: {
                 heading,

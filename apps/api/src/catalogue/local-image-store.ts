@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { imageRules } from '@auction-ng/shared';
@@ -84,6 +84,10 @@ export class LocalImageStore implements ImageStore {
     const full = this.file(this.privateDir, key);
     await mkdir(path.dirname(full), { recursive: true });
     await writeFile(full, body);
+  }
+
+  async deletePrivate(key: string) {
+    await rm(this.file(this.privateDir, key), { force: true });
   }
 
   async write(key: string, body: Buffer) {

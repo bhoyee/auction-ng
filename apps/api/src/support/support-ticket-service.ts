@@ -2,8 +2,10 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  GoneException,
   NotFoundException,
 } from '@nestjs/common';
+import { SUPPORT_CLEARED_MESSAGE } from './support-retention';
 import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import {
@@ -576,6 +578,10 @@ export class SupportTicketService {
         },
       });
       if (!c) throw new NotFoundException('Ticket not found.');
+      // Cleared 2 years after closing (support part 4).
+      const { buyer, buyerId } = c;
+      if (!buyer || !buyerId || c.anonymisedAt)
+        throw new GoneException(SUPPORT_CLEARED_MESSAGE);
       const [
         stats,
         strikes,
@@ -587,21 +593,21 @@ export class SupportTicketService {
         presence,
       ] = await Promise.all([
         tx.buyerStats.findUnique({
-          where: { userId: c.buyerId },
+          where: { userId: buyerId },
           select: { lotsWon: true, totalSpentKobo: true, segment: true },
         }),
-        tx.strike.count({ where: { userId: c.buyerId, revokedAt: null } }),
+        tx.strike.count({ where: { userId: buyerId, revokedAt: null } }),
         tx.wallet.findUnique({
-          where: { userId: c.buyerId },
+          where: { userId: buyerId },
           select: { id: true },
         }),
         tx.payment.findFirst({
-          where: { userId: c.buyerId },
+          where: { userId: buyerId },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           select: { providerRef: true, status: true, createdAt: true },
         }),
         tx.supportConversation.findMany({
-          where: { buyerId: c.buyerId, id: { not: id } },
+          where: { buyerId: buyerId, id: { not: id } },
           orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
           take: 5,
           select: {
@@ -621,7 +627,7 @@ export class SupportTicketService {
         this.assignable(tx),
         tx.authSession.findFirst({
           where: {
-            userId: c.buyerId,
+            userId: buyerId,
             revokedAt: null,
             accessExpiresAt: { gt: now },
           },
@@ -654,8 +660,8 @@ export class SupportTicketService {
           ticketNo: formatTicketNo(c.ticketNo),
           subject: text(c.subjectCiphertext),
           preview: '',
-          buyerId: c.buyerId,
-          buyerName: c.buyer.name,
+          buyerId: buyerId,
+          buyerName: buyer.name,
           channel: c.channel,
           priority: c.priority,
           category: c.categoryKey,
@@ -678,13 +684,13 @@ export class SupportTicketService {
           rating: c.rating,
         },
         buyer: {
-          id: c.buyer.id,
-          name: c.buyer.name,
-          email: c.buyer.emailCiphertext
-            ? decryptPii(Buffer.from(c.buyer.emailCiphertext), 'email')
+          id: buyer.id,
+          name: buyer.name,
+          email: buyer.emailCiphertext
+            ? decryptPii(Buffer.from(buyer.emailCiphertext), 'email')
             : '',
           online: !!presence,
-          verified: !!c.buyer.emailVerifiedAt,
+          verified: !!buyer.emailVerifiedAt,
           reseller: stats?.segment === 'reseller',
           strikes,
           walletAvailableKobo: available,
@@ -844,6 +850,7 @@ export class SupportTicketService {
       if (replay) return;
       const c = await tx.supportConversation.findUnique({ where: { id } });
       if (!c) throw new NotFoundException('Ticket not found.');
+      if (c.anonymisedAt) throw new GoneException(SUPPORT_CLEARED_MESSAGE);
       if (c.version !== value.expectedVersion)
         throw new ConflictException(
           'This ticket changed. Refresh and try again.',
