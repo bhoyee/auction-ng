@@ -44,9 +44,12 @@ import {
   supportRatingInputSchema,
   supportChatStatusSchema,
   supportHomeSchema,
+  supportUnreadSchema,
   supportAssistantGreetingSchema,
   supportClosedNote,
   formatTicketNo,
+  formatNaira,
+  formatRefundRef,
   type SupportCardRef,
   type AssistantAction,
   type AssistantOutcome,
@@ -73,6 +76,7 @@ import {
   ticketRules,
 } from './support-ticket-flow';
 type Tx = Prisma.TransactionClient;
+type Dispute = { id: string; invoiceId: string; buyerId: string };
 const staff = (identity: AuthIdentity) =>
   identity.permissions
     ? identity.permissions.includes('support.manage')
@@ -597,6 +601,17 @@ export class SupportService {
       sequence: value.sequence ?? 0,
       at: (value.at ?? now).toISOString(),
     };
+    // Reading the whole chat clears its bell notices (and their pushes).
+    if (side === 'buyer' && target >= top && conversation.buyerId)
+      await this.db.notification.updateMany({
+        where: {
+          userId: conversation.buyerId,
+          template: 'support-v1',
+          readAt: null,
+          reference: { startsWith: `support:${id}:` },
+        },
+        data: { readAt: now },
+      });
     if (moved > 0)
       await this.publish('support-seen', {
         conversationId: id,
@@ -641,7 +656,12 @@ export class SupportService {
       : null;
   }
   /** Save what the assistant said and do what it decided. */
-  private async applyAssistant(tx: Tx, id: string, outcome: AssistantOutcome) {
+  private async applyAssistant(
+    tx: Tx,
+    id: string,
+    outcome: AssistantOutcome,
+    disputes?: Dispute[],
+  ) {
     for (const m of outcome.messages)
       await this.record(tx, id, 'assistant', m.text, {
         cards: m.cards,
@@ -649,7 +669,12 @@ export class SupportService {
       });
     const row = await tx.supportConversation.findUniqueOrThrow({
       where: { id },
-      select: { tags: true, priority: true },
+      select: {
+        tags: true,
+        priority: true,
+        assistantState: true,
+        buyerId: true,
+      },
     });
     const extra = { ...outcome.flags, ...outcome.handoff };
     const category =
@@ -678,12 +703,70 @@ export class SupportService {
       },
     });
     if (outcome.handoff) await onHandoff(tx, id);
+    // A refund or item problem about one of the buyer's orders is a dispute
+    // on that order (2026-12-07): the invoice shows Disputed and the ticket
+    // shows the order. The assistant only offered the buyer's own invoices.
+    const prior = z
+      .object({ invoiceId: z.uuid().optional() })
+      .loose()
+      .safeParse(row.assistantState);
+    const invoiceId = prior.success ? prior.data.invoiceId : undefined;
+    if (
+      outcome.handoff &&
+      outcome.event?.flow === 'refund' &&
+      invoiceId &&
+      row.buyerId
+    )
+      disputes?.push({ id, invoiceId, buyerId: row.buyerId });
     if (outcome.event)
       await ticketEvent(tx, id, 'assistant', null, {
         flow: outcome.event.flow,
         outcome: outcome.event.outcome,
       });
     return !!outcome.handoff;
+  }
+  /**
+   * After the chat's own transaction: the invoice is locked first, as staff
+   * disputes and refund requests do, so the two can't deadlock, and the
+   * "one open dispute per order" check runs under that lock.
+   */
+  private async openDisputes(disputes: Dispute[]) {
+    for (const { id, invoiceId, buyerId } of disputes)
+      try {
+        await this.db.$transaction(async (tx) => {
+          const [invoice] = await tx.$queryRaw<
+            { id: string; number: string }[]
+          >`
+            SELECT id, number FROM invoices
+            WHERE id = ${invoiceId}::uuid AND user_id = ${buyerId}::uuid
+            FOR UPDATE`;
+          if (!invoice) return;
+          const open = await tx.invoiceDispute.count({
+            where: {
+              invoiceId: invoice.id,
+              conversation: { status: { not: 'resolved' } },
+            },
+          });
+          if (open) return;
+          const created = await tx.invoiceDispute.createMany({
+            data: [
+              {
+                conversationId: id,
+                invoiceId: invoice.id,
+                openedById: buyerId,
+              },
+            ],
+            skipDuplicates: true,
+          });
+          if (created.count)
+            await ticketEvent(tx, id, 'dispute', buyerId, {
+              invoice: invoice.number,
+            });
+        });
+      } catch {
+        // The chat already went through; staff can still open it by hand.
+        console.warn('A support dispute could not be recorded.');
+      }
   }
   private async record(
     tx: Tx,
@@ -1006,6 +1089,7 @@ export class SupportService {
         nameCiphertext: encryptPii(name, 'support-file-name'),
       });
     let handoff = false;
+    const disputes: Dispute[] = [];
     if (!staff(identity)) await this.assistant?.warm();
     await this.db.$transaction(async (tx) => {
       await this.identity(tx, identity);
@@ -1112,6 +1196,7 @@ export class SupportService {
               files: files.length,
               wantsPerson: requestsSupportHuman(value.text),
             }),
+            disputes,
           );
         else if (
           !staff(identity) &&
@@ -1163,6 +1248,7 @@ export class SupportService {
         );
     }, SUPPORT_CHAT_TX);
     await this.signal(id, value.internal, 'message');
+    await this.openDisputes(disputes);
     await this.routed(handoff);
     return this.get(identity, id);
   }
@@ -1617,6 +1703,113 @@ export class SupportService {
       closedNote: supportClosedNote(new Date(), rules),
     });
   }
+  /**
+   * A refund request raised from a ticket was decided (2026-12-07): staff
+   * see a note and a history line, the buyer sees approved refunds in the
+   * chat, and a ticket waiting on the buyer comes back to the agent. Runs
+   * after the refund's own transaction, so it can never block or undo the
+   * money; running it twice adds nothing (one event per request and
+   * outcome).
+   */
+  async noteRefundDecision(requestId: string) {
+    const r = await this.db.refundRequest.findUnique({
+      where: { id: requestId },
+      select: {
+        ticketId: true,
+        number: true,
+        amountKobo: true,
+        status: true,
+        decidedById: true,
+        decidedBy: { select: { name: true } },
+      },
+    });
+    const ticketId = r?.ticketId;
+    if (!r || !ticketId || r.status === 'requested') return false;
+    const outcome = r.status as 'approved' | 'rejected' | 'sent_back';
+    const ref = formatRefundRef(r.number);
+    const amount = formatNaira(fromLedgerKobo(r.amountKobo));
+    const who = r.decidedBy?.name ?? 'Finance';
+    // One stable key per request and outcome, as a UUID.
+    const hex = createHash('sha256')
+      .update(`refund-decision:${requestId}:${outcome}`)
+      .digest('hex');
+    const key = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+    const changed = await this.db.$transaction(async (tx) => {
+      const [row] = await tx.$queryRaw<
+        { state: string; cleared: boolean }[]
+      >`SELECT state, anonymised_at IS NOT NULL AS cleared
+        FROM support_conversations WHERE id = ${ticketId}::uuid FOR UPDATE`;
+      if (!row || row.cleared) return false;
+      const event = await tx.supportTicketEvent.createMany({
+        data: [
+          {
+            conversationId: ticketId,
+            type: 'refund',
+            actorId: r.decidedById,
+            requestKey: key,
+            data: { ref, outcome, amountKobo: fromLedgerKobo(r.amountKobo) },
+          },
+        ],
+        skipDuplicates: true,
+      });
+      if (!event.count) return false;
+      const note =
+        outcome === 'approved'
+          ? `Refund ${ref} of ${amount} was approved by ${who} and paid to the buyer’s wallet.`
+          : outcome === 'rejected'
+            ? `Refund ${ref} of ${amount} was rejected by ${who}. Tell the buyer what happens next.`
+            : `Refund ${ref} of ${amount} was sent back by ${who} for changes.`;
+      await tx.supportMessage.create({
+        data: {
+          conversationId: ticketId,
+          sequence: await this.sequence(tx, ticketId),
+          kind: 'system',
+          internal: true,
+          bodyCiphertext: envelope(note),
+          requestKey: randomUUID(),
+          requestHash: hashPii(note, 'support-request'),
+        },
+      });
+      if (outcome === 'approved')
+        await this.record(
+          tx,
+          ticketId,
+          'system',
+          `Your refund of ${amount} was approved and is in your GiddyDeal wallet.`,
+        );
+      if (row.state === 'waiting_buyer' || row.state === 'snoozed') {
+        await tx.supportConversation.update({
+          where: { id: ticketId },
+          data: {
+            state: 'open',
+            snoozedUntil: null,
+            version: { increment: 1 },
+          },
+        });
+        await ticketEvent(tx, ticketId, 'state', null, { to: 'open' });
+      }
+      await tx.supportConversation.update({
+        where: { id: ticketId },
+        data: { lastMessageAt: new Date() },
+      });
+      return true;
+    });
+    if (changed) await this.signal(ticketId, outcome !== 'approved', 'message');
+    return changed;
+  }
+  /** The red count on Help: unread replies across the buyer's chats. */
+  async unread(identity: AuthIdentity) {
+    if (staff(identity)) throw new ForbiddenException();
+    const [row] = await this.db.$queryRaw<{ n: number }[]>`
+      SELECT count(*)::int AS n
+      FROM support_conversations c
+      JOIN support_messages m ON m.conversation_id = c.id
+      WHERE c.buyer_id = ${identity.user.id}::uuid AND c.state <> 'closed'
+        AND NOT m.internal
+        AND m.kind <> 'buyer'
+        AND m.sequence > COALESCE(c.buyer_seen_sequence, -1)`;
+    return supportUnreadSchema.parse({ total: row?.n ?? 0 });
+  }
   async chatStatus(identity: AuthIdentity, id: string) {
     const row = await this.conversation(this.db, identity, id);
     let queue: { position: number; waitMinutes: number | null } | null = null;
@@ -1709,9 +1902,11 @@ export class SupportService {
     if (last) await this.notify(tx, id, last.id, heading, { rate: solved });
   }
   /**
-   * Email the buyer. A staff reply is skipped while the buyer has the site
-   * or app open, and replies are bundled: at most one email per ticket in
-   * ten minutes (part 3a).
+   * Tell the buyer. A staff reply is emailed only while the buyer is away
+   * (no site or app open) and at most once per ticket in ten minutes
+   * (part 3a). When the email is skipped, an in-app notice goes to the bell
+   * and the phone instead, one unread notice per ticket (2026-12-07), so a
+   * buyer on another page still learns that support answered.
    */
   private async notify(
     tx: Tx,
@@ -1727,23 +1922,68 @@ export class SupportService {
       where: { id },
       include: { buyer: { select: { emailCiphertext: true } } },
     });
-    // A cleared ticket has nobody left to email.
+    // A cleared ticket has nobody left to tell.
     const { buyer, buyerId } = row;
     if (!buyer || !buyerId) return;
     const now = new Date();
+    const reference = `support:${id}:${eventId}`;
+    const message = {
+      heading,
+      number: row.number,
+      conversationId: id,
+      ...(options.reply
+        ? {
+            agent: options.reply.agent.slice(0, 80),
+            excerpt:
+              options.reply.text.length > 300
+                ? options.reply.text.slice(0, 299) + '…'
+                : options.reply.text,
+          }
+        : {}),
+      ...(options.rate ? { rate: true } : {}),
+    };
+    let email = true;
     if (options.reply) {
       if (
         row.notifiedAt &&
         now.getTime() - row.notifiedAt.getTime() < SUPPORT_EMAIL_BUNDLE_MS
       )
-        return;
-      let online = false;
-      try {
-        online = await this.isBuyerOnline(buyerId);
-      } catch {
-        online = false;
-      }
-      if (online) return;
+        email = false;
+      else
+        try {
+          email = !(await this.isBuyerOnline(buyerId));
+        } catch {
+          email = true;
+        }
+    }
+    if (!email) {
+      const waiting = await tx.notification.count({
+        where: {
+          userId: buyerId,
+          template: 'support-v1',
+          readAt: null,
+          reference: { startsWith: `support:${id}:` },
+        },
+      });
+      if (waiting) return;
+      await tx.notification.createMany({
+        skipDuplicates: true,
+        data: [
+          {
+            userId: buyerId,
+            reference,
+            channel: 'in_app',
+            template: 'support-v1',
+            status: 'sent',
+            sentAt: now,
+            payloadCiphertext: encryptPii(
+              JSON.stringify({ message }),
+              'notification',
+            ),
+          },
+        ],
+      });
+      return;
     }
     await tx.supportConversation.update({
       where: { id },
@@ -1754,7 +1994,7 @@ export class SupportService {
       data: [
         {
           userId: buyerId,
-          reference: `support:${id}:${eventId}`,
+          reference,
           channel: 'email',
           template: 'support-v1',
           payloadCiphertext: encryptPii(
@@ -1762,21 +2002,7 @@ export class SupportService {
               emailCiphertext: buyer.emailCiphertext
                 ? Buffer.from(buyer.emailCiphertext).toString('base64')
                 : null,
-              message: {
-                heading,
-                number: row.number,
-                conversationId: id,
-                ...(options.reply
-                  ? {
-                      agent: options.reply.agent.slice(0, 80),
-                      excerpt:
-                        options.reply.text.length > 300
-                          ? options.reply.text.slice(0, 299) + '…'
-                          : options.reply.text,
-                    }
-                  : {}),
-                ...(options.rate ? { rate: true } : {}),
-              },
+              message,
             }),
             'notification',
           ),

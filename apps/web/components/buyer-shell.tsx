@@ -34,6 +34,7 @@ import { BuyerPortal } from '@auction-ng/ui/web/buyer-portal';
 import { WatchlistCount } from '@auction-ng/ui/web/watchlist-count';
 import { useWatchlistCount } from '../lib/watchlist-count';
 import { useSavedSearchCount } from '../lib/saved-search-count';
+import { useSupportUnread } from '../lib/support-unread';
 import { SupportChat } from './support-chat';
 
 // Rendered only for signed-in buyers, so guests never download it.
@@ -72,6 +73,7 @@ export function BuyerShell({
       : undefined;
   const watchlistCount = useWatchlistCount();
   const savedSearchCount = useSavedSearchCount();
+  const supportUnread = useSupportUnread();
   const [awaitingPickup, setAwaitingPickup] = useState<number>();
   const watchlistLabel =
     watchlistCount === undefined
@@ -373,6 +375,7 @@ export function BuyerShell({
           watchlistCount={watchlistCount}
           awaitingPickupCount={awaitingPickup}
           savedSearchCount={savedSearchCount}
+          supportUnreadCount={supportUnread}
           onLogout={logout}
           loggingOut={signingOut}
         >
@@ -384,7 +387,7 @@ export function BuyerShell({
       {/* Outside the header so it keeps the page's own form styles. */}
       {tokens && <PurchaseUnlockHost />}
       {!authenticationPage && footer}
-      {!authenticationPage && <SupportChat />}
+      {!authenticationPage && <SupportChat unread={supportUnread} />}
       {buyerNotice && (
         <Toast onClose={() => setBuyerNotice('')}>{buyerNotice}</Toast>
       )}

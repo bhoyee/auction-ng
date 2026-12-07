@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { usePathname } from 'next/navigation';
 import { Headphones } from '@auction-ng/ui/web/icons';
+import { NotificationCount } from '@auction-ng/ui/web/notification-count';
 import { useBuyer } from '../lib/session';
 
 const Chat = dynamic(
@@ -13,13 +14,23 @@ const Chat = dynamic(
   },
 );
 
-export function SupportChat() {
+export function SupportChat({ unread }: { unread?: number }) {
   const { tokens } = useBuyer();
   return tokens ? (
-    <SignedInSupport key={tokens.user.id} userId={tokens.user.id} />
+    <SignedInSupport
+      key={tokens.user.id}
+      userId={tokens.user.id}
+      unread={unread}
+    />
   ) : null;
 }
-function SignedInSupport({ userId }: { userId: string }) {
+function SignedInSupport({
+  userId,
+  unread,
+}: {
+  userId: string;
+  unread?: number;
+}) {
   const pathname = usePathname();
   const [visible, setVisible] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -80,12 +91,19 @@ function SignedInSupport({ userId }: { userId: string }) {
         ref={launcher}
         className="agn-button agn-button--primary agn-support-launcher"
         onClick={() => (visible ? close() : open())}
-        aria-label={visible ? 'Minimise support chat' : 'Open support chat'}
+        aria-label={
+          visible
+            ? 'Minimise support chat'
+            : unread
+              ? `Open support chat, ${unread} new ${unread === 1 ? 'reply' : 'replies'}`
+              : 'Open support chat'
+        }
         aria-expanded={visible}
         aria-controls="auction-ng-support-chat"
       >
         <Headphones size={22} aria-hidden="true" />
         <span>Need help?</span>
+        {!visible && <NotificationCount count={unread} />}
       </button>
       {mounted && (
         <section

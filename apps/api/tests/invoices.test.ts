@@ -949,6 +949,112 @@ describe('notes, resend, disputes and company', () => {
     ).toBe(409);
   });
 
+  // 2026-12-07: a dispute ends in a refund request, never a direct refund,
+  // and the ticket hears every decision.
+  it('takes a dispute to a refund request and back to its ticket', async () => {
+    const inv = await invoice();
+    await ok(invoiceResultSchema, people.support, '/disputes', {
+      idempotencyKey: randomUUID(),
+      invoiceId: inv.id,
+      message: 'The jug on this blender is cracked.',
+    });
+    const { conversationId: id } =
+      await ledger.db.invoiceDispute.findFirstOrThrow({
+        where: { invoiceId: inv.id },
+      });
+    const ticket = await ledger.db.supportConversation.findUniqueOrThrow({
+      where: { id },
+    });
+    const ticketNo = 'T-' + String(ticket.ticketNo).padStart(4, '0');
+    type Detail = {
+      dispute: {
+        invoiceNumber: string;
+        disputed: boolean;
+        refunds: { ref: string; status: string }[];
+      } | null;
+    };
+    const detail = async () =>
+      (await call(people.support, `admin/support/tickets/${id}`))
+        .json as unknown as Detail;
+    expect((await detail()).dispute).toMatchObject({
+      invoiceNumber: inv.number,
+      disputed: true,
+      refunds: [],
+    });
+    // The agent waits on finance; the refund request names the ticket by
+    // the number staff see in the inbox.
+    await ledger.db.supportConversation.update({
+      where: { id },
+      data: { state: 'waiting_buyer' },
+    });
+    const first = { ...refundBody(inv, 2_000), ticketNumber: ticketNo };
+    await ok(invoiceResultSchema, people.support, '/refunds', first);
+    const firstRow = await ledger.db.refundRequest.findUniqueOrThrow({
+      where: { id: first.idempotencyKey },
+    });
+    expect(firstRow.ticketId).toBe(id);
+    const refOf = (n: bigint) => 'REF-' + String(n).padStart(4, '0');
+    const decide = (ref: string, action: string) =>
+      call(people.manager, `admin/refunds-payouts/${ref}/${action}`, {
+        idempotencyKey: randomUUID(),
+        note: 'Checked the photos',
+      });
+    const said = async (internal: boolean) => {
+      const { decryptPii } = await import('../src/security/pii');
+      return (
+        await ledger.db.supportMessage.findMany({
+          where: { conversationId: id, kind: 'system', internal },
+          orderBy: { sequence: 'asc' },
+        })
+      ).map((m) => decryptPii(Buffer.from(m.bodyCiphertext), 'support-text'));
+    };
+    const buyerLinesBefore = (await said(false)).length;
+    // Rejected: staff are told, the buyer hears it from the agent.
+    expect((await decide(refOf(firstRow.number), 'reject')).status).toBe(200);
+    expect((await said(true)).at(-1)).toContain(
+      `Refund ${refOf(firstRow.number)} of ₦20 was rejected`,
+    );
+    expect((await said(false)).length).toBe(buyerLinesBefore);
+    expect(
+      (await ledger.db.supportConversation.findUniqueOrThrow({ where: { id } }))
+        .state,
+    ).toBe('open');
+    // Approved: money through the ledger, a line for the buyer in the chat.
+    const before = await available();
+    const second = { ...refundBody(inv, 2_500), ticketNumber: ticketNo };
+    await ok(invoiceResultSchema, people.support, '/refunds', second);
+    const secondRow = await ledger.db.refundRequest.findUniqueOrThrow({
+      where: { id: second.idempotencyKey },
+    });
+    const approve = { idempotencyKey: randomUUID(), note: 'Photos checked' };
+    const approvePath = `admin/refunds-payouts/${refOf(secondRow.number)}/approve`;
+    expect((await call(people.manager, approvePath, approve)).status).toBe(200);
+    expect(await available()).toBe(before + 2_500);
+    expect((await said(true)).at(-1)).toContain('approved by');
+    expect((await said(false)).at(-1)).toBe(
+      'Your refund of ₦25 was approved and is in your GiddyDeal wallet.',
+    );
+    // The same click again pays nothing more and tells the ticket nothing
+    // new.
+    expect((await call(people.manager, approvePath, approve)).status).toBe(200);
+    expect(await available()).toBe(before + 2_500);
+    expect(
+      await ledger.db.supportTicketEvent.count({
+        where: { conversationId: id, type: 'refund' },
+      }),
+    ).toBe(2);
+    expect((await detail()).dispute?.refunds).toEqual([
+      expect.objectContaining({
+        ref: refOf(secondRow.number),
+        status: 'approved',
+      }),
+      expect.objectContaining({
+        ref: refOf(firstRow.number),
+        status: 'rejected',
+      }),
+    ]);
+  });
+
   it('keeps company details to people who manage them', async () => {
     expect((await call(people.manager, 'admin/invoices/company')).status).toBe(
       403,

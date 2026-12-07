@@ -30,6 +30,7 @@ import {
   supportCardsSchema,
   supportAssistantGreetingSchema,
   supportHomeSchema,
+  supportUnreadSchema,
   supportChatStatusSchema,
   supportRatingInputSchema,
   type SupportRatingInput,
@@ -279,6 +280,10 @@ export function createSupportClient(
     /** Part 3b: the buyer's Help home. */
     async home() {
       return supportHomeSchema.parse(await (await request('home')).json());
+    },
+    /** Replies not read yet, across the buyer's chats: the red count. */
+    async unread() {
+      return supportUnreadSchema.parse(await (await request('unread')).json());
     },
     /** Part 3a: the assistant's opening words for a new chat. */
     async greeting() {

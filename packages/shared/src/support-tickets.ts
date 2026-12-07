@@ -588,6 +588,36 @@ export const supportTicketDetailSchema = z
     agents: z
       .array(z.object({ id: z.uuid(), name: z.string() }).strict())
       .max(200),
+    /**
+     * The order this ticket disputes, and refund requests raised from it
+     * (2026-12-07). Null for ordinary tickets.
+     */
+    dispute: z
+      .object({
+        invoiceNumber: z.string(),
+        invoiceStatus: z.string(),
+        disputed: z.boolean(),
+        canRequestRefund: z.boolean(),
+        refunds: z
+          .array(
+            z
+              .object({
+                ref: z.string(),
+                amountKobo: z.number().int().nonnegative(),
+                status: z.enum([
+                  'requested',
+                  'approved',
+                  'rejected',
+                  'sent_back',
+                ]),
+                createdAt: z.iso.datetime(),
+              })
+              .strict(),
+          )
+          .max(20),
+      })
+      .strict()
+      .nullable(),
     serverTime: z.iso.datetime(),
   })
   .strict();

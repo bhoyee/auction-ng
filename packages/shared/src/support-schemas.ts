@@ -730,3 +730,8 @@ export type SupportHomeConversation = z.infer<
   typeof supportHomeConversationSchema
 >;
 export type SupportHome = z.infer<typeof supportHomeSchema>;
+/** Replies the buyer hasn't read yet, across their chats (2026-12-07). */
+export const supportUnreadSchema = z.object({
+  total: z.number().int().nonnegative(),
+});
+export type SupportUnread = z.infer<typeof supportUnreadSchema>;

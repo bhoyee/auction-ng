@@ -126,6 +126,10 @@ export function TicketSide({
         </a>
       </section>
 
+      {detail.dispute && (
+        <DisputeBlock dispute={detail.dispute} ticketNo={t.ticketNo} />
+      )}
+
       <section className="lv-sp-side-block lv-sp-side-ticket">
         <div className="lv-sp-side-head">
           <h3>Ticket {t.ticketNo}</h3>
@@ -320,6 +324,78 @@ export function TicketSide({
         </details>
       )}
     </aside>
+  );
+}
+
+const refundStates = {
+  requested: ['Waiting for approval', 'grey'],
+  approved: ['Approved, paid to wallet', 'win'],
+  rejected: ['Rejected', 'red'],
+  sent_back: ['Sent back', 'grey'],
+} as const;
+const invoiceStates: Record<string, string> = {
+  pending: 'Not paid yet',
+  paid: 'Paid',
+  refunded: 'Refunded',
+  cancelled: 'Cancelled',
+};
+
+/**
+ * The order behind a dispute (2026-12-07). A dispute ends in a refund
+ * request that finance approves, never a direct refund, or the ticket is
+ * solved without one.
+ */
+function DisputeBlock({
+  dispute: d,
+  ticketNo,
+}: {
+  dispute: NonNullable<SupportTicketDetail['dispute']>;
+  ticketNo: string;
+}) {
+  const invoice = '/orders/invoices/' + encodeURIComponent(d.invoiceNumber);
+  const waiting = d.refunds.some((r) => r.status === 'requested');
+  return (
+    <section className="lv-sp-side-block lv-sp-dispute">
+      <h3>
+        {d.disputed ? 'Dispute' : 'Refund'} · {d.invoiceNumber}
+      </h3>
+      <p>Invoice: {invoiceStates[d.invoiceStatus] ?? d.invoiceStatus}</p>
+      {d.refunds.length > 0 ? (
+        <ul className="lv-sp-refunds">
+          {d.refunds.map((r) => (
+            <li key={r.ref}>
+              <span>
+                {r.ref} · {formatNaira(r.amountKobo)}
+              </span>
+              <span
+                className="lv-sp-chip"
+                data-tone={refundStates[r.status][1]}
+              >
+                {refundStates[r.status][0]}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="lv-sp-muted">
+          No refund requested yet. Request one if the buyer is owed money, or
+          solve the ticket if not.
+        </p>
+      )}
+      <div className="lv-sp-dispute-links">
+        <a className="lv-sp-link" href={invoice}>
+          Open invoice
+        </a>
+        {d.canRequestRefund && !waiting && d.invoiceStatus === 'paid' && (
+          <a
+            className="lv-sp-link"
+            href={invoice + '?refund=' + encodeURIComponent(ticketNo)}
+          >
+            Request refund
+          </a>
+        )}
+      </div>
+    </section>
   );
 }
 export type { Act, ActInput };

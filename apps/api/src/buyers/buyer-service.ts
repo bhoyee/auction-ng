@@ -169,6 +169,35 @@ function savedNotice(payloadCiphertext: Uint8Array) {
         : `${notice.count} new deals match “${notice.query}”`,
   };
 }
+/** "Tunde replied: Your refund is on its way…", or a plain line. */
+function supportNotice(payloadCiphertext: Uint8Array) {
+  const plain = 'An update from GiddyDeal support';
+  try {
+    const parsed = z
+      .object({
+        message: z
+          .object({
+            heading: z.string().max(200).optional(),
+            agent: z.string().max(80).optional(),
+            excerpt: z.string().max(400).optional(),
+          })
+          .loose(),
+      })
+      .safeParse(
+        JSON.parse(decryptPii(Buffer.from(payloadCiphertext), 'notification')),
+      );
+    if (!parsed.success) return plain;
+    const { heading, agent, excerpt } = parsed.data.message;
+    if (agent && excerpt) {
+      const line = excerpt.replace(/\s+/g, ' ').trim();
+      const name = agent.trim().split(/\s+/)[0] || 'Support';
+      return `${name} replied: ${line.length > 80 ? line.slice(0, 79).trimEnd() + '…' : line}`;
+    }
+    return heading || plain;
+  } catch {
+    return plain;
+  }
+}
 const invoiceSelect = {
   purchase: { select: { id: true } },
   id: true,
@@ -444,7 +473,7 @@ export class BuyerService {
                             : row.reference?.startsWith('prebid:')
                               ? 'Your pre-bid was cancelled; reserved funds were released'
                               : row.reference?.startsWith('support:')
-                                ? 'An update from GiddyDeal support'
+                                ? supportNotice(row.payloadCiphertext)
                                 : row.reference?.startsWith('withdrawal:')
                                   ? row.reference.endsWith(':levy_returned')
                                     ? 'The ₦50 stamp duty is back in your wallet'

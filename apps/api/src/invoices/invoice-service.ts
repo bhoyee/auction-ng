@@ -8,6 +8,7 @@ import {
 import { z } from 'zod';
 import {
   allocateRefund,
+  parseTicketNo,
   buyerInvoiceRefundsSchema,
   companyDetailsSchema,
   companySaveSchema,
@@ -1218,14 +1219,19 @@ export class InvoiceService extends LotSetupBase {
         // The support ticket behind it (2026-12-04), typed as on the ticket.
         let ticketId: string | undefined;
         if (v.ticketNumber) {
+          // Either the reference (SUP-7K2M9QXA) or the inbox number (T-0042).
+          const typed = v.ticketNumber.trim().toUpperCase();
+          const ticketNo = typed.startsWith('SUP-')
+            ? undefined
+            : parseTicketNo(typed);
           const ticket = await tx.supportConversation.findUnique({
-            where: { number: v.ticketNumber.trim().toUpperCase() },
+            where: ticketNo ? { ticketNo } : { number: typed },
             select: { id: true, buyerId: true },
           });
           if (!ticket || ticket.buyerId !== row.userId)
             throw fieldError(
               'ticketNumber',
-              'No support ticket from this buyer has that number. Check it, e.g. SUP-7K2M9QXA.',
+              'No support ticket from this buyer has that number. Check it, e.g. T-0042.',
               400,
             );
           ticketId = ticket.id;
@@ -1300,9 +1306,21 @@ export class InvoiceService extends LotSetupBase {
     );
   }
 
+  /**
+   * After a decision commits: the support ticket behind the request hears
+   * it. Never fails the decision; a retry of the request tries again.
+   */
+  private async tellTicket(requestId: string) {
+    try {
+      await this.support.noteRefundDecision(requestId);
+    } catch {
+      console.warn('A refund decision was not added to its support ticket.');
+    }
+  }
+
   async decideRefund(who: AuthIdentity, input: unknown) {
     const v = parseInput(refundDecisionSchema, input);
-    return this.act(
+    const result = await this.act(
       who,
       v,
       v.approve ? 'refund_approved' : 'refund_rejected',
@@ -1365,6 +1383,8 @@ export class InvoiceService extends LotSetupBase {
         };
       },
     );
+    await this.tellTicket(v.requestId);
+    return result;
   }
 
   /**
@@ -1374,86 +1394,94 @@ export class InvoiceService extends LotSetupBase {
    */
   async sendBackRefund(who: AuthIdentity, input: unknown) {
     const v = parseInput(refundSendBackSchema, input);
-    return this.act(who, v, 'refund_sent_back', 'invoices.read', async (tx) => {
-      const found = await tx.refundRequest.findUnique({
-        where: { id: v.requestId },
-        select: { invoiceId: true },
-      });
-      if (!found) throw new NotFoundException('Refund request not found.');
-      const row = await this.locked(tx, found.invoiceId);
-      await tx.$queryRaw`SELECT id FROM refund_requests WHERE id = ${v.requestId}::uuid FOR UPDATE`;
-      const request = await tx.refundRequest.findUniqueOrThrow({
-        where: { id: v.requestId },
-      });
-      if (request.status !== 'requested')
-        throw blocked('This refund was already decided.');
-      const { admin, can } = await this.access(tx, who);
-      const rule = refundRule(request, {
-        userId: who.user.id,
-        admin,
-        first: can('refunds.manage'),
-      });
-      if (!rule.canReject)
-        throw new ForbiddenException(
-          rule.waiting || 'Someone else must decide this refund.',
-        );
-      await tx.refundRequest.update({
-        where: { id: request.id },
-        data: {
-          status: 'sent_back',
-          decidedById: who.user.id,
-          decidedAt: new Date(),
-          decisionCiphertext: encryptPii(v.note, notePurpose),
-        },
-      });
-      // Only the person who asked hears about it, in their bell and email.
-      const requester = await tx.user.findUniqueOrThrow({
-        where: { id: request.requestedById },
-        select: { emailCiphertext: true },
-      });
-      const ref = formatRefundRef(Number(request.number));
-      await tx.notification.upsert({
-        where: { reference: 'staff:refund-sent-back:' + request.id },
-        update: {},
-        create: {
-          reference: 'staff:refund-sent-back:' + request.id,
-          userId: request.requestedById,
-          channel: 'email',
-          template: 'staff-activity-v1',
-          staffPermission: 'refunds.request',
-          payloadCiphertext: encryptPii(
-            JSON.stringify({
-              emailCiphertext: requester.emailCiphertext
-                ? Buffer.from(requester.emailCiphertext).toString('base64')
-                : null,
-              message: {
-                title: 'Refund sent back to you',
-                description: (
-                  ref +
-                  ' for ' +
-                  row.number +
-                  ' needs changes: ' +
-                  v.note
-                ).slice(0, 300),
-                href:
-                  '/?section=finance&tab=withdrawals&ref=' +
-                  encodeURIComponent(ref),
-              },
-              deliveryMode: staffEmailMode(),
-            }),
-            'notification',
-          ),
-        },
-      });
-      return {
-        result: {
-          id: row.id,
-          message: 'Sent back to ' + ref + '’s requester.',
-        },
-        before: { status: 'requested' },
-        after: { requestId: request.id, status: 'sent_back' },
-      };
-    });
+    const result = await this.act(
+      who,
+      v,
+      'refund_sent_back',
+      'invoices.read',
+      async (tx) => {
+        const found = await tx.refundRequest.findUnique({
+          where: { id: v.requestId },
+          select: { invoiceId: true },
+        });
+        if (!found) throw new NotFoundException('Refund request not found.');
+        const row = await this.locked(tx, found.invoiceId);
+        await tx.$queryRaw`SELECT id FROM refund_requests WHERE id = ${v.requestId}::uuid FOR UPDATE`;
+        const request = await tx.refundRequest.findUniqueOrThrow({
+          where: { id: v.requestId },
+        });
+        if (request.status !== 'requested')
+          throw blocked('This refund was already decided.');
+        const { admin, can } = await this.access(tx, who);
+        const rule = refundRule(request, {
+          userId: who.user.id,
+          admin,
+          first: can('refunds.manage'),
+        });
+        if (!rule.canReject)
+          throw new ForbiddenException(
+            rule.waiting || 'Someone else must decide this refund.',
+          );
+        await tx.refundRequest.update({
+          where: { id: request.id },
+          data: {
+            status: 'sent_back',
+            decidedById: who.user.id,
+            decidedAt: new Date(),
+            decisionCiphertext: encryptPii(v.note, notePurpose),
+          },
+        });
+        // Only the person who asked hears about it, in their bell and email.
+        const requester = await tx.user.findUniqueOrThrow({
+          where: { id: request.requestedById },
+          select: { emailCiphertext: true },
+        });
+        const ref = formatRefundRef(Number(request.number));
+        await tx.notification.upsert({
+          where: { reference: 'staff:refund-sent-back:' + request.id },
+          update: {},
+          create: {
+            reference: 'staff:refund-sent-back:' + request.id,
+            userId: request.requestedById,
+            channel: 'email',
+            template: 'staff-activity-v1',
+            staffPermission: 'refunds.request',
+            payloadCiphertext: encryptPii(
+              JSON.stringify({
+                emailCiphertext: requester.emailCiphertext
+                  ? Buffer.from(requester.emailCiphertext).toString('base64')
+                  : null,
+                message: {
+                  title: 'Refund sent back to you',
+                  description: (
+                    ref +
+                    ' for ' +
+                    row.number +
+                    ' needs changes: ' +
+                    v.note
+                  ).slice(0, 300),
+                  href:
+                    '/?section=finance&tab=withdrawals&ref=' +
+                    encodeURIComponent(ref),
+                },
+                deliveryMode: staffEmailMode(),
+              }),
+              'notification',
+            ),
+          },
+        });
+        return {
+          result: {
+            id: row.id,
+            message: 'Sent back to ' + ref + '’s requester.',
+          },
+          before: { status: 'requested' },
+          after: { requestId: request.id, status: 'sent_back' },
+        };
+      },
+    );
+    await this.tellTicket(v.requestId);
+    return result;
   }
 
   private async pay(

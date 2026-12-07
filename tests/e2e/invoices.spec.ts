@@ -178,6 +178,26 @@ test('finds an invoice and reads it beside the list', async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
+// 2026-12-07: "Request refund" on a disputed ticket opens the form for it.
+test('a link from a support ticket opens the refund form with the ticket', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const problems = await open(page, '/orders/invoices', 'finance');
+  await expect(codes(page)).toHaveCount(16, { timeout: 60_000 });
+  const number = (await codes(page).nth(2).textContent()) ?? '';
+  await page.goto(`${staffUrl}/orders/invoices/${number}?refund=T-0042`);
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Support ticket (optional)')).toHaveValue(
+    'T-0042',
+    { timeout: 60_000 },
+  );
+  // The address no longer reopens it on reload.
+  expect(new URL(page.url()).search).toBe('');
+  await shot(page, 'refund-request-ticket-1440');
+  expect(problems).toEqual([]);
+});
+
 test('one person asks for a refund and someone else approves it once', async ({
   page,
   browser,
@@ -194,6 +214,8 @@ test('one person asks for a refund and someone else approves it once', async ({
   await expect(
     dialog.getByRole('radio', { name: /Full refund/ }),
   ).toBeChecked();
+  // No dispute on this invoice, so no ticket is filled in.
+  await expect(dialog.getByLabel('Support ticket (optional)')).toHaveValue('');
   await dialog.getByRole('radio', { name: /Part refund/ }).check();
   await dialog.getByLabel(/^Amount for/).fill('99999999');
   await dialog.getByLabel('Reason').selectOption('damaged');

@@ -89,6 +89,22 @@ export function InvoicePage({
   const read = useBatchLoad(() => client.view(number), [client, number]);
   const invoice = read.data;
   const actions = useInvoiceActions(invoice, client, read.reload);
+  // From a support ticket: ?refund=T-0042 opens the refund form for it
+  // once (2026-12-07). The address is cleaned so a reload doesn't reopen it.
+  const asked = useRef(false);
+  const canRefund =
+    !!invoice?.access.canRequestRefund && !invoice.refundBlocked;
+  useEffect(() => {
+    if (!invoice || asked.current) return;
+    asked.current = true;
+    const url = new URL(window.location.href);
+    const ticket = url.searchParams.get('refund');
+    if (ticket === null) return;
+    url.searchParams.delete('refund');
+    history.replaceState(null, '', url.pathname + url.search);
+    if (canRefund && /^[A-Z0-9-]{0,12}$/i.test(ticket))
+      actions.open({ kind: 'refund', ticket });
+  }, [invoice, canRefund, actions]);
   const [tab, setTab] = useState<Tab>('payments');
   const [openLine, setOpenLine] = useState('');
   const [copied, setCopied] = useState(false);

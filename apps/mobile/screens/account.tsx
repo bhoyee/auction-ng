@@ -94,7 +94,9 @@ export function AccountScreen() {
                       ? counts?.awaitingPickup
                       : item.path === '/saved-searches'
                         ? savedSummary.data?.newMatches || undefined
-                        : undefined
+                        : item.path === '/support'
+                          ? counts?.supportUnread
+                          : undefined
               }
             />
           </View>

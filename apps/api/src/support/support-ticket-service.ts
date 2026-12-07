@@ -13,6 +13,7 @@ import {
   supportJoinedLine,
   canMoveTicket,
   formatTicketNo,
+  formatRefundRef,
   isWithinSupportHours,
   parseTicketNo,
   staffPermissionsFor,
@@ -591,6 +592,8 @@ export class SupportTicketService {
         events,
         agents,
         presence,
+        disputed,
+        refunds,
       ] = await Promise.all([
         tx.buyerStats.findUnique({
           where: { userId: buyerId },
@@ -633,7 +636,24 @@ export class SupportTicketService {
           },
           select: { id: true },
         }),
+        tx.invoiceDispute.findUnique({
+          where: { conversationId: id },
+          select: { invoice: { select: { number: true, status: true } } },
+        }),
+        tx.refundRequest.findMany({
+          where: { ticketId: id },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: 20,
+          select: {
+            number: true,
+            amountKobo: true,
+            status: true,
+            createdAt: true,
+            invoice: { select: { number: true, status: true } },
+          },
+        }),
       ]);
+      const disputeInvoice = disputed?.invoice ?? refunds[0]?.invoice;
       let available = 0,
         held = 0;
       if (wallet)
@@ -730,6 +750,20 @@ export class SupportTicketService {
           reopen: (mine || access.lead || !c.assigneeId) && state === 'solved',
         },
         agents,
+        dispute: disputeInvoice
+          ? {
+              invoiceNumber: disputeInvoice.number,
+              invoiceStatus: disputeInvoice.status,
+              disputed: !!disputed,
+              canRequestRefund: access.permissions.includes('refunds.request'),
+              refunds: refunds.map((r) => ({
+                ref: formatRefundRef(r.number),
+                amountKobo: Number(r.amountKobo),
+                status: r.status,
+                createdAt: r.createdAt.toISOString(),
+              })),
+            }
+          : null,
         serverTime: now.toISOString(),
       });
     });
@@ -789,6 +823,16 @@ export class SupportTicketService {
         return 'Reopened';
       case 'closed':
         return 'Closed automatically';
+      case 'refund':
+        return `Refund ${s('ref')} ${
+          s('outcome') === 'approved'
+            ? 'approved and paid to the wallet'
+            : s('outcome') === 'rejected'
+              ? 'rejected'
+              : 'sent back to the requester'
+        }`;
+      case 'dispute':
+        return `Dispute opened about ${s('invoice')}`;
       default:
         return type;
     }

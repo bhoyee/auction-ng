@@ -15,6 +15,12 @@
     font-variant-numeric: tabular-nums;
     flex-shrink: 0;
   }
+  /* Unread support replies: red like the bell count (2026-12-07). */
+  .agn-watch-count.agn-unread-count {
+    background: var(--color-outbid-600);
+    color: var(--color-surface);
+    border-radius: 999px;
+  }
   .agn-watch-link {
     position: relative;
   }

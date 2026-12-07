@@ -11,6 +11,11 @@
     box-shadow: var(--shadow-card-hover);
     min-height: 52px;
   }
+  /* The launcher is fixed already, so the bell count sits on its corner. */
+  .agn-support-launcher > .agn-notification-count {
+    top: -6px;
+    right: -6px;
+  }
   .agn-support-popup {
     position: fixed;
     right: 24px;

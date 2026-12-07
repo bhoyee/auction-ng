@@ -14,7 +14,7 @@ import {
 import { openFile, saveFile } from './invoice-ui';
 
 export type InvoiceAction =
-  | { kind: 'refund'; lineId?: string }
+  | { kind: 'refund'; lineId?: string; ticket?: string }
   | { kind: 'decide'; refund: InvoiceRefund; approve: boolean }
   | { kind: 'dispute' | 'note' | 'resend' | 'receipt' };
 
@@ -75,7 +75,11 @@ export function useInvoiceActions(
     dialogs: props && (
       <>
         {action?.kind === 'refund' && (
-          <RefundDialog {...props} lineId={action.lineId} />
+          <RefundDialog
+            {...props}
+            lineId={action.lineId}
+            ticket={action.ticket}
+          />
         )}
         {action?.kind === 'decide' && (
           <DecideDialog
