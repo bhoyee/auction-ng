@@ -162,7 +162,8 @@ function Team({ team }: { team?: SupportTeam }) {
       {team && (
         <p className="lv-sp-hours">
           {hoursSentence(team.hours)} Outside hours the assistant answers and
-          says when a person will reply.
+          says when a person will reply. Chats are deleted 2 years after they
+          close; the figures keep their numbers.
         </p>
       )}
     </aside>

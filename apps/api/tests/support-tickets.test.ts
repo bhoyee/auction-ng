@@ -1795,3 +1795,292 @@ describe('buyer Help home (part 3b)', () => {
     expect((await fetch(`${url}/help/articles?full=yes`)).status).toBe(400);
   });
 });
+
+describe('clearing chats 2 years after they close (part 4)', () => {
+  const pdf = Buffer.from(
+    '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n',
+    'latin1',
+  );
+  // Close a ticket and move its closing date back.
+  const closeAgo = async (id: string, days: number) => {
+    await auth.db.$executeRaw`UPDATE support_conversations
+      SET state = 'closed', closed_at = now() - make_interval(days => ${days}),
+          solved_at = now() - make_interval(days => ${days})
+      WHERE id = ${id}::uuid`;
+  };
+  const fullTicket = async () => {
+    const sharp = (await import('sharp')).default;
+    const png = await sharp({
+      create: { width: 40, height: 30, channels: 3, background: '#1C2A6B' },
+    })
+      .png()
+      .toBuffer();
+    const agent = await account('support', 'Tunde Adeyemi');
+    const buyer = await account('buyer', 'Chiamaka Eze');
+    const { id } = await chat(buyer);
+    await act(agent.identity, id, { action: 'take' });
+    await support.send(buyer.identity, id, {
+      text: 'My phone is 08031234567, the box arrived broken',
+      images: [{ mime: 'image/png', data: png.toString('base64') }],
+      idempotencyKey: randomUUID(),
+    });
+    await support.send(agent.identity, id, {
+      text: 'Sorry Chiamaka, here is the receipt.',
+      files: [
+        {
+          mime: 'application/pdf',
+          name: 'Receipt.pdf',
+          data: pdf.toString('base64'),
+        },
+      ],
+      idempotencyKey: randomUUID(),
+    });
+    await support.send(agent.identity, id, {
+      text: 'Internal: buyer sounded upset',
+      internal: true,
+      idempotencyKey: randomUUID(),
+    });
+    // A staff edit leaves the old text in the audit log.
+    const mine = (await support.messages(agent.identity, id, 50)).items.find(
+      (m) => m.text.startsWith('Sorry Chiamaka'),
+    );
+    if (!mine) throw Error('Missing fixture');
+    await support.edit(agent.identity, mine.id, {
+      text: 'Sorry Chiamaka, the receipt is attached.',
+    });
+    await act(agent.identity, id, { action: 'state', state: 'solved' });
+    await fetch(`${url}/support/conversations/${id}/rating`, {
+      method: 'POST',
+      headers: headers(buyer),
+      body: JSON.stringify({
+        stars: 4,
+        comment: 'Tunde was kind',
+        idempotencyKey: randomUUID(),
+      }),
+    });
+    // One file lives in private storage, as in production.
+    const file = await auth.db.supportAttachment.findFirstOrThrow({
+      where: { message: { conversationId: id }, kind: 'image' },
+    });
+    const key = `support/${id}/${file.id}`;
+    await auth.db.supportAttachment.update({
+      where: { id: file.id },
+      data: { objectKey: key, contentCiphertext: null },
+    });
+    return { agent, buyer, id, key, editedId: mine.id };
+  };
+  const store = (failFirst = false) => {
+    const deleted: string[] = [];
+    let failed = !failFirst;
+    return {
+      deleted,
+      store: {
+        presign: async () => '',
+        read: async () => Buffer.alloc(0),
+        write: async () => '',
+        async deletePrivate(key: string) {
+          if (!failed) {
+            failed = true;
+            throw Error('R2 is down');
+          }
+          deleted.push(key);
+        },
+      },
+    };
+  };
+
+  it('clears content, files and the buyer link; keeps the figures', async () => {
+    const { buyer, agent, id, key, editedId } = await fullTicket();
+    const recent = await fullTicket();
+    const open = await chat(await account());
+    const before = await row(id);
+    await closeAgo(id, 731);
+    await closeAgo(recent.id, 365);
+    const { SupportRetentionService, SUPPORT_CLEARED_SUBJECT } =
+      await import('../src/support/support-retention');
+    const files = store();
+    const retention = new SupportRetentionService(ledger, files.store);
+    const result = await retention.run(true);
+    expect(result?.cleared).toBe(1);
+    expect(files.deleted).toEqual([key]);
+
+    const after = await row(id);
+    expect(after.anonymisedAt).not.toBeNull();
+    expect(after.buyerId).toBeNull();
+    expect(after.createdById).toBeNull();
+    expect(after.ratingCommentCiphertext).toBeNull();
+    expect(after.tags).toEqual([]);
+    expect(after.assistantState).toEqual({});
+    // Numbers stay.
+    expect(after.number).toBe(before.number);
+    expect(after.ticketNo).toBe(before.ticketNo);
+    expect(after.rating).toBe(4);
+    expect(after.categoryKey).toBe(before.categoryKey);
+    expect(after.priority).toBe(before.priority);
+    expect(after.firstRepliedAt).toEqual(before.firstRepliedAt);
+    expect(after.createdAt).toEqual(before.createdAt);
+    expect(after.assigneeId).toBe(before.assigneeId);
+
+    const { decryptPii } = await import('../src/security/pii');
+    expect(
+      decryptPii(Buffer.from(after.subjectCiphertext), 'support-text'),
+    ).toBe(SUPPORT_CLEARED_SUBJECT);
+    const messages = await auth.db.supportMessage.findMany({
+      where: { conversationId: id },
+    });
+    expect(messages.length).toBeGreaterThan(3);
+    for (const m of messages) {
+      expect(decryptPii(Buffer.from(m.bodyCiphertext), 'support-text')).toBe(
+        '',
+      );
+      expect(m.cards).toEqual([]);
+      expect(m.actions).toEqual([]);
+    }
+    expect(
+      await auth.db.supportAttachment.count({
+        where: { message: { conversationId: id } },
+      }),
+    ).toBe(0);
+    const audit = await auth.db.auditLog.findFirstOrThrow({
+      where: { entityType: 'support_message', entityId: editedId },
+    });
+    expect(audit.beforeCiphertext).toBeNull();
+    expect(audit.afterCiphertext).toBeNull();
+    expect(audit.actorId).toBe(agent.identity.user.id);
+    const emails = await auth.db.notification.findMany({
+      where: { reference: { startsWith: `support:${id}:` } },
+    });
+    expect(emails.length).toBeGreaterThan(0);
+    for (const e of emails)
+      expect(
+        JSON.parse(
+          decryptPii(Buffer.from(e.payloadCiphertext), 'notification'),
+        ),
+      ).toEqual({});
+    for (const e of await auth.db.supportTicketEvent.findMany({
+      where: { conversationId: id },
+    }))
+      expect(JSON.stringify(e.data)).not.toMatch(/upset|kind|Chiamaka|0803/);
+
+    // Others are left alone.
+    expect((await row(recent.id)).anonymisedAt).toBeNull();
+    expect((await row(recent.id)).buyerId).toBe(recent.buyer.identity.user.id);
+    expect((await row(open.id)).anonymisedAt).toBeNull();
+
+    // The buyer no longer sees it; staff are told it was cleared.
+    const home = (await (
+      await fetch(`${url}/support/home`, { headers: headers(buyer) })
+    ).json()) as { conversations: { id: string }[] };
+    expect(home.conversations.map((c) => c.id)).not.toContain(id);
+    expect(
+      (
+        await fetch(`${url}/support/conversations/${id}`, {
+          headers: headers(buyer),
+        })
+      ).status,
+    ).toBe(404);
+    const staffView = await fetch(`${url}/admin/support/tickets/${id}`, {
+      headers: headers(agent),
+    });
+    expect(staffView.status).toBe(410);
+    const send = await fetch(`${url}/support/conversations/${id}/messages`, {
+      method: 'POST',
+      headers: headers(agent),
+      body: JSON.stringify({ text: 'Hello?', idempotencyKey: randomUUID() }),
+    });
+    expect(send.status).toBe(410);
+    const action = await fetch(`${url}/admin/support/tickets/${id}/actions`, {
+      method: 'POST',
+      headers: headers(agent),
+      body: JSON.stringify({
+        action: 'priority',
+        priority: 'high',
+        expectedVersion: after.version,
+        idempotencyKey: randomUUID(),
+      }),
+    });
+    expect(action.status).toBe(410);
+
+    // Running again changes nothing.
+    const again = await retention.run(true);
+    expect(again?.cleared).toBe(0);
+    expect((await row(id)).anonymisedAt).toEqual(after.anonymisedAt);
+  });
+
+  it('keeps figures counting cleared tickets', async () => {
+    const agent = await account('support', 'Figures Agent');
+    const figures = async () => {
+      const k = await tickets.kpis(agent.identity);
+      return {
+        rating: k.rating,
+        ratings: k.ratings,
+        firstReplyChatSeconds: k.firstReplyChatSeconds,
+        solvedByAssistantPercent: k.solvedByAssistantPercent,
+      };
+    };
+    const { id } = await fullTicket();
+    const before = await figures();
+    const dates = await row(id);
+    const { SupportRetentionService } =
+      await import('../src/support/support-retention');
+    // Clear it, then put its recent dates back so the 7- and 30-day
+    // figures still include it.
+    await closeAgo(id, 800);
+    await new SupportRetentionService(ledger, store().store).run(true);
+    expect((await row(id)).anonymisedAt).not.toBeNull();
+    await auth.db.$executeRaw`UPDATE support_conversations
+      SET closed_at = now(), solved_at = ${dates.solvedAt} WHERE id = ${id}::uuid`;
+    expect(await figures()).toEqual(before);
+  });
+
+  it('waits while a refund request on the ticket is open', async () => {
+    const { id, buyer, agent } = await fullTicket();
+    await closeAgo(id, 731);
+    const [invoice] = await auth.db.$queryRaw<{ id: string }[]>`
+      INSERT INTO invoices (user_id, hammer_total_kobo, premium_kobo,
+        lot_fee_kobo, vat_kobo, total_kobo)
+      VALUES (${buyer.identity.user.id}::uuid, 0, 0, 0, 0, 0) RETURNING id`;
+    if (!invoice) throw Error('Missing fixture');
+    const requestId = randomUUID();
+    await auth.db.$executeRaw`INSERT INTO refund_requests
+      (id, invoice_id, requested_by_id, reason, amount_kobo, ticket_id)
+      VALUES (${requestId}::uuid, ${invoice.id}::uuid,
+        ${agent.identity.user.id}::uuid, 'damaged', 100, ${id}::uuid)`;
+    const { SupportRetentionService } =
+      await import('../src/support/support-retention');
+    const retention = new SupportRetentionService(ledger, store().store);
+    expect((await retention.run(true))?.cleared).toBe(0);
+    expect((await row(id)).anonymisedAt).toBeNull();
+    await auth.db.$executeRaw`UPDATE refund_requests SET status = 'rejected',
+      decided_by_id = ${agent.identity.user.id}::uuid, decided_at = now()
+      WHERE id = ${requestId}::uuid`;
+    expect((await retention.run(true))?.cleared).toBe(1);
+    expect((await row(id)).anonymisedAt).not.toBeNull();
+  });
+
+  it('tries a failed file delete again, and can be paused', async () => {
+    const { id, key } = await fullTicket();
+    await closeAgo(id, 740);
+    const { SupportRetentionService } =
+      await import('../src/support/support-retention');
+    const files = store(true);
+    const retention = new SupportRetentionService(ledger, files.store);
+    const first = await retention.run(true);
+    expect(first?.cleared).toBe(1);
+    expect(first?.filesPending).toBe(1);
+    expect(files.deleted).toEqual([]);
+    const second = await retention.run(true);
+    expect(second?.files).toBe(1);
+    expect(files.deleted).toEqual([key]);
+
+    const paused = await fullTicket();
+    await closeAgo(paused.id, 740);
+    process.env.SUPPORT_RETENTION_ENABLED = 'false';
+    try {
+      expect(await retention.run(true)).toBeNull();
+      expect((await row(paused.id)).anonymisedAt).toBeNull();
+    } finally {
+      delete process.env.SUPPORT_RETENTION_ENABLED;
+    }
+  });
+});

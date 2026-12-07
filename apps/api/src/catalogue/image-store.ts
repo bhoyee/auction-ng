@@ -1,4 +1,5 @@
 import {
+  DeleteObjectCommand,
   GetObjectCommand,
   PutObjectCommand,
   S3Client,
@@ -9,6 +10,8 @@ import { LocalImageStore } from './local-image-store';
 
 export interface ImageStore {
   writePrivate?(key: string, body: Buffer): Promise<void>;
+  /** Removes a private file; a missing file is not an error. */
+  deletePrivate?(key: string): Promise<void>;
   presign(
     key: string,
     contentType: string,
@@ -109,6 +112,13 @@ export class R2ImageStore implements ImageStore {
         ContentType: 'application/octet-stream',
         CacheControl: 'no-store',
       }),
+      { abortSignal: AbortSignal.timeout(10000) },
+    );
+  }
+  async deletePrivate(key: string) {
+    // S3 and R2 answer a missing key with success too.
+    await this.client.send(
+      new DeleteObjectCommand({ Bucket: this.options.uploadBucket, Key: key }),
       { abortSignal: AbortSignal.timeout(10000) },
     );
   }

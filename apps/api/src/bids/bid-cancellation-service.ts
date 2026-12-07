@@ -93,7 +93,9 @@ export class BidCancellationService {
     const conversation = await this.ledger.db.supportConversation.findUnique({
       where: { id: conversationId },
     });
-    if (!conversation || conversation.buyerId !== conversation.createdById)
+    // A ticket cleared after 2 years has no buyer left (support part 4).
+    const buyerId = conversation?.buyerId;
+    if (!conversation || !buyerId || buyerId !== conversation.createdById)
       throw new NotFoundException();
     const number = decryptPii(
       Buffer.from(conversation.referenceCiphertext),
@@ -108,7 +110,7 @@ export class BidCancellationService {
       throw new ConflictException(
         'The buyer must confirm the cancellation fee in their request before approval.',
       );
-    return { conversation, lot };
+    return { conversation: { ...conversation, buyerId }, lot };
   }
   private result(row: BidCancellationApproval) {
     return bidCancellationApprovalResultSchema.parse({
