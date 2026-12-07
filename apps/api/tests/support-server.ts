@@ -168,6 +168,22 @@ async function main() {
     where: { id: c },
     data: { channel: 'ticket' },
   });
+  // 2026-12-07: her order is disputed on this ticket.
+  const order = await db.invoice.create({
+    data: {
+      userId: chiamaka.id,
+      hammerTotalKobo: 8_500_000n,
+      premiumKobo: 0n,
+      lotFeeKobo: 0n,
+      vatKobo: 0n,
+      totalKobo: 8_500_000n,
+      status: 'paid',
+      paidAt: new Date(),
+    },
+  });
+  await db.invoiceDispute.create({
+    data: { conversationId: c, invoiceId: order.id, openedById: tunde.id },
+  });
 
   // Bola: email, Bisi's.
   const bola = await person('Bola Ahmed', 'buyer');

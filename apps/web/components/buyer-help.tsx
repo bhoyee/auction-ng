@@ -52,6 +52,7 @@ import {
   X,
 } from '@auction-ng/ui/web/icons';
 import { apiUrl, realtimeUrl, useBuyer } from '../lib/session';
+import { SUPPORT_READ } from '../lib/support-unread';
 
 // The buyer's Help home and chat (support part 3b, mockup
 // docs/design/buyer-support-chat.png): help search and chat starters, their
@@ -831,9 +832,12 @@ function Chat({
   useEffect(() => {
     if (!last || document.hidden || last.sequence <= seenSent.current) return;
     seenSent.current = last.sequence;
-    void client.seen(id, last.sequence).catch(() => {
-      seenSent.current = -1;
-    });
+    void client
+      .seen(id, last.sequence)
+      .then(() => window.dispatchEvent(new Event(SUPPORT_READ)))
+      .catch(() => {
+        seenSent.current = -1;
+      });
   }, [last?.sequence, client, id]);
   useEffect(() => {
     if (atBottom.current && box.current)

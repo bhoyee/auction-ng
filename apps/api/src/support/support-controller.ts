@@ -48,6 +48,7 @@ import {
   supportCardsSchema,
   supportAssistantGreetingSchema,
   supportHomeSchema,
+  supportUnreadSchema,
   supportChatStatusSchema,
   supportRatingInputSchema,
   supportMessageEditSchema,
@@ -370,6 +371,17 @@ export class SupportController {
   @ApiOkResponse({ schema: schema(supportHomeSchema) })
   async home(@Req() req: AuthRequest) {
     return this.service.home(await this.owner(req));
+  }
+  @Get('unread')
+  @Roles('buyer')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary:
+      'How many support replies you haven’t read yet, across your conversations. Shown as a red count on Help.',
+  })
+  @ApiOkResponse({ schema: schema(supportUnreadSchema) })
+  async unread(@Req() req: AuthRequest) {
+    return this.service.unread(await this.owner(req));
   }
   @Get('conversations/:id/status')
   @Header('Cache-Control', 'no-store')

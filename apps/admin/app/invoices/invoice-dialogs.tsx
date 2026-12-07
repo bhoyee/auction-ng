@@ -108,11 +108,20 @@ export function RefundDialog({
   invoice: live,
   client,
   lineId,
+  ticket: givenTicket,
   onClose,
   onDone,
-}: Props & { lineId?: string }) {
+}: Props & { lineId?: string; ticket?: string }) {
   // A refresh behind the dialog never changes what is being confirmed.
   const [invoice] = useState(live);
+  // The support ticket behind it: from the inbox, or the open dispute, so
+  // the decision shows on the ticket.
+  const [ticket, setTicket] = useState(
+    () =>
+      givenTicket ??
+      invoice.disputes.find((d) => d.status !== 'resolved')?.number ??
+      '',
+  );
   const change = useChange(onDone);
   const open = invoice.lines.filter((l) => l.totalKobo > l.refundedKobo);
   const [picked, setPicked] = useState<Record<string, string>>(() =>
@@ -162,6 +171,7 @@ export function RefundDialog({
           reason: reason as RefundReason,
           note,
           lines: parts.map((p) => ({ lineId: p.id, amountKobo: p.amountKobo })),
+          ...(ticket.trim() ? { ticketNumber: ticket.trim() } : {}),
         })
       }
     >
@@ -277,6 +287,15 @@ export function RefundDialog({
         maxLength={500}
         rows={2}
         onChange={(e) => setNote(e.target.value)}
+      />
+      <Input
+        label="Support ticket (optional)"
+        hint="The decision is added to this ticket, e.g. T-0042."
+        value={ticket}
+        maxLength={12}
+        autoComplete="off"
+        error={change.errors.ticketNumber}
+        onChange={(e) => setTicket(e.target.value)}
       />
       {problem && (
         <p className="lv-setup-error" role="alert">

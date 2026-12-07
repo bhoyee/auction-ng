@@ -158,3 +158,41 @@ it('pushes one ending-soon reminder per check, with its own text, and not the be
     }),
   ]);
 });
+// 2026-12-07: support replies wait a moment and skip ones read in the chat.
+it('pushes a support reply only if it is still unread after a short wait', async () => {
+  const a = await buyer();
+  await service.register(a.identity, {
+    token: 'ExponentPushToken[' + randomUUID() + ']',
+    platform: 'android',
+  });
+  await ledger.db.nativePushDevice.updateMany({
+    where: { userId: a.user.id },
+    data: { enabledAt: new Date(Date.now() - 60_000) },
+  });
+  const support = (createdAt: Date, readAt: Date | null = null) =>
+    ledger.db.notification.create({
+      data: {
+        userId: a.user.id,
+        channel: 'in_app',
+        status: 'sent',
+        template: 'support-v1',
+        reference: `support:${randomUUID()}:${randomUUID()}`,
+        payloadCiphertext: encryptPii('{}', 'notification'),
+        createdAt,
+        readAt,
+      },
+    });
+  send.mockClear();
+  await support(new Date());
+  await support(new Date(Date.now() - 30_000), new Date());
+  await service.deliver();
+  expect(send).not.toHaveBeenCalled();
+  await support(new Date(Date.now() - 30_000));
+  await service.deliver();
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0]).toEqual([
+    expect.objectContaining({
+      body: 'GiddyDeal support replied. Open the app to read it.',
+    }),
+  ]);
+});

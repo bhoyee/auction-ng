@@ -1076,6 +1076,35 @@
   list-style: none;
   font-size: 14px;
 }
+/* The order behind a dispute (2026-12-07). */
+.lv-sp-dispute p {
+  margin: 0;
+  font-size: 14px;
+}
+.lv-sp-dispute .lv-sp-muted {
+  color: var(--color-slate-600);
+}
+.lv-sp-refunds {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.lv-sp-refunds li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.lv-sp-dispute-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
 .lv-sp-earlier small {
   color: var(--color-slate-600);
   font-size: 13px;

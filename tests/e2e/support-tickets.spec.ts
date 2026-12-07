@@ -226,6 +226,39 @@ test('an agent takes a waiting chat, replies, leaves a note and sets priority', 
   expect(problems).toEqual([]);
 });
 
+// 2026-12-07: a disputed order shows on its ticket, with the way to a
+// refund request that names the ticket.
+test('a disputed ticket shows the order and links to a refund request', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const problems = await open(page, '/?section=support');
+  const list = page.getByRole('region', { name: 'Tickets' });
+  await list.getByRole('button', { name: /Chiamaka Obi/ }).click();
+  const side = page.getByRole('complementary', { name: 'Buyer and ticket' });
+  const dispute = side.locator('.lv-sp-dispute');
+  await expect(
+    dispute.getByRole('heading', { name: /^Dispute · INV-/ }),
+  ).toBeVisible();
+  await expect(dispute.getByText('Invoice: Paid')).toBeVisible();
+  await expect(dispute.getByText('No refund requested yet.')).toBeVisible();
+  const ticketNo = (
+    await side.getByRole('heading', { name: /^Ticket T-/ }).textContent()
+  )?.replace('Ticket ', '');
+  await expect(
+    dispute.getByRole('link', { name: 'Request refund' }),
+  ).toHaveAttribute(
+    'href',
+    new RegExp(`^/orders/invoices/INV-[A-Z0-9-]+[?]refund=${ticketNo}$`),
+  );
+  await expect(
+    dispute.getByRole('link', { name: 'Open invoice' }),
+  ).toHaveAttribute('href', /^\/orders\/invoices\/INV-/);
+  await dispute.scrollIntoViewIfNeeded();
+  await shot(page, 'admin-support-dispute-1440');
+  expect(problems).toEqual([]);
+});
+
 test('the Inbox matches the mockup at 1440 and 390 px', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   const problems = await open(

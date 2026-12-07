@@ -1445,6 +1445,68 @@ describe('assistant, help articles and ratings (part 3a)', () => {
     expect(status.rating.canRate).toBe(false);
   });
 
+  // 2026-12-07: a refund chat about an order is a dispute on that order.
+  it('opens a dispute when the refund flow hands over, once per order', async () => {
+    const buyer = await account();
+    const inv = await ledger.db.invoice.create({
+      data: {
+        userId: buyer.identity.user.id,
+        hammerTotalKobo: 1_200_000n,
+        premiumKobo: 0n,
+        lotFeeKobo: 0n,
+        vatKobo: 0n,
+        totalKobo: 1_200_000n,
+        status: 'paid',
+        paidAt: new Date(),
+      },
+    });
+    const refund = async () => {
+      const { id } = await start(buyer, 'refund', 'Item problem');
+      for (const choice of [
+        'invoice:' + inv.id,
+        'reason:damaged',
+        'photos:skip',
+      ])
+        await support.send(buyer.identity, id, {
+          text: '',
+          choice,
+          idempotencyKey: randomUUID(),
+        });
+      return id;
+    };
+    const id = await refund();
+    expect((await row(id)).state).toBe('waiting');
+    expect(
+      await auth.db.invoiceDispute.findMany({ where: { invoiceId: inv.id } }),
+    ).toEqual([
+      expect.objectContaining({
+        conversationId: id,
+        openedById: buyer.identity.user.id,
+      }),
+    ]);
+    expect(
+      await auth.db.supportTicketEvent.count({
+        where: { conversationId: id, type: 'dispute' },
+      }),
+    ).toBe(1);
+    // Staff see the order on the ticket.
+    const agent = await account('support');
+    const detail = (await (
+      await fetch(`${url}/admin/support/tickets/${id}`, {
+        headers: headers(agent),
+      })
+    ).json()) as { dispute: { invoiceNumber: string; disputed: boolean } };
+    expect(detail.dispute).toMatchObject({
+      invoiceNumber: inv.number,
+      disputed: true,
+    });
+    // A second chat about the same order while the first is open adds none.
+    await refund();
+    expect(
+      await auth.db.invoiceDispute.count({ where: { invoiceId: inv.id } }),
+    ).toBe(1);
+  });
+
   it('only accepts a quick reply the assistant just offered', async () => {
     const buyer = await account();
     const { id } = await start(buyer, 'other', 'Something else');
@@ -1690,21 +1752,106 @@ describe('assistant, help articles and ratings (part 3a)', () => {
     await act(agent.identity, id, { action: 'take' });
     const reply = (text: string) =>
       support.send(agent.identity, id, { text, idempotencyKey: randomUUID() });
-    const emails = () =>
+    const notices = (channel: string) =>
       auth.db.notification.count({
-        where: { reference: { startsWith: `support:${id}:` } },
+        where: { reference: { startsWith: `support:${id}:` }, channel },
       });
     support.buyerOnline = async () => true;
     try {
       await reply('Checking now.');
-      expect(await emails()).toBe(0);
+      expect(await notices('email')).toBe(0);
     } finally {
       support.buyerOnline = async () => false;
     }
     await reply('Found it.');
     await reply('It will show in 30 minutes.');
-    expect(await emails()).toBe(1);
+    expect(await notices('email')).toBe(1);
     support.buyerOnline = undefined;
+  });
+
+  // 2026-12-07: a buyer with the site open on another page still hears.
+  it('puts a reply in the bell while the buyer is online, once per ticket, cleared by reading', async () => {
+    const agent = await account('support', 'Tunde Adeyemi');
+    const buyer = await account();
+    const { id } = await chat(buyer);
+    await act(agent.identity, id, { action: 'take' });
+    const reply = (text: string) =>
+      support.send(agent.identity, id, { text, idempotencyKey: randomUUID() });
+    const unread = async () =>
+      (
+        (await (
+          await fetch(`${url}/support/unread`, { headers: headers(buyer) })
+        ).json()) as { total: number }
+      ).total;
+    const before = await unread();
+    support.buyerOnline = async () => true;
+    try {
+      await reply('Your top-up has landed. Check your wallet now please.');
+      await reply('Anything else?');
+    } finally {
+      support.buyerOnline = undefined;
+    }
+    const rows = await auth.db.notification.findMany({
+      where: { reference: { startsWith: `support:${id}:` } },
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      channel: 'in_app',
+      status: 'sent',
+      template: 'support-v1',
+      readAt: null,
+    });
+    // The bell says who replied and how it starts, and opens the chat.
+    const bell = (await (
+      await fetch(`${url}/buyers/notifications?limit=10`, {
+        headers: headers(buyer),
+      })
+    ).json()) as { items: { title: string; href: string }[] };
+    expect(bell.items[0]).toMatchObject({
+      title:
+        'Tunde replied: Your top-up has landed. Check your wallet now please.',
+      href: `/customer-service?conversation=${id}`,
+    });
+    // Red count: both replies, only for this buyer.
+    expect((await unread()) - before).toBe(2);
+    const stranger = await account();
+    expect(
+      (
+        (await (
+          await fetch(`${url}/support/unread`, { headers: headers(stranger) })
+        ).json()) as { total: number }
+      ).total,
+    ).toBe(0);
+    expect(
+      (await fetch(`${url}/support/unread`, { headers: headers(agent) }))
+        .status,
+    ).toBe(403);
+    // Reading the whole chat clears the bell and the count.
+    const { items } = await support.messages(buyer.identity, id, 50);
+    const last = items.at(-1);
+    if (!last) throw Error('Missing fixture');
+    await support.seen(buyer.identity, id, last.sequence);
+    expect(
+      (
+        await auth.db.notification.findFirstOrThrow({
+          where: { id: rows[0]?.id },
+        })
+      ).readAt,
+    ).not.toBeNull();
+    // Their only chat is read, greeting included.
+    expect(await unread()).toBe(0);
+    // A new reply after reading gives a new notice.
+    support.buyerOnline = async () => true;
+    try {
+      await reply('Glad it worked.');
+    } finally {
+      support.buyerOnline = undefined;
+    }
+    expect(
+      await auth.db.notification.count({
+        where: { reference: { startsWith: `support:${id}:` }, readAt: null },
+      }),
+    ).toBe(1);
   });
 });
 

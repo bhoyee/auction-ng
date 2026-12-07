@@ -65,6 +65,7 @@ export function BuyerPortal({
   watchlistCount,
   awaitingPickupCount,
   savedSearchCount,
+  supportUnreadCount,
   onLogout,
   loggingOut,
 }: {
@@ -75,6 +76,8 @@ export function BuyerPortal({
   watchlistCount?: number;
   awaitingPickupCount?: number;
   savedSearchCount?: number;
+  /** Support replies not read yet (2026-12-07). */
+  supportUnreadCount?: number;
   onLogout: () => void;
   loggingOut: boolean;
 }) {
@@ -159,7 +162,9 @@ export function BuyerPortal({
                         ? `Awaiting pickup, ${awaitingPickupCount} orders`
                         : href === '/saved-searches' && savedSearchCount
                           ? `Saved searches, ${savedSearchCount} new deals`
-                          : undefined
+                          : href === '/customer-service' && supportUnreadCount
+                            ? `Customer service, ${supportUnreadCount} new ${supportUnreadCount === 1 ? 'reply' : 'replies'}`
+                            : undefined
                   }
                   aria-current={matches(href) ? 'page' : undefined}
                   onClick={() => setMobileOpen(false)}
@@ -176,6 +181,15 @@ export function BuyerPortal({
                       title={`${savedSearchCount} new deals`}
                     >
                       {savedSearchCount > 99 ? '99+' : savedSearchCount}
+                    </span>
+                  )}
+                  {href === '/customer-service' && !!supportUnreadCount && (
+                    <span
+                      className="agn-watch-count agn-unread-count"
+                      aria-hidden="true"
+                      title={`${supportUnreadCount} new support replies`}
+                    >
+                      {supportUnreadCount > 99 ? '99+' : supportUnreadCount}
                     </span>
                   )}
                   {href === '/awaiting-pickup' &&

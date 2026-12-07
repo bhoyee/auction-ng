@@ -8,11 +8,18 @@ import {
 } from 'react';
 import { AppState } from 'react-native';
 import { createBuyerClient } from '@auction-ng/api-client/buyers';
+import { createSupportClient } from '@auction-ng/api-client/support';
 import { useSession } from './session';
 import { apiUrl } from './config';
 import { createActivityReader } from './activity-reader';
 
-type Counts = { watching: number; unread: number; awaitingPickup: number };
+type Counts = {
+  watching: number;
+  unread: number;
+  awaitingPickup: number;
+  /** Support replies not read yet (2026-12-07). */
+  supportUnread: number;
+};
 const Context = createContext<{
   counts: Counts | null;
   refresh: () => void;
@@ -27,17 +34,22 @@ export function BuyerActivityProvider({ children }: { children: ReactNode }) {
     if (!owner || !online) return;
     const reader = createActivityReader(
       async () => {
-        const [watch, summary] = await manager.run((c) => {
+        const [watch, summary, support] = await manager.run((c) => {
           const client = createBuyerClient(apiUrl, c);
           return Promise.all([
             client.watchCount(),
             client.notificationSummary(),
+            // A hint only: the other counts still show if this fails.
+            createSupportClient(apiUrl, c)
+              .unread()
+              .catch(() => ({ total: 0 })),
           ]);
         });
         return {
           watching: watch.count,
           unread: summary.unread,
           awaitingPickup: summary.awaitingPickup,
+          supportUnread: support.total,
         };
       },
       (counts) =>
@@ -45,7 +57,8 @@ export function BuyerActivityProvider({ children }: { children: ReactNode }) {
           previous?.owner === owner &&
           previous.counts.watching === counts.watching &&
           previous.counts.unread === counts.unread &&
-          previous.counts.awaitingPickup === counts.awaitingPickup
+          previous.counts.awaitingPickup === counts.awaitingPickup &&
+          previous.counts.supportUnread === counts.supportUnread
             ? previous
             : { owner, counts },
         ),

@@ -285,7 +285,7 @@ test('the floating button opens Help, and the help centre reads published articl
   await page.setViewportSize({ width: 1280, height: 900 });
   const problems = await open(page, '/privacy-policy');
   await page.getByRole('button', { name: 'Use necessary cookies' }).click();
-  await page.getByRole('button', { name: 'Open support chat' }).click();
+  await page.getByRole('button', { name: /^Open support chat/ }).click();
   const panel = page.getByRole('dialog', { name: 'GiddyDeal support chat' });
   await expect(
     panel.getByRole('heading', { name: 'Hi Kelechi' }),
@@ -299,5 +299,55 @@ test('the floating button opens Help, and the help centre reads published articl
   await shot(page, 'buyer-help-popup-768');
   await panel.getByRole('button', { name: 'Close chat' }).click();
   await expect(panel).toBeHidden();
+  expect(problems).toEqual([]);
+});
+
+// 2026-12-07: a reply while the buyer is on another page shows a red count
+// on "Need help?", and reading the chat clears it.
+test('a staff reply shows a red count on Need help until it is read', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const problems = await open(page, '/privacy-policy');
+  await page.getByRole('button', { name: 'Use necessary cookies' }).click();
+  const launcher = page.locator('.agn-support-launcher');
+  const count = launcher.locator('.agn-notification-count');
+  await expect(launcher).toBeVisible();
+  const before = Number((await count.count()) ? await count.textContent() : 0);
+  const list = (await staff('/support/conversations?status=all&limit=50')) as {
+    items: { id: string; subject: string }[];
+  };
+  const open1 = list.items.find((c) =>
+    c.subject.startsWith('Transferred ₦100,000 last night'),
+  );
+  if (!open1) throw Error('Missing fixture');
+  await staff(`/support/conversations/${open1.id}/messages`, {
+    text: 'Kelechi, the ₦100,000 is now in your wallet.',
+    idempotencyKey: randomUUID(),
+  });
+  // The badge checks when the page comes back into focus.
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(count).toHaveText(String(before + 1), { timeout: 30_000 });
+  await expect(launcher).toHaveAccessibleName(
+    `Open support chat, ${before + 1} new ${before + 1 === 1 ? 'reply' : 'replies'}`,
+  );
+  await shot(page, 'buyer-help-unread-1280');
+  await page.setViewportSize({ width: 360, height: 780 });
+  await shot(page, 'buyer-help-unread-360');
+  await page.setViewportSize({ width: 768, height: 1000 });
+  await shot(page, 'buyer-help-unread-768');
+  // Opening that chat reads it: the count drops by its replies.
+  await launcher.click();
+  const panel = page.getByRole('dialog', { name: 'GiddyDeal support chat' });
+  await panel
+    .getByRole('region', { name: 'Your conversations' })
+    .getByText(/Transferred ₦100,000 last night/)
+    .click();
+  await expect(
+    panel.getByText('Kelechi, the ₦100,000 is now in your wallet.'),
+  ).toBeVisible({ timeout: 20_000 });
+  await panel.getByRole('button', { name: 'Close chat' }).click();
+  await expect(count).toHaveCount(0, { timeout: 20_000 });
   expect(problems).toEqual([]);
 });
