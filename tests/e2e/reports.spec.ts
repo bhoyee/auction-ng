@@ -1,0 +1,281 @@
+import { test, expect, type Page } from '@playwright/test';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdir, readFile } from 'node:fs/promises';
+import { staffPermissionsFor } from '../../packages/shared/src/index';
+
+// Insights › Reports against the real staff API on a throwaway database
+// seeded with the owner's Sales mockup history. Only sign-in is synthetic.
+test.describe.configure({ mode: 'serial' });
+const staffUrl = process.env.STAFF_BROWSER_URL ?? 'http://localhost:3301';
+const shots = process.env.REPORTS_SCREENSHOTS;
+type Role = 'admin' | 'manager' | 'finance';
+type Session = { token: string; device: string; id: string };
+const names: Record<Role, string> = {
+  admin: 'Ada Okafor',
+  manager: 'Olumide Sanni',
+  finance: 'Ngozi Eze',
+};
+let backend: ChildProcess;
+let api = '';
+let sessions: Record<Role, Session>;
+
+test.beforeAll(async () => {
+  // Seeding a year of history (about 94,000 lots) takes a few minutes.
+  test.setTimeout(600_000);
+  backend = spawn(
+    process.execPath,
+    ['scripts/batches-test-server.mjs', 'tests/reports-server.ts'],
+    { cwd: process.cwd(), stdio: ['ignore', 'ignore', 'inherit', 'ipc'] },
+  );
+  await new Promise<void>((resolve, reject) => {
+    backend.once('exit', () => reject(new Error('Reports API exited.')));
+    backend.on('message', (message) => {
+      const m = message as {
+        ready?: boolean;
+        url: string;
+        sessions: typeof sessions;
+      };
+      if (!m.ready) return;
+      api = m.url;
+      sessions = m.sessions;
+      resolve();
+    });
+  });
+});
+test.afterAll(() => {
+  backend?.send({ command: 'stop' });
+});
+
+async function open(page: Page, path: string, role: Role = 'admin') {
+  const session = sessions[role];
+  const problems: string[] = [];
+  await page.route(/http:\/\/localhost:(4000|4400)\//, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const json = (body: unknown) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(body),
+      });
+    if (/^\/auth\/(staff\/)?refresh$/.test(url.pathname))
+      return json({
+        accessToken: session.token,
+        expiresInSeconds: 900,
+        user: {
+          id: session.id,
+          name: names[role],
+          role,
+          status: 'active',
+          email: 'staff@example.test',
+          emailVerified: true,
+          phone: null,
+          phoneVerified: false,
+          twoFactorEnabled: false,
+        },
+      });
+    if (url.pathname === '/staff/me')
+      return json({
+        name: names[role],
+        roleName: role,
+        permissions: staffPermissionsFor(role),
+      });
+    if (request.method() === 'OPTIONS')
+      return route.fulfill({
+        status: 204,
+        headers: {
+          'Access-Control-Allow-Origin': new URL(staffUrl).origin,
+          'Access-Control-Allow-Credentials': 'true',
+          'Access-Control-Allow-Headers': '*, authorization, x-device-id',
+          'Access-Control-Allow-Methods': 'GET, POST, PATCH',
+        },
+      });
+    const { host, origin, ...headers } = request.headers();
+    void host;
+    void origin;
+    const send = () =>
+      fetch(api + url.pathname + url.search, {
+        method: request.method(),
+        headers: {
+          ...headers,
+          authorization: `Bearer ${session.token}`,
+          'x-device-id': session.device,
+        },
+        body: request.postData() ?? undefined,
+      });
+    // A reused local connection can drop; every write has its own retry key.
+    const response = await send()
+      .catch(send)
+      .catch(() => null);
+    // The page can still be polling while the test ends.
+    if (!response) return route.abort().catch(() => undefined);
+    if (response.status >= 500)
+      problems.push(`${url.pathname} ${response.status}`);
+    await route
+      .fulfill({
+        status: response.status,
+        headers: {
+          'content-type': response.headers.get('content-type') ?? '',
+          'Access-Control-Allow-Origin': new URL(staffUrl).origin,
+          'Access-Control-Allow-Credentials': 'true',
+        },
+        body: Buffer.from(await response.arrayBuffer()),
+      })
+      .catch(() => undefined);
+  });
+  await page.goto(staffUrl + path);
+  return problems;
+}
+const shot = async (page: Page, name: string) => {
+  if (!shots) return;
+  await mkdir(shots, { recursive: true });
+  await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true });
+};
+/** What sticks out past the screen, so a failure names it. */
+const wide = (page: Page) =>
+  page.evaluate(() =>
+    document.documentElement.scrollWidth <= window.innerWidth
+      ? []
+      : Array.from(document.querySelectorAll('main *'))
+          .filter((e) => e.getBoundingClientRect().right > window.innerWidth)
+          .map((e) => `${e.tagName}.${e.className}`)
+          .slice(0, 20),
+  );
+const kpi = (page: Page, label: string) =>
+  page.locator('.lv-rep-kpi').filter({
+    has: page.locator(
+      `xpath=./span[starts-with(normalize-space(.), "${label}")]`,
+    ),
+  });
+
+test('Reports → Sales: mockup numbers, quarter vs period before, table, drill-down, export', async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  const problems = await open(page, '/reports');
+  await expect(
+    page.getByRole('heading', { name: 'Reports', level: 1 }),
+  ).toBeVisible({
+    timeout: 90_000,
+  });
+  const salesCard = page
+    .locator('.lv-rep-report-card')
+    .filter({ hasText: 'Sales' });
+  await expect(salesCard).toContainText('₦783.5M');
+  await expect(salesCard).toContainText('GMV, last 12 months');
+  await shot(page, 'admin-reports-1440');
+
+  await salesCard.click();
+  await expect(page).toHaveURL(/\/reports\/sales/);
+  await expect(
+    page.getByRole('heading', { name: 'Sales', level: 1 }),
+  ).toBeVisible();
+  await expect(kpi(page, 'GMV')).toContainText('₦783.5M');
+  await expect(kpi(page, 'GMV')).toContainText('vs year before');
+  await expect(kpi(page, 'Lots sold')).toContainText('51,781');
+  await expect(kpi(page, 'Lots sold')).toContainText('86.1% sell-through');
+  await expect(kpi(page, 'Average hammer')).toContainText('₦15,131');
+  await expect(kpi(page, 'Recovery rate')).toContainText('41.8%');
+  await expect(page.locator('.lv-rep-desc')).toContainText(
+    'by month · all locations · vs the year before · a sale counts on the day its lot closed (WAT)',
+  );
+  const categories = page
+    .locator('.lv-rep-card')
+    .filter({ hasText: 'By category' });
+  await expect(categories.locator('tbody tr')).toHaveCount(8);
+  await expect(categories.locator('tfoot')).toContainText('₦783.5M');
+  await expect(categories.locator('tfoot')).toContainText('51,781');
+  await expect(page.locator('.lv-rep-heat td').first()).toBeVisible();
+  await shot(page, 'admin-reports-sales-1440');
+
+  // Quarter compared with the period before: dashed comparison bars.
+  await page
+    .getByRole('group', { name: 'Period' })
+    .getByRole('button', { name: 'Quarter' })
+    .click();
+  await page
+    .locator('.lv-rep-pick')
+    .filter({ hasText: 'Compare' })
+    .locator('select')
+    .selectOption('prev_period');
+  await expect(page).toHaveURL(/period=quarter/);
+  await expect(page).toHaveURL(/compare=prev_period/);
+  await expect(page.locator('.lv-rep-desc')).toContainText('by week');
+  await expect(page.locator('.lv-rep-desc')).toContainText(
+    'vs the period before',
+  );
+  await expect(
+    page.locator('.lv-rep-plot path[stroke-dasharray]').first(),
+  ).toBeAttached();
+
+  // The same numbers as a table.
+  await page.getByRole('button', { name: 'View as table' }).first().click();
+  const chartTable = page.locator('.lv-rep-chart table');
+  await expect(chartTable).toBeVisible();
+  await expect(chartTable.locator('thead')).toContainText('Period before');
+  await page.getByRole('button', { name: 'View as chart' }).first().click();
+
+  // Drill into Phones: its own trend and top lots.
+  await categories.getByRole('button', { name: 'Phones', exact: true }).click();
+  const drill = page.locator('.lv-rep-drill');
+  await expect(drill).toContainText('Phones · GMV by week');
+  await expect(drill.locator('tbody tr')).toHaveCount(10);
+
+  // Export the category table as CSV.
+  const download = page.waitForEvent('download');
+  await categories.getByRole('button', { name: 'Export table' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(
+    /^giddydeal-sales-categories-.*\.csv$/,
+  );
+  const csv = await readFile((await file.path()) ?? '', 'utf8');
+  expect(csv).toContain('Phones');
+  expect(csv.split('\r\n')[0]).toContain('GMV (₦)');
+
+  // A shared link opens the same view.
+  const link = page.url();
+  await page.goto(link);
+  await expect(page.locator('.lv-rep-desc')).toContainText(
+    'vs the period before',
+  );
+  expect(problems).toEqual([]);
+});
+
+test('managers do not see the Finance report; layouts fit every width', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const problems = await open(page, '/reports', 'manager');
+  await expect(
+    page.getByRole('heading', { name: 'Reports', level: 1 }),
+  ).toBeVisible({
+    timeout: 90_000,
+  });
+  const nav = page.getByRole('navigation', { name: 'Reports' });
+  await expect(nav.getByRole('link', { name: 'Sales' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Finance' })).toHaveCount(0);
+  await page.goto(staffUrl + '/reports/finance');
+  await expect(page.getByText('You can’t open this report')).toBeVisible({
+    timeout: 60_000,
+  });
+  for (const width of [360, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(staffUrl + '/reports');
+    await expect(page.locator('.lv-rep-report-card').first()).toContainText(
+      '₦783.5M',
+      {
+        timeout: 60_000,
+      },
+    );
+    expect(await wide(page)).toEqual([]);
+    await shot(page, `admin-reports-${width}`);
+    await page.goto(staffUrl + '/reports/sales');
+    await expect(kpi(page, 'GMV')).toContainText('₦783.5M', {
+      timeout: 60_000,
+    });
+    expect(await wide(page)).toEqual([]);
+    await shot(page, `admin-reports-sales-${width}`);
+  }
+  expect(problems).toEqual([]);
+});

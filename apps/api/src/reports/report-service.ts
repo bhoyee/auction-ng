@@ -1,13 +1,11 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import {
-  averageKobo,
+  averageNaira,
   bucketLabel,
   bucketOf,
   canOpenReport,
   describeReport,
   fromLedgerKobo,
-  heatBlocks,
-  heatWeekdays,
   ratioPercent,
   reportBuckets,
   reportDrillSchema,
@@ -91,7 +89,7 @@ export function salesFigures(t: Totals) {
     sold,
     closed: n(t.closed),
     sellThrough: ratioPercent(sold, n(t.closed)),
-    averageHammer: averageKobo(gmv, sold),
+    averageHammer: averageNaira(gmv, sold),
     recovery: ratioPercent(gmv, n(t.retail)),
     bidsPerLot:
       t.closed > 0n ? Math.round((n(t.bids) / n(t.closed)) * 10) / 10 : null,
@@ -603,6 +601,26 @@ export class ReportService extends LotSetupBase {
   }
 }
 
+const dayNames = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+];
+const blockNames = [
+  'midnight–3am',
+  '3–6am',
+  '6–9am',
+  '9am–noon',
+  'noon–3pm',
+  '3–6pm',
+  '6–9pm',
+  '9pm–midnight',
+];
+const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 /** Average bids per lot in each weekday × block cell, plus a takeaway. */
 export function heatmap(
   rows: { weekday: number; block: number; closed: bigint; bids: bigint }[],
@@ -641,9 +659,9 @@ export function heatmap(
   });
   const top = best as { weekday: number; block: number; value: number } | null;
   const takeaway = top
-    ? `${heatWeekdays[top.weekday]} ${heatBlocks[top.block]} gets the most bids (${top.value} a lot).` +
+    ? `${dayNames[top.weekday]} ${blockNames[top.block]} gets the most bids (${top.value} a lot).` +
       (weakest !== null && weakest !== top.block
-        ? ` ${heatBlocks[weakest]} is the weakest time for a lot to end.`
+        ? ` ${capital(blockNames[weakest] ?? '')} is the weakest time for a lot to end.`
         : '')
     : null;
   return { cells, takeaway };

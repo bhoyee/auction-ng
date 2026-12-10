@@ -184,7 +184,7 @@ describe('report figures', () => {
     });
     expect(f.gmv).toBe(78_350_000_000);
     expect(f.sellThrough).toBe(86.1);
-    expect(f.averageHammer).toBe(1_513_103);
+    expect(f.averageHammer).toBe(1_513_100);
     expect(f.recovery).toBe(41.8);
     expect(f.bidsPerLot).toBe(5);
   });
@@ -219,7 +219,7 @@ describe('report figures', () => {
     expect(h.cells[0]?.[6]).toBe(7.5);
     expect(h.cells[3]?.[3]).toBeNull();
     expect(h.takeaway).toBe(
-      'Sat 9–12am gets the most bids (9.4 a lot). 3–6am is the weakest time for a lot to end.',
+      'Saturday 9pm–midnight gets the most bids (9.4 a lot). 3–6am is the weakest time for a lot to end.',
     );
   });
   it('the header sentence says what the report shows', () => {
@@ -288,6 +288,10 @@ describe('mockup history seed', () => {
     expect(sold.length).toBe(51781);
     expect(current.length).toBe(60141);
     expect(averageKobo(gmv, sold.length)).toBe(1_513_103);
+    expect(describeRange('2026-09-01', '2026-09-30')).toBe('Sep 2026');
+    expect(describeRange('2026-09-07', '2026-12-10')).toBe(
+      '7 Sep – 10 Dec 2026',
+    );
     // Dec 36 … Nov 98.6 (₦M), month by month in Lagos time.
     const byMonth = new Map<string, number>();
     for (const l of sold) {

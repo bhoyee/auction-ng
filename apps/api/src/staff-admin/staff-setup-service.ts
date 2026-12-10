@@ -460,6 +460,7 @@ export class StaffSetupService {
       buyers: 'buyers.read',
       fraud: 'risk.read',
       support: 'support.manage',
+      reports: 'reports.view',
       finance: 'finance.read',
       staff: 'staff.manage',
       audit: 'audit.read',
@@ -469,6 +470,7 @@ export class StaffSetupService {
     // the company details, or only Refunds and payouts.
     const partial: Partial<Record<typeof v.page, StaffPermission[]>> = {
       invoices: ['pickup.manage'],
+      reports: ['finance.read', 'support.lead'],
       finance: [
         'company.manage',
         'refunds.manage',

@@ -107,7 +107,7 @@ describe('Sales report', () => {
     expect(k.gmv?.value).toBe(78_350_000_000);
     expect(k.lotsSold?.value).toBe(51781);
     expect(k.lotsSold?.note).toBe('86.1% sell-through');
-    expect(k.averageHammer?.value).toBe(1_513_103);
+    expect(k.averageHammer?.value).toBe(1_513_100);
     expect(k.recoveryRate?.value).toBe(41.8);
     expect(k.gmv?.previous).toBe(41_460_000_000);
     expect(r.description).toMatch(
@@ -129,7 +129,7 @@ describe('Sales report', () => {
     expect(categories?.rows[0]?.cells).toMatchObject({
       gmv: 19_480_000_000,
       sold: 10754,
-      averageHammer: 1_811_419,
+      averageHammer: 1_811_400,
     });
     expect(Math.round(Number(categories?.rows[0]?.cells.sellThrough))).toBe(91);
     const locations = r.tables.find((t) => t.id === 'locations');

@@ -223,29 +223,43 @@ export function reportBuckets(from: string, to: string, group: ReportGroup) {
   return out;
 }
 
-const fmt = (options: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', ...options });
-const monthYear = fmt({ month: 'short', year: 'numeric' });
-const dayMonthYear = fmt({ day: 'numeric', month: 'short', year: 'numeric' });
-const dayMonth = fmt({ day: 'numeric', month: 'short' });
-const monthOnly = fmt({ month: 'short' });
-const asDate = (d: string) => new Date(d + 'T00:00:00Z');
+// Month names written out here so every browser shows "Sep", not "Sept".
+const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+const monthName = (d: string) => MONTHS[Number(d.slice(5, 7)) - 1] ?? d;
+const monthYear = { format: (d: string) => `${monthName(d)} ${d.slice(0, 4)}` };
+const dayMonth = {
+  format: (d: string) => `${Number(d.slice(8, 10))} ${monthName(d)}`,
+};
+const dayMonthYear = {
+  format: (d: string) => `${dayMonth.format(d)} ${d.slice(0, 4)}`,
+};
 
 /** "Dec 2025 – Nov 2026" or "1 Oct – 10 Dec 2026". */
 export function describeRange(from: string, to: string) {
   if (isMonthAligned(from, to))
     return from.slice(0, 7) === to.slice(0, 7)
-      ? monthYear.format(asDate(from))
-      : `${monthYear.format(asDate(from))} – ${monthYear.format(asDate(to))}`;
+      ? monthYear.format(from)
+      : `${monthYear.format(from)} – ${monthYear.format(to)}`;
   return from.slice(0, 4) === to.slice(0, 4)
-    ? `${dayMonth.format(asDate(from))} – ${dayMonthYear.format(asDate(to))}`
-    : `${dayMonthYear.format(asDate(from))} – ${dayMonthYear.format(asDate(to))}`;
+    ? `${dayMonth.format(from)} – ${dayMonthYear.format(to)}`
+    : `${dayMonthYear.format(from)} – ${dayMonthYear.format(to)}`;
 }
 /** Short label for a bucket on a chart axis. */
 export function bucketLabel(start: string, group: ReportGroup) {
-  return group === 'month'
-    ? monthOnly.format(asDate(start))
-    : dayMonth.format(asDate(start));
+  return group === 'month' ? monthName(start) : dayMonth.format(start);
 }
 
 // "When lots get the most bids": eight 3-hour blocks of the Lagos day.
@@ -300,6 +314,10 @@ export function compactNaira(kobo: number) {
 /** Share as a percentage with one decimal, or null when there is no base. */
 export function ratioPercent(part: number, whole: number) {
   return whole > 0 ? Math.round((part / whole) * 1000) / 10 : null;
+}
+/** Average to the whole naira (round half up), in kobo; null when empty. */
+export function averageNaira(totalKobo: number, count: number) {
+  return count > 0 ? Math.floor(totalKobo / count / 100 + 0.5) * 100 : null;
 }
 /** Whole-kobo average (round half up), or null when nothing was counted. */
 export function averageKobo(total: number, count: number) {

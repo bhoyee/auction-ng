@@ -65,6 +65,7 @@ import { BidReview } from './bid-review';
 import { CheckInBuyer } from './check-in-buyer';
 import type { PickupVisit } from '@auction-ng/shared/pickup-visit-schemas';
 import { SupportArea } from './support/support-area';
+import { ReportsArea } from './reports/reports-area';
 import { StaffNotificationBell } from '@auction-ng/ui/web/staff-notification-bell';
 import { connectStaffActivity } from '@auction-ng/api-client/staff-admin';
 import { WalletControlsSettings } from './wallet-controls';
@@ -215,6 +216,7 @@ type Props = {
   onSecurity: () => void;
 };
 const descriptions: Record<StaffSection, string> = {
+  reports: 'Reports with filters, comparisons and exports.',
   invoices: 'What buyers paid, refunds and pickups.',
   batches: 'Stock you bought, what it cost and how much has come back.',
   overview: 'A clear view of today’s auctions, sales and warehouse work.',
@@ -466,6 +468,11 @@ export function AdminDashboard({
       window.dispatchEvent(new PopStateEvent('popstate'));
       return;
     }
+    if (next === 'reports') {
+      history.pushState(null, '', '/reports');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      return;
+    }
     if (next === 'inventory') {
       // Lots has its own pages (/lots, /lots/new, /lots/:id); tell an open
       // Lots area to go back to the list.
@@ -669,6 +676,8 @@ export function AdminDashboard({
       setSection('batches');
     else if (window.location.pathname.startsWith('/buyers'))
       setSection('buyers');
+    else if (window.location.pathname.startsWith('/reports'))
+      setSection('reports');
     else if (window.location.pathname.startsWith('/finance/wallets/')) {
       setSection('finance');
       setTab('wallet');
@@ -1058,6 +1067,8 @@ export function AdminDashboard({
         section !== 'invoices' &&
         // Support has its own Inbox and All tickets headings (2026-12-05).
         section !== 'support' &&
+        // Each report has its own heading (2026-12-10).
+        section !== 'reports' &&
         // Wallets and ledger, the wallet page, Refunds and payouts and
         // Reconciliation have their own headings.
         !(
@@ -1347,6 +1358,24 @@ export function AdminDashboard({
           online={online}
         />
       )}
+      {section === 'reports' &&
+        access.data &&
+        staffSectionAllowed(
+          {
+            permission: 'reports.view',
+            alsoPermission: ['finance.read', 'support.lead'],
+          },
+          access.data.permissions,
+        ) && (
+          <ReportsArea
+            key={owner}
+            apiUrl={apiUrl}
+            accessToken={session.accessToken}
+            deviceId={deviceId}
+            online={online}
+            permissions={access.data.permissions}
+          />
+        )}
       {section === 'fraud' && can('risk.read') && (
         <FraudRisk
           credentials={credentials}

@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  BarChart3,
   LayoutDashboard,
   Activity,
   Package,
@@ -50,6 +51,7 @@ const icons = {
   categories: Tags,
   centres: Building2,
   'lot-setup': Tags,
+  reports: BarChart3,
 };
 export type StaffSection = keyof typeof icons;
 export type StaffQuickResult = {
@@ -127,6 +129,13 @@ export const staffNavigation: {
   { id: 'buyers', label: 'Buyers', permission: 'buyers.read' },
   { id: 'fraud', label: 'Fraud and risk', permission: 'risk.read' },
   { id: 'support', label: 'Customer support', permission: 'support.manage' },
+  {
+    id: 'reports',
+    label: 'Reports',
+    permission: 'reports.view',
+    // Finance opens the Finance report; support leads the Support report.
+    alsoPermission: ['finance.read', 'support.lead'],
+  },
   {
     id: 'finance',
     label: 'Finance',

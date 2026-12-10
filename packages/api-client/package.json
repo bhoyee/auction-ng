@@ -59,6 +59,7 @@
     "./email-groups": "./src/email-groups.ts",
     "./expenses": "./src/expenses.ts",
     "./finance": "./src/finance.ts",
+    "./reports": "./src/reports.ts",
     "./reconciliation": "./src/reconciliation.ts",
     "./refunds-payouts": "./src/refunds-payouts.ts",
     "./support-tickets": "./src/support-tickets.ts",

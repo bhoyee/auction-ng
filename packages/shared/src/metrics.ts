@@ -125,7 +125,8 @@ export const reportMetrics = {
   sellThrough: overviewMetrics.sellThrough,
   averageHammer: {
     label: 'Average hammer',
-    definition: 'GMV divided by lots sold in the selected period.',
+    definition:
+      'GMV divided by lots sold in the selected period, to the nearest naira.',
     format: 'money',
     good: 'up',
   },
