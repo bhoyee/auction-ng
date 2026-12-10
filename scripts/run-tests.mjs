@@ -64,6 +64,7 @@ const batchesDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const invoicesDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const unlockDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const supportTicketsDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
+const reportsDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 if (!/^auction_ng_test_[a-f0-9]{16}$/.test(databaseName))
   throw new Error('Invalid test database name.');
 const pool = new pg.Pool({
@@ -113,6 +114,7 @@ try {
   await pool.query(`CREATE DATABASE "${invoicesDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${unlockDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${supportTicketsDatabaseName}"`);
+  await pool.query(`CREATE DATABASE "${reportsDatabaseName}"`);
 } finally {
   await pool.end();
 }
@@ -180,11 +182,13 @@ const unlockUrl = new URL(adminUrl);
 // Support tickets route waiting chats to online agents, so they must not
 // share a database with the older support suite.
 const supportTicketsUrl = new URL(adminUrl);
+const reportsUrl = new URL(adminUrl);
 lotsAdminUrl.pathname = `/${lotsAdminDatabaseName}`;
 batchesUrl.pathname = `/${batchesDatabaseName}`;
 invoicesUrl.pathname = `/${invoicesDatabaseName}`;
 unlockUrl.pathname = `/${unlockDatabaseName}`;
 supportTicketsUrl.pathname = `/${supportTicketsDatabaseName}`;
+reportsUrl.pathname = `/${reportsDatabaseName}`;
 staffSetupUrl.pathname = `/${staffSetupDatabaseName}`;
 watchLaunchUrl.pathname = `/${watchLaunchDatabaseName}`;
 staffActivityUrl.pathname = `/${staffActivityDatabaseName}`;
@@ -249,6 +253,7 @@ const env = {
   INVOICES_TEST_DATABASE_URL: invoicesUrl.href,
   UNLOCK_TEST_DATABASE_URL: unlockUrl.href,
   SUPPORT_TICKETS_TEST_DATABASE_URL: supportTicketsUrl.href,
+  REPORTS_TEST_DATABASE_URL: reportsUrl.href,
   SEARCH_SYNC_TOKEN: randomBytes(32).toString('hex'),
   NODE_ENV: 'test',
   AUTH_MODE: 'local',
@@ -337,6 +342,7 @@ for (const url of [
   invoicesUrl,
   unlockUrl,
   supportTicketsUrl,
+  reportsUrl,
   staffAdminUrl,
   staffIdleUrl,
   buyerIdleUrl,

@@ -79,6 +79,12 @@ export const STAFF_PERMISSIONS = [
   // Support team lead (tickets, 2026-12-05): assign and transfer tickets,
   // bulk actions and support settings. Ops managers and admins by default.
   'support.lead',
+  // Insights › Reports (2026-12-10): Sales, Auctions, Inventory, Buyers and
+  // Operations. Finance also needs finance.read; Support needs support.lead.
+  'reports.view',
+  // Scheduled email reports and the custom export builder. Admins only by
+  // default; an admin can give it to any role or staff member.
+  'reports.manage',
 ] as const;
 export type StaffPermission = (typeof STAFF_PERMISSIONS)[number];
 const staff = ['admin', 'manager', 'intake', 'warehouse', 'finance', 'support'];
@@ -107,6 +113,7 @@ const defaults: Record<string, readonly StaffPermission[]> = {
     'wallets.read',
     'support.manage',
     'support.lead',
+    'reports.view',
   ],
   support: [
     'dashboard.view',
@@ -142,6 +149,7 @@ const defaults: Record<string, readonly StaffPermission[]> = {
     'expenses.record',
     'wallets.read',
     'wallets.freeze',
+    'reports.view',
   ],
 };
 export function staffPermissionsFor(

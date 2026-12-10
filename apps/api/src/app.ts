@@ -121,6 +121,8 @@ import { ExpenseController } from './expenses/expense-controller';
 import { ExpenseService } from './expenses/expense-service';
 import { FinanceOverviewController } from './finance/finance-overview-controller';
 import { FinanceOverviewService } from './finance/finance-overview-service';
+import { ReportController } from './reports/report-controller';
+import { ReportService } from './reports/report-service';
 import {
   LedgerMaintenanceController,
   WalletLedgerController,
@@ -317,6 +319,7 @@ export async function createApi(
       DiskCheckController,
       ExpenseController,
       FinanceOverviewController,
+      ReportController,
       WalletLedgerController,
       WalletPageController,
       LedgerMaintenanceController,
@@ -390,6 +393,11 @@ export async function createApi(
       {
         provide: FinanceOverviewService,
         useFactory: (s: StaffAdminService) => new FinanceOverviewService(s),
+        inject: [StaffAdminService],
+      },
+      {
+        provide: ReportService,
+        useFactory: (s: StaffAdminService) => new ReportService(s),
         inject: [StaffAdminService],
       },
       {
