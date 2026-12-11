@@ -370,7 +370,12 @@ test('Export Excel from Sales, then build a custom CSV export', async ({
   await expect(menu.getByRole('menuitem')).toHaveCount(2 + 1 + 2);
   await shot(page, 'admin-reports-export-menu-1440');
   await menu.getByRole('menuitem', { name: /Excel/ }).click();
-  await expect(page.getByText(/Preparing Sales report · Excel/)).toBeVisible();
+  // A fast worker can finish before the "Preparing" toast is seen.
+  await expect(
+    page.getByText(
+      /Preparing Sales report · Excel|Sales report · Excel is ready\./,
+    ),
+  ).toBeVisible();
   await expect(page.getByText('Sales report · Excel is ready.')).toBeVisible({
     timeout: 60_000,
   });
