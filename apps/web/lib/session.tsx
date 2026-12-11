@@ -13,7 +13,7 @@ import {
 // and a lazy copy here made each of their chunks bundle its own duplicate.
 import { ApiError, createAuthClient } from '@auction-ng/api-client/auth';
 import BuyerInactivity from './buyer-inactivity';
-import { createSessionRenewal } from './session-renewal';
+import { createSessionRenewal, sessionCheckFailed } from './session-renewal';
 import { SESSION_HINT_KEY } from './session-hint';
 import type { Profile, TokenResponse } from '@auction-ng/shared';
 
@@ -24,6 +24,9 @@ export const realtimeUrl =
 type Session = {
   tokens: TokenResponse | null;
   ready: boolean;
+  /** The session check failed, so we don't know who this is yet. */
+  unchecked: boolean;
+  retryCheck: () => void;
   deviceId: string;
   setTokens: (tokens: TokenResponse | null) => void;
   updateUser: (user: Profile) => void;
@@ -37,6 +40,7 @@ export function BuyerSession({ children }: { children: ReactNode }) {
   const [tokens, update] = useState<TokenResponse | null>(null);
   const [deviceId, setDeviceId] = useState('');
   const [ready, setReady] = useState(false);
+  const [checkFailed, setCheckFailed] = useState(false);
   const [expired, setExpired] = useState(false);
   const [logoutPending, setLogoutPending] = useState(false);
   const signingOut = useRef(false);
@@ -230,7 +234,9 @@ export function BuyerSession({ children }: { children: ReactNode }) {
       return renewSession();
     };
     void refresh()
-      .catch(() => {})
+      .catch((cause: unknown) => {
+        if (active) setCheckFailed(sessionCheckFailed(cause));
+      })
       .finally(() => {
         if (active) setReady(true);
       });
@@ -239,10 +245,34 @@ export function BuyerSession({ children }: { children: ReactNode }) {
     };
   }, [setTokens, renewSession]);
   const signedIn = Boolean(tokens);
+  const unchecked = checkFailed && !signedIn;
+  const retryCheck = useCallback(() => {
+    setReady(false);
+    void renewSession()
+      .then(() => setCheckFailed(false))
+      .catch((cause: unknown) => setCheckFailed(sessionCheckFailed(cause)))
+      .finally(() => setReady(true));
+  }, [renewSession]);
+  useEffect(() => {
+    // Recover quietly: a short network drop shouldn't need a tap.
+    if (!unchecked || !ready) return;
+    const retry = () => {
+      if (navigator.onLine)
+        void renewSession()
+          .then(() => setCheckFailed(false))
+          .catch((cause: unknown) => setCheckFailed(sessionCheckFailed(cause)));
+    };
+    const timer = setInterval(retry, 30_000);
+    window.addEventListener('online', retry);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('online', retry);
+    };
+  }, [unchecked, ready, renewSession]);
   useEffect(() => {
     // Remember on this device whether a buyer is signed in, so the layout can
     // hide guest-only sections before first paint (see SESSION_HINT_SCRIPT).
-    if (!ready) return;
+    if (!ready || unchecked) return;
     try {
       if (signedIn) localStorage.setItem(SESSION_HINT_KEY, '1');
       else localStorage.removeItem(SESSION_HINT_KEY);
@@ -251,7 +281,7 @@ export function BuyerSession({ children }: { children: ReactNode }) {
     }
     if (signedIn) document.documentElement.dataset.buyerSession = 'signed-in';
     else delete document.documentElement.dataset.buyerSession;
-  }, [ready, signedIn]);
+  }, [ready, unchecked, signedIn]);
   const accessToken = tokens?.accessToken;
   const expiresInSeconds = tokens?.expiresInSeconds;
   useEffect(() => {
@@ -294,6 +324,8 @@ export function BuyerSession({ children }: { children: ReactNode }) {
       value={{
         tokens,
         ready,
+        unchecked,
+        retryCheck,
         deviceId,
         setTokens,
         updateUser,

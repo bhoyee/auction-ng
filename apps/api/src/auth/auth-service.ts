@@ -32,6 +32,7 @@ import {
   staffSessionRules,
   staffSessionStateSchema,
   buyerSessionRules,
+  sessionRefreshLimits,
   buyerSessionStateSchema,
   type staffSignInSchema,
   type staffRecoveryStartSchema,
@@ -1193,9 +1194,22 @@ export class AuthService {
     staff = false,
   ): Promise<SessionTokens> {
     if (!staff) this.enabled();
-    await this.rate('refresh-ip', ip, 60);
+    // Visitors who never signed in ask on every page load. Answer them before
+    // counting, so they can't use up the allowance of buyers on their network.
     if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token))
       throw new UnauthorizedException('Sign in again.');
+    const known = await this.db.authSession.findUnique({
+      where: { refreshHash: this.digest(token) },
+      select: { familyId: true },
+    });
+    // Per sign-in first: one runaway tab stops itself, not its whole network.
+    if (known)
+      await this.rate(
+        'refresh-session',
+        known.familyId,
+        sessionRefreshLimits.session,
+      );
+    await this.rate('refresh-ip', ip, sessionRefreshLimits.ip);
     const result = await this.db.$transaction(async (tx) => {
       const hash = this.digest(token);
       const found = await tx.authSession.findUnique({

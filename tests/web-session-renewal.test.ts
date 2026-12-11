@@ -1,5 +1,9 @@
 import { expect, it, vi } from 'vitest';
-import { createSessionRenewal } from '../apps/web/lib/session-renewal';
+import { ApiError } from '../packages/api-client/src/auth';
+import {
+  createSessionRenewal,
+  sessionCheckFailed,
+} from '../apps/web/lib/session-renewal';
 import type { TokenResponse } from '../packages/shared/src/auth-session-schemas';
 
 const token = (accessToken: string): TokenResponse => ({
@@ -144,4 +148,11 @@ it('rechecks the session after waiting for the browser refresh lock', async () =
   unlock?.();
   expect((await pending)?.accessToken).toBe('latest');
   expect(refresh).not.toHaveBeenCalled();
+});
+it('treats only a refused session as signed out, not a busy or unreachable server', () => {
+  for (const status of [401, 403])
+    expect(sessionCheckFailed(new ApiError(status))).toBe(false);
+  for (const status of [429, 500, 502, 503])
+    expect(sessionCheckFailed(new ApiError(status))).toBe(true);
+  expect(sessionCheckFailed(new TypeError('Failed to fetch'))).toBe(true);
 });

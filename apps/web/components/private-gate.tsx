@@ -3,6 +3,7 @@ import { useEffect, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { BuyerLink, BuyerSkeleton } from '@auction-ng/ui/web/buyer';
 import { BuyerPage } from '@auction-ng/ui/web/buyer-page';
+import { ErrorState } from '@auction-ng/ui/web/error-state';
 import { EmptyState } from '@auction-ng/ui/web/empty-state';
 import { useBuyer } from '../lib/session';
 
@@ -13,18 +14,30 @@ export function PrivateGate({
   title: string;
   children: ReactNode;
 }) {
-  const { tokens, ready } = useBuyer();
+  const { tokens, ready, unchecked, retryCheck } = useBuyer();
   const router = useRouter();
   const pathname = usePathname();
   useEffect(() => {
-    if (ready && !tokens && pathname !== '/sign-in' && pathname !== '/sign-up')
+    if (
+      ready &&
+      !unchecked &&
+      !tokens &&
+      pathname !== '/sign-in' &&
+      pathname !== '/sign-up'
+    )
       router.replace(
         `/sign-in?${new URLSearchParams({ next: pathname + window.location.search })}`,
       );
-  }, [ready, tokens, router, pathname]);
+  }, [ready, unchecked, tokens, router, pathname]);
   return !ready ? (
     <BuyerPage narrow title={title}>
       <BuyerSkeleton />
+    </BuyerPage>
+  ) : unchecked ? (
+    <BuyerPage narrow title={title}>
+      <ErrorState title="We could not check your sign-in" onRetry={retryCheck}>
+        Check your connection and try again in a moment.
+      </ErrorState>
     </BuyerPage>
   ) : !tokens ? (
     <BuyerPage narrow title={title}>

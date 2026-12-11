@@ -1,4 +1,12 @@
+import { ApiError } from '@auction-ng/api-client/auth';
 import type { TokenResponse } from '@auction-ng/shared';
+
+/**
+ * True when the check itself failed (busy, server trouble, no network), which
+ * says nothing about whether the buyer is signed in.
+ */
+export const sessionCheckFailed = (cause: unknown) =>
+  !(cause instanceof ApiError) || cause.status === 429 || cause.status >= 500;
 
 // One renewal serves concurrent readers. Version fencing prevents a late response
 // from restoring a signed-out account or replacing a newer same-origin tab update.
