@@ -5,6 +5,9 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { Readable } from 'node:stream';
 import { imageRules } from '@auction-ng/shared';
 import { LocalImageStore } from './local-image-store';
 
@@ -12,6 +15,10 @@ export interface ImageStore {
   writePrivate?(key: string, body: Buffer): Promise<void>;
   /** Removes a private file; a missing file is not an error. */
   deletePrivate?(key: string): Promise<void>;
+  /** Streams a large private file from disk (report exports). */
+  writePrivateFile?(key: string, filePath: string): Promise<void>;
+  /** Opens a private file of any size for streaming (report exports). */
+  openPrivate?(key: string): Promise<{ body: Readable; size: number }>;
   presign(
     key: string,
     contentType: string,
@@ -114,6 +121,41 @@ export class R2ImageStore implements ImageStore {
       }),
       { abortSignal: AbortSignal.timeout(10000) },
     );
+  }
+  async writePrivateFile(key: string, filePath: string) {
+    const { size } = await stat(filePath);
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.options.uploadBucket,
+        Key: key,
+        Body: createReadStream(filePath),
+        ContentLength: size,
+        ContentType: 'application/octet-stream',
+        CacheControl: 'no-store',
+      }),
+      // A million-row export is a few hundred megabytes.
+      { abortSignal: AbortSignal.timeout(600000) },
+    );
+  }
+  async openPrivate(key: string) {
+    const object = await this.client.send(
+      new GetObjectCommand({ Bucket: this.options.uploadBucket, Key: key }),
+      { abortSignal: AbortSignal.timeout(600000) },
+    );
+    if (!object.Body || object.ContentLength === undefined)
+      throw new Error('Missing file.');
+    const body = object.Body;
+    return {
+      body:
+        body instanceof Readable
+          ? body
+          : Readable.fromWeb(
+              body.transformToWebStream() as Parameters<
+                typeof Readable.fromWeb
+              >[0],
+            ),
+      size: object.ContentLength,
+    };
   }
   async deletePrivate(key: string) {
     // S3 and R2 answer a missing key with success too.

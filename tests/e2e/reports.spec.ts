@@ -116,6 +116,13 @@ async function open(page: Page, path: string, role: Role = 'admin') {
         status: response.status,
         headers: {
           'content-type': response.headers.get('content-type') ?? '',
+          // Export files arrive as downloads.
+          ...(response.headers.get('content-disposition')
+            ? {
+                'content-disposition':
+                  response.headers.get('content-disposition') ?? '',
+              }
+            : {}),
           'Access-Control-Allow-Origin': new URL(staffUrl).origin,
           'Access-Control-Allow-Credentials': 'true',
         },
@@ -342,5 +349,116 @@ test('the other six reports open with their own cards, filters and tables', asyn
       .filter({ hasText: 'Batch recovery' })
       .locator('tbody tr'),
   ).toHaveCount(3);
+  expect(problems).toEqual([]);
+});
+
+// Reports part 3 (2026-12-11): report files in the background and the
+// custom export builder.
+test('Export Excel from Sales, then build a custom CSV export', async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  const problems = await open(page, '/reports/sales');
+  await expect(kpi(page, 'GMV')).toContainText('₦783.5M', { timeout: 90_000 });
+  const exportButton = page.getByRole('button', {
+    name: 'Export',
+    exact: true,
+  });
+  await exportButton.click();
+  const menu = page.getByRole('menu', { name: 'Export' });
+  await expect(menu.getByRole('menuitem')).toHaveCount(2 + 1 + 2);
+  await shot(page, 'admin-reports-export-menu-1440');
+  await menu.getByRole('menuitem', { name: /Excel/ }).click();
+  // A fast worker can finish before the "Preparing" toast is seen.
+  await expect(
+    page.getByText(
+      /Preparing Sales report · Excel|Sales report · Excel is ready\./,
+    ),
+  ).toBeVisible();
+  await expect(page.getByText('Sales report · Excel is ready.')).toBeVisible({
+    timeout: 60_000,
+  });
+  await shot(page, 'admin-reports-export-ready-1440');
+  const excel = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download', exact: true }).click();
+  const workbook = await excel;
+  expect(workbook.suggestedFilename()).toMatch(
+    /^sales-report-\d{4}-\d{2}-\d{2}-to-\d{4}-\d{2}-\d{2}\.xlsx$/,
+  );
+  const bytes = await readFile((await workbook.path()) ?? '');
+  // An .xlsx is a zip file.
+  expect(bytes.subarray(0, 2).toString()).toBe('PK');
+
+  // The overview lists it, and opens the builder.
+  await page.goto(staffUrl + '/reports');
+  const list = page.locator('.lv-rep-card').filter({ hasText: 'Your exports' });
+  await expect(list.locator('tbody tr').first()).toContainText(
+    'Sales report · Excel',
+    { timeout: 60_000 },
+  );
+  await expect(list.locator('tbody tr').first()).toContainText('Ready');
+  await expect(page.locator('.lv-rep-custom-card')).toBeVisible();
+  await page.getByRole('button', { name: 'Build an export' }).first().click();
+  await expect(page).toHaveURL(/\/reports\/export$/);
+  await expect(
+    page.getByRole('heading', { name: 'Custom export', level: 1 }),
+  ).toBeVisible({ timeout: 60_000 });
+  await page.getByLabel('Data').selectOption('lots');
+  await page.getByRole('button', { name: 'Preview first 50 rows' }).click();
+  const preview = page.locator('section[aria-labelledby="lv-rep-preview"]');
+  await expect(preview.locator('tbody tr')).toHaveCount(50, {
+    timeout: 60_000,
+  });
+  await expect(preview).toContainText('the file has more');
+  await shot(page, 'admin-reports-builder-1440');
+  await page.getByRole('button', { name: 'Download CSV' }).click();
+  await expect(page.getByText(/^Lots .* · CSV is ready\./)).toBeVisible({
+    timeout: 120_000,
+  });
+  const csvDownload = page.waitForEvent('download');
+  await page
+    .getByRole('button', { name: 'Download', exact: true })
+    .first()
+    .click();
+  const csvFile = await csvDownload;
+  expect(csvFile.suggestedFilename()).toMatch(/^lots-.*\.csv$/);
+  const csv = await readFile((await csvFile.path()) ?? '', 'utf8');
+  expect(csv.trimStart().split('\n')[0]).toBe(
+    'Lot,Title,Category,Location,Status,Hammer (₦),Ends',
+  );
+  for (const width of [1280, 768, 360]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto(staffUrl + '/reports/export');
+    await expect(page.getByLabel('Data')).toBeVisible({ timeout: 60_000 });
+    await shot(page, `admin-reports-builder-${width}`);
+    expect(await wide(page), `builder at ${width}`).toEqual([]);
+    await page.goto(staffUrl + '/reports/sales');
+    await expect(kpi(page, 'GMV')).toBeVisible({ timeout: 60_000 });
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await expect(page.getByRole('menu', { name: 'Export' })).toBeVisible();
+    expect(await wide(page), `export menu at ${width}`).toEqual([]);
+    await shot(page, `admin-reports-export-menu-${width}`);
+  }
+  expect(problems).toEqual([]);
+});
+
+test('without reports.manage there is no builder', async ({ page }) => {
+  test.setTimeout(120_000);
+  const problems = await open(page, '/reports', 'manager');
+  await expect(
+    page.getByRole('heading', { name: 'Reports', level: 1 }),
+  ).toBeVisible({ timeout: 90_000 });
+  await expect(page.locator('.lv-rep-report-card').first()).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(
+    page.getByRole('button', { name: 'Build an export' }),
+  ).toHaveCount(0);
+  await expect(page.locator('.lv-rep-custom-card')).toHaveCount(0);
+  await page.goto(staffUrl + '/reports/export');
+  await expect(page.getByText('You can’t build exports')).toBeVisible({
+    timeout: 60_000,
+  });
   expect(problems).toEqual([]);
 });

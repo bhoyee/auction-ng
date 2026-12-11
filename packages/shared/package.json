@@ -82,6 +82,7 @@
     "./expenses": "./src/expenses.ts",
     "./finance-overview": "./src/finance-overview.ts",
     "./reports": "./src/reports.ts",
+    "./report-exports": "./src/report-exports.ts",
     "./reconciliation": "./src/reconciliation.ts",
     "./ledger-explorer": "./src/ledger-explorer.ts"
   },

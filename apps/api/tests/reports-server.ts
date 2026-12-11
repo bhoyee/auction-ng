@@ -2,7 +2,12 @@
 // Insights › Reports browser tests: the mockup's Sales history on a
 // throwaway database, read through the real staff API.
 import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { createApi } from '../src/app';
+import { LocalImageStore } from '../src/catalogue/local-image-store';
+import { ReportExportService } from '../src/reports/exports/export-service';
 import { LedgerService } from '../src/ledger/ledger-service';
 import { OverviewMaintenance } from '../src/staff-admin/overview-maintenance';
 import { encryptPii, hashPii } from '../src/security/pii';
@@ -22,6 +27,11 @@ async function main() {
     mode: 'local',
     origins: ['http://localhost:3301'],
     emailProvider: { async sendCode() {} },
+    // Export files go to a throwaway folder (Reports part 3).
+    imageStore: new LocalImageStore(
+      await mkdtemp(path.join(tmpdir(), 'giddydeal-report-files-')),
+      'http://localhost',
+    ),
   });
   await app.listen(0, '127.0.0.1');
   const ledger = new LedgerService(url);
@@ -65,6 +75,17 @@ async function main() {
   await seedReportHistory(ledger);
   await seedReportFixtures(ledger, [sessions.admin.id, sessions.manager.id]);
   await new OverviewMaintenance(ledger).refresh(true);
+  // Stands in for the worker: make queued export files every second.
+  const exportsService = app.get(ReportExportService);
+  let running = false;
+  setInterval(() => {
+    if (running) return;
+    running = true;
+    exportsService
+      .run()
+      .catch((error: unknown) => console.error(error))
+      .finally(() => (running = false));
+  }, 1000);
   process.on('message', (message: { command: string }) => {
     if (message.command === 'stop') process.exit();
   });

@@ -84,6 +84,7 @@ model User {
   helpArticlesCreated HelpArticle[] @relation("HelpArticleCreator")
   helpArticlesUpdated HelpArticle[] @relation("HelpArticleEditor")
   supportAssistantFlowEdits SupportAssistantFlow[] @relation("SupportAssistantFlowEditor")
+  reportExportJobs ReportExportJob[]
   expensesRecorded Expense[] @relation("ExpenseRecorder")
   expensesDecided Expense[] @relation("ExpenseDecider")
   expensesVoided Expense[] @relation("ExpenseVoider")
@@ -2865,4 +2866,36 @@ model SupportAssistantFlow {
   updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
 
   @@map("support_assistant_flows")
+}
+
+// Insights › Reports exports (2026-12-11): background report files and
+// custom exports. The file lives in private storage for 7 days.
+model ReportExportJob {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  requestedById  String    @map("requested_by_id") @db.Uuid
+  requestedBy    User      @relation(fields: [requestedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  idempotencyKey String    @map("idempotency_key") @db.Uuid
+  kind           String    @db.VarChar(12)
+  format         String    @db.VarChar(8)
+  title          String    @db.VarChar(160)
+  spec           Json
+  status         String    @default("queued") @db.VarChar(12)
+  attempts       Int       @default(0)
+  lockedUntil    DateTime? @map("locked_until") @db.Timestamptz(3)
+  rowCount       Int?      @map("row_count")
+  byteSize       Int?      @map("byte_size")
+  truncated      Boolean   @default(false)
+  madeWith       String[]  @default([]) @map("made_with")
+  fileKey        String?   @map("file_key") @db.VarChar(200)
+  fileName       String?   @map("file_name") @db.VarChar(160)
+  error          String?   @db.VarChar(240)
+  expiresAt      DateTime? @map("expires_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  finishedAt     DateTime? @map("finished_at") @db.Timestamptz(3)
+
+  @@unique([requestedById, idempotencyKey], map: "report_export_jobs_request_key")
+  @@index([status, createdAt, id], map: "report_export_jobs_queue_idx")
+  @@index([requestedById, createdAt(sort: Desc), id], map: "report_export_jobs_owner_idx")
+  @@index([expiresAt], map: "report_export_jobs_expiry_idx")
+  @@map("report_export_jobs")
 }

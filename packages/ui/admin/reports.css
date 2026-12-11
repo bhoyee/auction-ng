@@ -373,6 +373,8 @@
 
 /* Tables */
 .lv-rep-scroll {
+  /* Positioned, so hidden labels inside stay inside the scroll box. */
+  position: relative;
   overflow-x: auto;
   min-width: 0;
 }
@@ -728,5 +730,317 @@
   }
   .lv-rep-controls .lv-fin-periods button {
     white-space: nowrap;
+  }
+}
+
+/* Reports part 3 (2026-12-11): the Export menu, your exports and the
+   custom export builder. */
+/* The title block takes the room; the buttons stay on its right (mockup). */
+.lv-rep-head > div:first-child {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.lv-rep-head-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.lv-rep-head-actions .agn-button {
+  min-height: 44px;
+}
+.lv-rep-export {
+  position: relative;
+}
+.lv-rep-menu {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 6px);
+  right: 0;
+  display: grid;
+  width: 300px;
+  max-width: calc(100vw - 32px);
+  max-height: min(480px, 70vh);
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-floating);
+}
+.lv-rep-menu button {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lv-rep-menu button svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--color-indigo-700);
+}
+.lv-rep-menu button:hover,
+.lv-rep-menu button:focus-visible {
+  background: var(--color-indigo-50);
+  outline: none;
+}
+.lv-rep-menu button span {
+  display: grid;
+  gap: 2px;
+}
+.lv-rep-menu b {
+  font-size: 14px;
+  font-weight: 600;
+}
+.lv-rep-menu small {
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
+.lv-rep-menu-label {
+  margin: 6px 10px 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-line);
+  color: var(--color-slate-600);
+  font-size: 13px;
+  font-weight: 600;
+}
+.lv-rep-toast-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  margin-left: 4px;
+  padding: 0 10px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lv-rep-custom-card {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 8px;
+  min-height: 172px;
+  padding: 16px;
+  border-style: dashed;
+  text-align: center;
+}
+.lv-rep-custom-card h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+.lv-rep-custom-card p {
+  margin: 0;
+  color: var(--color-slate-600);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.lv-rep-exports tbody th small,
+.lv-rep-why {
+  display: block;
+  color: var(--color-slate-600);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+  white-space: normal;
+}
+.lv-rep-exports tbody th {
+  min-width: 200px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  font-weight: 600;
+  white-space: normal;
+}
+.lv-rep-why {
+  max-width: 260px;
+  margin-top: 2px;
+}
+.lv-rep-act {
+  text-align: right;
+}
+.lv-rep-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-badge);
+  background: var(--color-canvas);
+  color: var(--color-slate-600);
+  font-size: 13px;
+  font-weight: 600;
+}
+.lv-rep-chip.is-ready {
+  background: color-mix(in srgb, var(--color-win-600) 12%, white);
+  color: var(--color-win-600);
+}
+.lv-rep-chip.is-failed {
+  background: color-mix(in srgb, var(--color-outbid-600) 10%, white);
+  color: var(--color-outbid-600);
+}
+.lv-rep-chip.is-running,
+.lv-rep-chip.is-queued {
+  background: var(--color-indigo-50);
+  color: var(--color-indigo-900);
+}
+.lv-rep-shimmer--rows {
+  height: 120px;
+  margin: 0 16px 16px;
+}
+
+.lv-rep-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-slate-600);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.lv-rep-back:hover {
+  color: var(--color-ink);
+}
+.lv-rep-builder {
+  display: grid;
+  gap: 20px;
+  padding: 20px;
+}
+.lv-rep-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 16px;
+}
+.lv-rep-fields label {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  font-size: 14px;
+}
+.lv-rep-fields label > span {
+  font-weight: 600;
+}
+.lv-rep-fields small {
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
+.lv-rep-fields .agn-input {
+  min-height: 44px;
+}
+.lv-rep-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 4px 16px;
+  margin: 0;
+  padding: 16px 0 0;
+  border: 0;
+  border-top: 1px solid var(--color-line);
+}
+.lv-rep-columns legend {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  float: left;
+  grid-column: 1 / -1;
+  width: 100%;
+  margin-bottom: 4px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.lv-rep-columns legend span {
+  display: inline-flex;
+  gap: 4px;
+}
+.lv-rep-columns legend button {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.lv-rep-columns > label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.lv-rep-columns input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-indigo-700);
+}
+.lv-rep-columns small {
+  color: var(--color-slate-600);
+}
+.lv-rep-columns-note {
+  grid-column: 1 / -1;
+  margin: 4px 0 0;
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
+.lv-rep-error {
+  margin: 0;
+  color: var(--color-outbid-600);
+  font-size: 14px;
+  font-weight: 600;
+}
+.lv-rep-builder-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.lv-rep-builder-actions > span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.lv-rep-builder-actions .agn-button {
+  min-height: 44px;
+}
+@media (max-width: 560px) {
+  .lv-rep-builder {
+    padding: 16px;
+  }
+  .lv-rep-builder-actions,
+  .lv-rep-builder-actions > span {
+    display: grid;
+    width: 100%;
+  }
+  .lv-rep-head-actions {
+    width: 100%;
+  }
+  .lv-rep-export,
+  .lv-rep-export .agn-button {
+    width: 100%;
+  }
+  .lv-rep-menu {
+    left: 0;
+    right: auto;
+    width: 100%;
   }
 }
