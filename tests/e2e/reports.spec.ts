@@ -369,13 +369,19 @@ test('Export Excel from Sales, then build a custom CSV export', async ({
   const menu = page.getByRole('menu', { name: 'Export' });
   await expect(menu.getByRole('menuitem')).toHaveCount(2 + 1 + 2);
   await shot(page, 'admin-reports-export-menu-1440');
-  await menu.getByRole('menuitem', { name: /Excel/ }).click();
-  // A fast worker can finish before the "Preparing" toast is seen.
-  await expect(
-    page.getByText(
-      /Preparing Sales report · Excel|Sales report · Excel is ready\./,
-    ),
-  ).toBeVisible();
+  // In CI the admin dev server compiles pages for the other worker and can
+  // reload this one (ChunkLoadError) or drop the request mid-click, so ask
+  // again until an answer shows. A fast worker can finish before the
+  // "Preparing" toast is seen.
+  await expect(async () => {
+    if (!(await menu.isVisible())) await exportButton.click();
+    await menu.getByRole('menuitem', { name: /Excel/ }).click();
+    await expect(
+      page.getByText(
+        /Preparing Sales report · Excel|Sales report · Excel is ready\./,
+      ),
+    ).toBeVisible({ timeout: 15_000 });
+  }).toPass({ timeout: 90_000 });
   await expect(page.getByText('Sales report · Excel is ready.')).toBeVisible({
     timeout: 60_000,
   });
