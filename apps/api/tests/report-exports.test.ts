@@ -890,6 +890,34 @@ describe('custom export builder', () => {
     await exportsService.run();
   });
 
+  it('never offers bidders’ private maximums in the bids dataset', async () => {
+    const bids = datasetCatalogueSchema
+      .parse(await (await call(admin, '/admin/report-exports/datasets')).json())
+      .datasets.find((d) => d.id === 'bids');
+    expect(bids?.columns.map((c) => c.key)).toContain('price_after');
+    expect(bids?.columns.some((c) => /max|limit/i.test(c.key + c.label))).toBe(
+      false,
+    );
+    const preview = await call(admin, '/admin/report-exports/preview', {
+      dataset: 'bids',
+      columns: ['placed_at', 'lot_number', 'price_after', 'mode'],
+      from: '2026-01-01',
+      to: today,
+    });
+    expect(preview.status).toBe(200);
+    // A crafted request for the old column is refused.
+    expect(
+      (
+        await call(admin, '/admin/report-exports/preview', {
+          dataset: 'bids',
+          columns: ['amount'],
+          from: '2026-01-01',
+          to: today,
+        })
+      ).status,
+    ).toBe(400);
+  });
+
   it('filters by category including the categories under it', async () => {
     const preview = datasetPreviewSchema.parse(
       await (

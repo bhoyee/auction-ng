@@ -137,7 +137,7 @@ export const datasets: readonly Dataset[] = [
   {
     id: 'bids',
     label: 'Bids',
-    blurb: 'Accepted bids and limits, one row each',
+    blurb: 'Accepted bids and the price after each, one row each',
     permissions: ['bids.read'],
     dateLabel: 'Bid placed',
     filters: ['location', 'category'],
@@ -148,8 +148,8 @@ export const datasets: readonly Dataset[] = [
       buyerNumber,
       buyerName,
       {
-        key: 'amount',
-        label: 'Bid or limit (₦)',
+        key: 'price_after',
+        label: 'Price after bid (₦)',
         type: 'money',
         standard: true,
       },

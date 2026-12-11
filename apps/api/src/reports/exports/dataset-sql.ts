@@ -75,7 +75,9 @@ export const datasetSql: Record<DatasetId, DatasetSql> = {
       title: 'l.title',
       buyer_number: buyerNumber('u'),
       buyer_name: 'u.name',
-      amount: 'bi.max_kobo',
+      // The public price once the bid was accepted. Bidders' private
+      // maximums are never exported (owner decision 2026-12-11).
+      price_after: "(a.result->'state'->>'currentPriceKobo')::bigint",
       mode: `CASE bi.bid_mode WHEN 'automatic' THEN 'Automatic' ELSE 'Direct' END`,
       pre_bid: yesNo('bi.is_pre_bid'),
       state: 'bi.status',
