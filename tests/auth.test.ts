@@ -10,7 +10,12 @@ import {
   nigerianPhoneSchema,
   requestCodeSchema,
 } from '../packages/shared/src/auth-schemas';
-import { decryptPii, hashPii } from '../apps/api/src/security/pii';
+import {
+  emailInbox,
+  fillInboxHashes,
+  inboxHash,
+} from '../apps/api/src/auth/email-inbox';
+import { decryptPii, encryptPii, hashPii } from '../apps/api/src/security/pii';
 
 const inbox = new Map<string, string>();
 const provider: EmailProvider = {
@@ -1417,4 +1422,163 @@ it('tells a sign-up straight away when the email already has an account, and sen
     code: 'FIELD_ERROR',
     field: 'email',
   });
+});
+
+it.each([
+  ['Kennedy+1@Gmail.com', 'kennedy@gmail.com'],
+  ['ken.ne.dy+deals+2@gmail.com', 'kennedy@gmail.com'],
+  ['k.e.n.n.e.d.y@googlemail.com', 'kennedy@gmail.com'],
+  ['amaka+1@outlook.com', 'amaka@outlook.com'],
+  // Dots are different people outside Gmail.
+  ['ama.ka+1@icloud.com', 'ama.ka@icloud.com'],
+  // Unknown services may treat "+" as part of the name.
+  ['tunde+1@example.test', 'tunde+1@example.test'],
+  ['tunde.ade@yahoo.com', 'tunde.ade@yahoo.com'],
+])('finds the inbox behind %s', (address, expected) => {
+  expect(emailInbox(address)).toBe(expected);
+});
+it('allows one account per Gmail inbox, before any code is sent, on web and mobile', async () => {
+  const typed = 'ken.nedy+first@gmail.com';
+  const first = await auth.requestCode(
+    { ...device, email: typed, ...signup },
+    randomUUID(),
+  );
+  const session = await auth.verifyCode(
+    { ...device, challengeId: first.challengeId, code: code(typed) },
+    randomUUID(),
+  );
+  // The buyer keeps the address they typed, for emails and for signing in.
+  expect(session.user.email).toBe(typed);
+  for (const client of ['web', 'mobile'] as const)
+    for (const variant of [
+      'kennedy@gmail.com',
+      'kennedy+2@gmail.com',
+      'k.ennedy@googlemail.com',
+    ]) {
+      now += 900_001;
+      await expect(
+        auth.requestCode(
+          { client, deviceId: randomUUID(), email: variant, ...signup },
+          randomUUID(),
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'FIELD_ERROR', field: 'email' },
+      });
+      expect(inbox.has(variant)).toBe(false);
+    }
+  now += 900_001;
+  await auth.requestCode(
+    { ...device, email: typed, purpose: 'login', password },
+    randomUUID(),
+  );
+});
+it('lets only one of two simultaneous sign-ups have the inbox', async () => {
+  const addresses = ['race.one@gmail.com', 'raceone+2@gmail.com'];
+  const requests = [];
+  for (const address of addresses)
+    requests.push(
+      await auth.requestCode(
+        { ...device, email: address, ...signup },
+        randomUUID(),
+      ),
+    );
+  const results = await Promise.allSettled(
+    requests.map((request, i) =>
+      auth.verifyCode(
+        {
+          ...device,
+          challengeId: request.challengeId,
+          code: code(addresses[i] ?? ''),
+        },
+        randomUUID(),
+      ),
+    ),
+  );
+  expect(results.map((r) => r.status).sort()).toEqual([
+    'fulfilled',
+    'rejected',
+  ]);
+  expect(results.find((r) => r.status === 'rejected')).toMatchObject({
+    reason: { status: 409, response: { field: 'email' } },
+  });
+});
+it('counts code emails per inbox, not per spelling', async () => {
+  for (let i = 0; i < 3; i++)
+    await auth.requestCode(
+      { ...device, email: `flood+${i}@gmail.com`, ...signup },
+      randomUUID(),
+    );
+  await expect(
+    auth.requestCode(
+      { ...device, email: 'f.lood@gmail.com', ...signup },
+      randomUUID(),
+    ),
+  ).rejects.toMatchObject({ status: 429 });
+});
+it('gives existing buyers their inbox and leaves older duplicates working', async () => {
+  const make = async (address: string, createdAt: Date) =>
+    auth.db.user.create({
+      data: {
+        name: 'Existing buyer',
+        emailHash: hashPii(address, 'email'),
+        emailCiphertext: encryptPii(address, 'email'),
+        emailVerifiedAt: new Date(now),
+        createdAt,
+      },
+    });
+  const newer = await make('old.buyer+2@gmail.com', new Date(now - 1000));
+  const older = await make('oldbuyer@gmail.com', new Date(now - 2000));
+  expect(await fillInboxHashes(auth.db)).toBe(1);
+  // Safe to run at every start.
+  expect(await fillInboxHashes(auth.db)).toBe(1);
+  const saved = await auth.db.user.findMany({
+    where: { id: { in: [newer.id, older.id] } },
+    select: { id: true, emailInboxHash: true, status: true },
+  });
+  expect(saved.find((u) => u.id === older.id)?.emailInboxHash).toBe(
+    inboxHash('oldbuyer@gmail.com'),
+  );
+  expect(saved.find((u) => u.id === newer.id)).toMatchObject({
+    emailInboxHash: null,
+    status: 'active',
+  });
+});
+it('lets a buyer change their phone number but not remove it or take another account’s', async () => {
+  const [session, other] = [await login(), await login()];
+  const client = createAuthClient(baseUrl, device);
+  const name = 'Amina Yusuf';
+  for (const empty of [null, '', '  '])
+    await expect(
+      client.updateProfile(session.accessToken, { name, phone: empty }),
+    ).rejects.toMatchObject({
+      status: 400,
+      code: 'FIELD_ERROR',
+      detail: 'You can change your phone number, but not remove it.',
+    });
+  await expect(
+    client.updateProfile(session.accessToken, {
+      name,
+      phone: other.user.phone,
+    }),
+  ).rejects.toMatchObject({
+    status: 409,
+    code: 'FIELD_ERROR',
+    detail:
+      'This phone number is already on another account. Use a different number.',
+  });
+  const changed = phone();
+  expect(
+    (await client.updateProfile(session.accessToken, { name, phone: changed }))
+      .phone,
+  ).toBe(normalizeNigerianPhone(changed));
+  // Saving other details with the same number still works.
+  expect(
+    (
+      await client.updateProfile(session.accessToken, {
+        name: 'Amina Bello',
+        phone: changed,
+      })
+    ).name,
+  ).toBe('Amina Bello');
 });

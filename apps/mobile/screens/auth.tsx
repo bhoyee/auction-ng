@@ -190,10 +190,11 @@ export default function AuthScreen() {
   // Set when sign-up finds the email already has an account; shown under the
   // field until the email is changed.
   const [takenEmail, setTakenEmail] = useState('');
+  const [takenReason, setTakenReason] = useState('');
   const emailError =
     (touched.email ? emailFieldProblem(email) : null) ??
     (mode === 'signup' && takenEmail && takenEmail === email.trim()
-      ? 'This email already has an account. Use Sign in above, or Forgot password.'
+      ? `${takenReason} Use Sign in above, or Forgot password.`
       : undefined);
   async function submit() {
     if (busy || !ready) return;
@@ -291,8 +292,12 @@ export default function AuthScreen() {
           cause instanceof ApiError &&
           cause.code === 'FIELD_ERROR' &&
           cause.field === 'email'
-        )
+        ) {
           setTakenEmail(email.trim());
+          setTakenReason(
+            `${(cause.detail ?? 'This email already has an account').split('. ', 1)[0]}.`,
+          );
+        }
         setError(
           cause instanceof ApiError
             ? cause.code === 'FIELD_ERROR' && cause.detail
