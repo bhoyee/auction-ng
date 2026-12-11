@@ -290,3 +290,152 @@ describe('report permissions', () => {
     expect(await ledger.db.ledgerEntry.count()).toBe(before);
   });
 });
+
+// Reports part 2 (2026-12-10): the other six reports on the same framework.
+describe('the other six reports', () => {
+  const open = async (who: Who, path: string) => {
+    const res = await get(who, path);
+    expect(res.status, path).toBe(200);
+    return reportResponseSchema.parse(await res.json());
+  };
+  const value = (
+    r: { kpis: { metric: string; value: number | null }[] },
+    m: string,
+  ) => r.kpis.find((k) => k.metric === m)?.value;
+
+  it('every report opens with four cards, a chart and tables', async () => {
+    for (const id of [
+      'auctions',
+      'inventory',
+      'buyers',
+      'finance',
+      'operations',
+      'support',
+    ]) {
+      const r = await open(admin, `/admin/reports/${id}?period=last12m`);
+      expect(r.report).toBe(id);
+      expect(r.kpis).toHaveLength(4);
+      expect(r.chart.points).toHaveLength(12);
+      expect(r.tables.length).toBeGreaterThan(0);
+    }
+    expect((await get(admin, '/admin/reports/everything')).status).toBe(400);
+  });
+
+  it('Auctions agrees with Sales and its tables add up', async () => {
+    const q = '?period=last12m&compare=prev_year';
+    const a = await open(admin, '/admin/reports/auctions' + q);
+    const s = await open(admin, '/admin/reports/sales' + q);
+    const sold = value(s, 'lotsSold') ?? 0;
+    const unsold = value(a, 'unsoldLots') ?? 0;
+    // Sell-through is the same figure on both reports.
+    expect(value(a, 'sellThrough')).toBe(
+      Math.round((sold / (sold + unsold)) * 1000) / 10,
+    );
+    const stacked = a.chart.points.reduce(
+      (t, p) => t + (p.values.sold ?? 0) + (p.values.unsold ?? 0),
+      0,
+    );
+    expect(stacked).toBe(sold + unsold);
+    const runs = a.tables.find((t) => t.id === 'run-times');
+    const sum = runs?.rows.reduce((t, r) => t + Number(r.cells.closed), 0);
+    expect(sum).toBe(sold + unsold);
+    expect(a.filters.categories.length).toBeGreaterThan(0);
+  });
+
+  it('Buyers: active bidders equal the Overview, names masked without finance', async () => {
+    const b = await open(
+      admin,
+      '/admin/reports/buyers?period=last12m&compare=none',
+    );
+    const o = overviewResponseSchema.parse(
+      await (
+        await get(
+          admin,
+          `/staff/analytics/overview/kpis?from=${b.range.from}&to=${b.range.to}&compare=none`,
+        )
+      ).json(),
+    );
+    expect(value(b, 'activeBidders')).toBe(
+      o.data?.kpis.find((x) => x.id === 'activeBidders')?.value,
+    );
+    expect(b.filters.locations).toEqual([]);
+    const full = b.tables.find((t) => t.id === 'top-buyers')?.rows[0];
+    const masked = (
+      await open(manager, '/admin/reports/buyers?period=last12m')
+    ).tables.find((t) => t.id === 'top-buyers')?.rows[0];
+    expect(full?.cells.spend).toBe(masked?.cells.spend);
+    expect(String(masked?.cells.name)).toContain('***');
+    expect(String(full?.cells.name)).not.toContain('***');
+  });
+
+  it('Finance: the P&L equals the Finance overview for the same months', async () => {
+    const r = await open(finance, '/admin/reports/finance?period=this_year');
+    expect(r.range.groups).toEqual(['month']);
+    expect(r.range.from.slice(5)).toBe('01-01');
+    const res = await get(
+      finance,
+      `/admin/finance/overview?from=${r.range.from.slice(0, 7)}&to=${r.range.to.slice(0, 7)}`,
+    );
+    expect(res.status).toBe(200);
+    const o = (await res.json()) as { current: Record<string, number> };
+    for (const m of ['netRevenue', 'grossProfit', 'operatingProfit', 'refunds'])
+      expect(value(r, m), m).toBe(o.current[m]);
+    const pnl = r.tables.find((t) => t.id === 'pnl');
+    expect(pnl?.rows.find((x) => x.id === 'grossProfit')?.cells.total).toBe(
+      o.current.grossProfit,
+    );
+  });
+
+  it('Support: first reply equals the Tickets page for the same day', async () => {
+    const email = `${randomUUID()}@example.test`;
+    const buyer = await ledger.db.user.create({
+      data: {
+        name: 'Report Buyer',
+        role: 'buyer',
+        emailHash: hashPii(email, 'email'),
+        emailCiphertext: encryptPii(email, 'email'),
+      },
+    });
+    const now = Date.now();
+    for (const [i, minutes] of [4, 10, 30].entries())
+      await ledger.db.supportConversation.create({
+        data: {
+          number: `SUP-REPORT${i}`,
+          buyerId: buyer.id,
+          createdById: buyer.id,
+          createKey: randomUUID(),
+          requestHash: '0'.repeat(64),
+          subjectCiphertext: encryptPii('Synthetic', 'support-text'),
+          referenceCiphertext: encryptPii('Synthetic', 'support-text'),
+          topic: 'pickup',
+          mode: 'human',
+          channel: 'live_chat',
+          handedOverAt: new Date(now - 60 * 60_000),
+          firstRepliedAt: new Date(now - (60 - minutes) * 60_000),
+        },
+      });
+    const kpis = (await (await get(admin, '/admin/support/kpis')).json()) as {
+      firstReplyChatSeconds: number | null;
+    };
+    const today = new Date(now + 3_600_000).toISOString().slice(0, 10);
+    const r = await open(
+      admin,
+      `/admin/reports/support?period=custom&from=${today}&to=${today}&compare=none`,
+    );
+    expect(kpis.firstReplyChatSeconds).toBe(600);
+    expect(value(r, 'firstReplyChat')).toBe(10);
+    expect(value(r, 'tickets')).toBeGreaterThanOrEqual(3);
+    expect((await get(manager, '/admin/reports/support')).status).toBe(200);
+  });
+
+  it('Finance needs finance.read; Support needs support.lead', async () => {
+    expect((await get(manager, '/admin/reports/finance')).status).toBe(403);
+    expect((await get(finance, '/admin/reports/support')).status).toBe(403);
+    expect((await get(support, '/admin/reports/support')).status).toBe(403);
+    expect((await get(intake, '/admin/reports/operations')).status).toBe(403);
+    const cards = reportsOverviewSchema.parse(
+      await (await get(admin, '/admin/reports')).json(),
+    ).cards;
+    expect(cards.every((c) => c.available)).toBe(true);
+  });
+});

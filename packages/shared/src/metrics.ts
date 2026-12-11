@@ -143,6 +143,131 @@ export const reportMetrics = {
     format: 'count',
     good: 'up',
   },
+  // Auctions
+  unsoldLots: {
+    label: 'Unsold lots',
+    definition:
+      'Lots that closed in the period without a winning bid. They relist automatically or wait in Unsold review.',
+    format: 'count',
+    good: 'down',
+  },
+  relistSold: {
+    label: 'Relists that sold',
+    definition:
+      'Relisted lots that closed in the period with a winning bid, as a share of relisted lots that closed in the period.',
+    format: 'percent',
+    good: 'up',
+  },
+  // Inventory
+  stockOnHand: {
+    label: 'Stock on hand',
+    definition:
+      'Batch items not yet sold, written off or relisted as a new lot, at the latest refresh. A current count.',
+    format: 'count',
+    good: 'info',
+  },
+  stockAtCost: {
+    label: 'Stock at cost',
+    definition:
+      'What the stock on hand cost us: each item’s share of its batch cost.',
+    format: 'money',
+    good: 'info',
+  },
+  averageAge: {
+    label: 'Average age',
+    definition:
+      'Average number of days the stock on hand has been with us since its lot was created.',
+    format: 'days',
+    good: 'down',
+  },
+  writeOffs: {
+    label: 'Written off',
+    definition: 'Batch cost of items written off in the period.',
+    format: 'money',
+    good: 'down',
+  },
+  // Buyers
+  newBuyers: {
+    label: 'New bidders',
+    definition: 'Buyers whose first accepted bid ever was in the period.',
+    format: 'count',
+    good: 'up',
+  },
+  activeBidders: overviewMetrics.activeBidders,
+  returningShare: {
+    label: 'Returning bidders',
+    definition:
+      'Active bidders in the period who had also bid before the period started.',
+    format: 'percent',
+    good: 'up',
+  },
+  averageSpend: {
+    label: 'Average spend',
+    definition:
+      'Hammer total of lots won in the period divided by the buyers who won them, to the nearest naira.',
+    format: 'money',
+    good: 'up',
+  },
+  // Finance (the same definitions as the Finance overview)
+  netRevenue: financeMetrics.netRevenue,
+  grossProfit: financeMetrics.grossProfit,
+  operatingProfit: financeMetrics.operatingProfit,
+  refunds: financeMetrics.refunds,
+  // Operations
+  collectedOnTime: {
+    label: 'Collected within 5 days',
+    definition:
+      'Items collected in the period by the end of their free collection time (5 working days from ready).',
+    format: 'percent',
+    good: 'up',
+  },
+  noShows: {
+    label: 'No-shows',
+    definition:
+      'Items whose review date (10 working days from ready) passed in the period without collection.',
+    format: 'count',
+    good: 'down',
+  },
+  itemsCollected: {
+    label: 'Items collected',
+    definition: 'Items handed to buyers at a pickup desk in the period.',
+    format: 'count',
+    good: 'up',
+  },
+  lotsIntake: {
+    label: 'Lots added',
+    definition:
+      'Lots created by staff in the period, by the day they were created.',
+    format: 'count',
+    good: 'up',
+  },
+  // Support
+  tickets: {
+    label: 'Tickets',
+    definition: 'Support conversations started in the period, on any channel.',
+    format: 'count',
+    good: 'info',
+  },
+  firstReplyChat: {
+    label: 'First reply (live chat)',
+    definition:
+      'Median time from hand-over to the first staff reply, for live chats first answered in the period.',
+    format: 'minutes',
+    good: 'down',
+  },
+  pastSla: {
+    label: 'Past SLA',
+    definition:
+      'Tickets handed to staff in the period that missed a reply target.',
+    format: 'percent',
+    good: 'down',
+  },
+  satisfaction: {
+    label: 'Satisfaction',
+    definition: 'Average buyer rating (1 to 5) given in the period.',
+    format: 'count',
+    good: 'up',
+  },
 } as const satisfies Record<string, MetricDefinition>;
 export type ReportMetric = keyof typeof reportMetrics;
 /**

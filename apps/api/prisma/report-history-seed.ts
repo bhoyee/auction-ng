@@ -177,7 +177,8 @@ type YearPlan = {
   closed: number[];
   recovery: number[];
   locations: { units: number; sold: number; closed: number }[];
-  bids: boolean;
+  /** Full bid history, only the winner's bid, or none. */
+  bids: boolean | 'winner';
 };
 const daysIn = (month: string) =>
   new Date(
@@ -272,12 +273,16 @@ function planYear(p: YearPlan): HistoryLot[] {
           hammerKobo: hammer,
           retailKobo: Math.round((isSold ? (hammer ?? 0) : base * 100) / rec),
           // Unsold lots had no bids; sold lots carry the cell's average.
-          bids:
-            p.bids && isSold
-              ? Math.floor(
-                  heat * (CLOSED_TOTAL / 51781) + ((serial * 0.7548776662) % 1),
-                )
-              : 0,
+          bids: !isSold
+            ? 0
+            : p.bids === 'winner'
+              ? 1
+              : p.bids
+                ? Math.floor(
+                    heat * (CLOSED_TOTAL / 51781) +
+                      ((serial * 0.7548776662) % 1),
+                  )
+                : 0,
         });
       }
     }
@@ -357,7 +362,9 @@ export function planReportHistory(now = new Date(), bids = true) {
       sold: prevLocSold[i] ?? 0,
       closed: (prevLocSold[i] ?? 0) + (prevLocUnsold[i] ?? 0),
     })),
-    bids: false,
+    // The year before carries only each winner's bid, so the Buyers report
+    // can tell returning bidders from new ones without doubling the seed.
+    bids: bids ? 'winner' : false,
   });
   return [...current, ...previous];
 }
@@ -416,31 +423,40 @@ export async function seedReportHistory(
         ).id,
     );
   }
-  const email = `report-history-${randomUUID()}@example.test`;
-  const buyer = await db.user.create({
-    data: {
-      name: 'Report history buyer',
-      emailHash: hashPii(email, 'email'),
-      emailCiphertext: encryptPii(email, 'email'),
-      emailVerifiedAt: new Date(),
-    },
-  });
-  const wallet = (await ledger.openWallet(buyer.id)).id;
-  const session = await db.authSession.create({
-    data: {
-      userId: buyer.id,
-      client: 'web',
-      familyId: randomUUID(),
-      deviceHash: hashPii('report-history:' + randomUUID(), 'auth-device'),
-      accessHash: hashPii(randomUUID(), 'auth-token'),
-      refreshHash: hashPii(randomUUID(), 'refresh'),
-      // A session that ended long ago: bids need one, nobody can use it.
-      createdAt: new Date(0),
-      accessExpiresAt: new Date(3_600_000),
-      expiresAt: new Date(3_600_000),
-      revokedAt: new Date(60_000),
-    },
-  });
+  // Buyers join over the two years, so the Buyers report has new and
+  // returning bidders, cohorts and a few heavy buyers (2026-12-10).
+  const buyers: { id: string; wallet: string; session: string }[] = [];
+  for (let i = 0; i < HISTORY_BUYERS; i++) {
+    const email = `report-history-${randomUUID()}@example.test`;
+    const user = await db.user.create({
+      data: {
+        name: historyBuyerName(i),
+        emailHash: hashPii(email, 'email'),
+        emailCiphertext: encryptPii(email, 'email'),
+        emailVerifiedAt: new Date(),
+      },
+    });
+    const wallet = (await ledger.openWallet(user.id)).id;
+    const session = await db.authSession.create({
+      data: {
+        userId: user.id,
+        client: 'web',
+        familyId: randomUUID(),
+        deviceHash: hashPii('report-history:' + randomUUID(), 'auth-device'),
+        accessHash: hashPii(randomUUID(), 'auth-token'),
+        refreshHash: hashPii(randomUUID(), 'refresh'),
+        // A session that ended long ago: bids need one, nobody can use it.
+        createdAt: new Date(0),
+        accessExpiresAt: new Date(3_600_000),
+        expiresAt: new Date(3_600_000),
+        revokedAt: new Date(60_000),
+      },
+    });
+    buyers.push({ id: user.id, wallet, session: session.id });
+  }
+  const crowd = historyCrowd(
+    plan.reduce((m, p) => Math.min(m, monthIndex(p.endAt)), Infinity),
+  );
   await db.bidEngineRuntime.upsert({
     where: { namespace: REPORT_HISTORY_NAMESPACE },
     create: {
@@ -459,6 +475,9 @@ export async function seedReportHistory(
   for (let start = 0; start < plan.length; start += CHUNK) {
     const part = plan.slice(start, start + CHUNK);
     const ids = part.map(() => randomUUID());
+    // The winner (and every bidder) of each lot, from the buyers active in
+    // its month.
+    const picks = part.map((p, i) => crowd.pick(p.endAt, start + i, 0));
     await db.$transaction(
       async (tx) => {
         await tx.$executeRaw`
@@ -479,38 +498,53 @@ export async function seedReportHistory(
         INSERT INTO lot_settlements (lot_id, namespace, winner_id, group_id, hammer_kobo,
           fee_version, stream_id, barrier_id, end_at, closed_at, snapshot, status)
         SELECT id, ${REPORT_HISTORY_NAMESPACE},
-          CASE WHEN hammer IS NULL THEN NULL ELSE ${buyer.id}::uuid END,
+          CASE WHEN hammer IS NULL THEN NULL ELSE winner END,
           CASE WHEN hammer IS NULL THEN NULL ELSE gen_random_uuid() END, hammer,
           ${fee.version}, 'history-' || n, 'history-' || n, end_at, end_at,
           '{}'::jsonb, CASE WHEN hammer IS NULL THEN 'unsold' ELSE 'frozen' END
         FROM unnest(${ids}::uuid[], ${part.map((p) => p.hammerKobo)}::bigint[],
           ${part.map((p) => p.endAt)}::timestamptz[],
-          ${part.map((_, i) => start + i)}::int[]) AS t(id, hammer, end_at, n)`;
+          ${part.map((_, i) => start + i)}::int[],
+          ${part.map((_, i) => buyers[picks[i] ?? 0]?.id ?? '')}::uuid[])
+          AS t(id, hammer, end_at, n, winner)`;
         // Closed history is never searchable; drop the jobs the insert queued.
         await tx.$executeRaw`DELETE FROM search_index_jobs WHERE lot_id = ANY(${ids}::uuid[])`;
-        const withBids = part
-          .map((p, i) => ({
-            id: ids[i] ?? '',
-            bids: p.bids,
-            endAt: p.endAt,
-            hammer: p.hammerKobo ?? 0,
-          }))
-          .filter((p) => p.bids > 0);
-        if (!withBids.length) return;
+        const rows = {
+          lot: [] as string[],
+          at: [] as Date[],
+          hammer: [] as number[],
+          k: [] as number[],
+          who: [] as number[],
+        };
+        part.forEach((p, i) => {
+          for (let k = 1; k <= p.bids; k++) {
+            rows.lot.push(ids[i] ?? '');
+            rows.at.push(p.endAt);
+            rows.hammer.push(p.hammerKobo ?? 0);
+            rows.k.push(k);
+            // The last bid is the winner's.
+            rows.who.push(
+              1 +
+                (k === p.bids
+                  ? (picks[i] ?? 0)
+                  : crowd.pick(p.endAt, start + i, k)),
+            );
+          }
+        });
+        if (!rows.lot.length) return;
         const intentIds = await tx.$queryRaw<{ id: string }[]>`
         INSERT INTO bid_funding_intents (id, user_id, session_id, wallet_id, lot_id,
           group_id, request_key, request_hash, binding, namespace, max_kobo,
           bid_mode, total_kobo, reserved_kobo, fee_version, expires_at, status, created_at)
-        SELECT gen_random_uuid(), ${buyer.id}::uuid, ${session.id}::uuid,
-          ${wallet}::uuid, lot, gen_random_uuid(), gen_random_uuid(),
+        SELECT gen_random_uuid(), (${buyers.map((b) => b.id)}::uuid[])[who],
+          (${buyers.map((b) => b.session)}::uuid[])[who],
+          (${buyers.map((b) => b.wallet)}::uuid[])[who], lot, gen_random_uuid(), gen_random_uuid(),
           repeat('0', 64), repeat('0', 64), ${REPORT_HISTORY_NAMESPACE},
           hammer, 'direct', hammer, 0, ${fee.version},
           end_at, 'released', end_at - make_interval(mins => k)
-        FROM unnest(${withBids.map((p) => p.id)}::uuid[],
-          ${withBids.map((p) => p.bids)}::int[],
-          ${withBids.map((p) => p.endAt)}::timestamptz[],
-          ${withBids.map((p) => p.hammer)}::bigint[]) AS t(lot, bids, end_at, hammer),
-          generate_series(1, bids) AS k
+        FROM unnest(${rows.lot}::uuid[], ${rows.at}::timestamptz[],
+          ${rows.hammer}::bigint[], ${rows.k}::int[], ${rows.who}::int[])
+          AS t(lot, end_at, hammer, k, who)
         RETURNING id::text AS id`;
         await tx.$executeRaw`
         INSERT INTO bid_acceptances (id, namespace, stream_id, fingerprint, result, created_at)
@@ -526,6 +560,106 @@ export async function seedReportHistory(
   }
   return plan.length;
 }
+
+const HISTORY_BUYERS = 1200;
+/**
+ * Who is bidding each month: buyers join over the two years, many try once
+ * and leave, most stay a few months, some stay for good; a few buy a lot.
+ * Repeatable, so the same seed always gives the same report.
+ */
+function historyCrowd(firstMonth: number) {
+  const buyers = Array.from({ length: HISTORY_BUYERS }, (_, i) => {
+    const join = Math.floor(24 * unit(i * 3 + 1) ** 1.4);
+    const r = unit(i * 3 + 2);
+    const stay = r < 0.3 ? 1 : r < 0.85 ? 2 + Math.floor(unit(i * 7) * 9) : 99;
+    return { join, leave: join + stay, weight: unit(i * 3 + 3) ** -1.3 };
+  });
+  const months = new Map<number, { who: number[]; sums: number[] }>();
+  const at = (month: number) => {
+    const found = months.get(month);
+    if (found) return found;
+    const who: number[] = [];
+    const sums: number[] = [];
+    let total = 0;
+    buyers.forEach((b, i) => {
+      if (b.join > month || b.leave <= month) return;
+      total += b.weight;
+      who.push(i);
+      sums.push(total);
+    });
+    if (!who.length) {
+      who.push(0);
+      sums.push(1);
+    }
+    const made = { who, sums };
+    months.set(month, made);
+    return made;
+  };
+  return {
+    /** A buyer (0-based) for bid `k` of lot `n`, weighted by how keen they are. */
+    pick(endAt: Date, n: number, k: number) {
+      const { who, sums } = at(monthIndex(endAt) - firstMonth);
+      const target = unit(n * 31 + k) * (sums[sums.length - 1] ?? 1);
+      let lo = 0;
+      let hi = sums.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if ((sums[mid] ?? 0) < target) lo = mid + 1;
+        else hi = mid;
+      }
+      return who[lo] ?? 0;
+    },
+  };
+}
+const monthIndex = (at: Date) => at.getUTCFullYear() * 12 + at.getUTCMonth();
+/** A repeatable number in [0, 1) for each lot, so reruns match. */
+const unit = (i: number) => {
+  let x = (i + 1) * 2654435761;
+  x = (x ^ (x >>> 16)) >>> 0;
+  x = Math.imul(x, 2246822507) >>> 0;
+  return ((x ^ (x >>> 13)) >>> 0) / 4294967296;
+};
+const firstNames = [
+  'Adaeze',
+  'Babatunde',
+  'Chinedu',
+  'Damilola',
+  'Emeka',
+  'Folake',
+  'Gbenga',
+  'Halima',
+  'Ifeoma',
+  'Jide',
+  'Kemi',
+  'Lanre',
+  'Musa',
+  'Ngozi',
+  'Obinna',
+  'Funmi',
+  'Seun',
+  'Tobi',
+  'Uche',
+  'Yetunde',
+];
+const surnames = [
+  'Adeyemi',
+  'Okafor',
+  'Bello',
+  'Eze',
+  'Ogunleye',
+  'Nwosu',
+  'Abubakar',
+  'Okeke',
+  'Balogun',
+  'Ibrahim',
+  'Olawale',
+  'Chukwu',
+  'Danjuma',
+  'Afolabi',
+  'Umeh',
+];
+const historyBuyerName = (i: number) =>
+  `${firstNames[i % firstNames.length]} ${surnames[Math.floor(i / firstNames.length) % surnames.length]}`;
 
 /** Last day of the month before `now`'s, in Lagos. */
 export const reportHistoryEnd = (now = new Date()) =>

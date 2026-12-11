@@ -18,6 +18,8 @@ import {
   shiftYear,
   staffPermissionsFor,
   changeIsGood,
+  reportFilters,
+  wholeMonths,
 } from '../packages/shared/src/index';
 import {
   apportion,
@@ -322,5 +324,47 @@ describe('mockup history seed', () => {
     const retail = sold.reduce((a, l) => a + l.retailKobo, 0);
     expect(ratioPercent(gmv, retail)).toBe(41.8);
     expect(sold.every((l) => (l.hammerKobo ?? 0) > 0)).toBe(true);
+  });
+});
+
+// Reports part 2 (2026-12-10).
+describe('report settings per report', () => {
+  it('Finance works in whole months, capped at today', () => {
+    const r = resolveReportRange(
+      reportQuerySchema.parse({ period: '30d', compare: 'prev_year' }),
+      new Date('2026-12-10T09:00:00Z'),
+    );
+    const m = wholeMonths(r, '2026-12-10');
+    expect(m).toMatchObject({
+      from: '2026-11-01',
+      to: '2026-12-10',
+      previous: { from: '2025-11-01', to: '2025-12-31' },
+      group: 'month',
+      groups: ['month'],
+    });
+    expect(wholeMonths({ ...r, previous: null }, '2026-12-10').previous).toBe(
+      null,
+    );
+  });
+  it('each report uses only its own filters, and says so in the header', () => {
+    expect(reportFilters.finance).toEqual({
+      location: false,
+      category: false,
+      groups: false,
+    });
+    expect(reportFilters.operations.location).toBe(true);
+    expect(reportFilters.support.category).toBe(false);
+    const range = {
+      from: '2026-11-01',
+      to: '2026-11-30',
+      group: 'day' as const,
+      previous: null,
+    };
+    expect(describeReport(range, 'none', { category: null }, 'rule')).toBe(
+      'Nov 2026 · by day · rule',
+    );
+    expect(
+      describeReport(range, 'none', { location: null, category: null }, 'rule'),
+    ).toContain('all locations');
   });
 });

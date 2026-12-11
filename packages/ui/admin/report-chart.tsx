@@ -2,9 +2,10 @@
 import { useState } from 'react';
 import {
   Bar,
-  BarChart,
   CartesianGrid,
+  ComposedChart,
   LabelList,
+  Line,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -125,7 +126,7 @@ export function ReportChart({
         </div>
         <div className="lv-rep-chart-tools">
           <ul className="lv-rep-legend" aria-label="Chart key">
-            {chart.kind === 'stacked' ? (
+            {chart.kind !== 'bars' ? (
               chart.series.map((s, i) => (
                 <li key={s.key}>
                   <i style={{ background: colours[i] }} aria-hidden="true" />
@@ -218,7 +219,7 @@ export function ReportChart({
           aria-label={`${chart.title}. A table is available with View as table.`}
         >
           <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-            <BarChart
+            <ComposedChart
               data={rows}
               margin={{ top: 22, right: 4, left: 0, bottom: 0 }}
               barCategoryGap={chart.points.length > 24 ? 2 : '18%'}
@@ -293,31 +294,45 @@ export function ReportChart({
                     isAnimationActive={false}
                   />
                 ))}
-              {keys.map((k, i) => (
-                <Bar
-                  key={k}
-                  dataKey={k}
-                  name={chart.series[i]?.label ?? k}
-                  stackId={chart.kind === 'stacked' ? 'all' : undefined}
-                  fill={colours[i] ?? colours[0]}
-                  radius={
-                    chart.kind === 'stacked' && i < keys.length - 1
-                      ? 0
-                      : [4, 4, 0, 0]
-                  }
-                  isAnimationActive={false}
-                >
-                  {showLabels && (
-                    <LabelList
-                      dataKey={k}
-                      position="top"
-                      formatter={label}
-                      className="lv-rep-bar-label"
-                    />
-                  )}
-                </Bar>
-              ))}
-            </BarChart>
+              {chart.kind === 'lines' &&
+                keys.map((k, i) => (
+                  <Line
+                    key={k}
+                    type="monotone"
+                    dataKey={k}
+                    name={chart.series[i]?.label ?? k}
+                    stroke={colours[i] ?? colours[0]}
+                    strokeWidth={2}
+                    dot={chart.points.length <= 31}
+                    isAnimationActive={false}
+                  />
+                ))}
+              {chart.kind !== 'lines' &&
+                keys.map((k, i) => (
+                  <Bar
+                    key={k}
+                    dataKey={k}
+                    name={chart.series[i]?.label ?? k}
+                    stackId={chart.kind === 'stacked' ? 'all' : undefined}
+                    fill={colours[i] ?? colours[0]}
+                    radius={
+                      chart.kind === 'stacked' && i < keys.length - 1
+                        ? 0
+                        : [4, 4, 0, 0]
+                    }
+                    isAnimationActive={false}
+                  >
+                    {showLabels && (
+                      <LabelList
+                        dataKey={k}
+                        position="top"
+                        formatter={label}
+                        className="lv-rep-bar-label"
+                      />
+                    )}
+                  </Bar>
+                ))}
+            </ComposedChart>
           </ResponsiveContainer>
         </div>
       )}

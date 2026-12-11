@@ -101,4 +101,23 @@ export class ReportController {
     if (!req.identity) throw new UnauthorizedException();
     return this.reports.drill(req.identity, params, query);
   }
+
+  @Get(':report')
+  @ApiOperation({
+    summary:
+      'Any report by name (sales, auctions, inventory, buyers, finance, operations, support): headline cards, a chart by period with an optional comparison, and its tables. Finance needs finance.read and works in whole months; Support needs support.lead; the rest need reports.view.',
+  })
+  @ApiParam({ name: 'report', enum: shapes.reportIds })
+  @withSettings()
+  @ApiOkResponse({ schema: schema(shapes.reportResponseSchema) })
+  async report(
+    @Req() req: AuthRequest,
+    @Res({ passthrough: true }) res: ServerResponse,
+    @Param('report') report: string,
+    @Query() query: Record<string, unknown>,
+  ) {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!req.identity) throw new UnauthorizedException();
+    return this.reports.report(req.identity, report, query);
+  }
 }

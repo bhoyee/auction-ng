@@ -7,6 +7,7 @@ import { LedgerService } from '../src/ledger/ledger-service';
 import { OverviewMaintenance } from '../src/staff-admin/overview-maintenance';
 import { encryptPii, hashPii } from '../src/security/pii';
 import { seedReportHistory } from '../prisma/report-history-seed';
+import { seedReportFixtures } from './report-fixtures';
 
 async function main() {
   const url = process.env.DATABASE_URL ?? '';
@@ -62,6 +63,7 @@ async function main() {
   sessions.manager = await person('Olumide Sanni', 'manager');
   sessions.finance = await person('Ngozi Eze', 'finance');
   await seedReportHistory(ledger);
+  await seedReportFixtures(ledger, [sessions.admin.id, sessions.manager.id]);
   await new OverviewMaintenance(ledger).refresh(true);
   process.on('message', (message: { command: string }) => {
     if (message.command === 'stop') process.exit();

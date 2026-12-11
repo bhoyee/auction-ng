@@ -528,6 +528,35 @@ export const reportPermission: Record<ReportId, string> = {
   operations: 'reports.view',
   support: 'support.lead',
 };
+/** Which of the Location and Category filters each report uses. */
+export const reportFilters: Record<
+  ReportId,
+  { location: boolean; category: boolean; groups: boolean }
+> = {
+  sales: { location: true, category: true, groups: true },
+  auctions: { location: true, category: true, groups: true },
+  inventory: { location: true, category: true, groups: true },
+  buyers: { location: false, category: false, groups: true },
+  finance: { location: false, category: false, groups: false },
+  operations: { location: true, category: false, groups: true },
+  support: { location: false, category: false, groups: true },
+};
+/** Finance figures are kept by month: widen a range to whole months. */
+export function wholeMonths(range: ReportRange, today: string): ReportRange {
+  const widen = (from: string, to: string) => {
+    const end = monthEnd(to.slice(0, 7));
+    return { from: monthStart(from), to: end > today ? today : end };
+  };
+  const now = widen(range.from, range.to);
+  return {
+    ...now,
+    previous: range.previous
+      ? widen(range.previous.from, range.previous.to)
+      : null,
+    group: 'month',
+    groups: ['month'],
+  };
+}
 export function canOpenReport(
   report: ReportId,
   permissions: readonly string[],
@@ -539,13 +568,16 @@ export function canOpenReport(
 export function describeReport(
   range: Pick<ReportRange, 'from' | 'to' | 'group' | 'previous'>,
   compare: ReportCompare,
-  filters: { location: string | null; category: string | null },
+  /** Location undefined: the report has no location filter. */
+  filters: { location?: string | null; category: string | null },
   rule: string,
 ) {
   return [
     describeRange(range.from, range.to),
     'by ' + range.group,
-    filters.location ?? 'all locations',
+    ...(filters.location === undefined
+      ? []
+      : [filters.location ?? 'all locations']),
     ...(filters.category ? [filters.category] : []),
     ...(range.previous ? ['vs the ' + reportCompareLabels[compare]] : []),
     rule,
