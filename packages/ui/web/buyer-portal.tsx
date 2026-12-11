@@ -38,11 +38,17 @@ function FittedBalance({ value }: { value: string }) {
   useLayoutEffect(() => {
     const fit = () => {
       if (!box.current || !text.current || !box.current.clientWidth) return;
+      const space = box.current.clientWidth;
       text.current.style.fontSize = 'inherit';
-      const size = Number.parseFloat(getComputedStyle(text.current).fontSize);
-      const width = text.current.scrollWidth;
-      if (width > box.current.clientWidth)
-        text.current.style.fontSize = `${(size * box.current.clientWidth) / width}px`;
+      let size = Number.parseFloat(getComputedStyle(text.current).fontSize);
+      // Some browsers round each digit to a whole pixel, so one scaling can
+      // still end too wide: measure again until it fits.
+      for (let pass = 0; pass < 10; pass++) {
+        const width = text.current.scrollWidth;
+        if (width <= space) return;
+        size = Math.min((size * space) / width, size - 0.25);
+        text.current.style.fontSize = `${size}px`;
+      }
     };
     const observer = new ResizeObserver(fit);
     if (box.current) observer.observe(box.current);
