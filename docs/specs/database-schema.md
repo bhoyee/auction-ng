@@ -2748,6 +2748,8 @@ Indexes (including those backing primary/unique keys):
 
 - `pickup_storage_cases_assigned_to_id_collected_at_review_at__idx`: `CREATE INDEX pickup_storage_cases_assigned_to_id_collected_at_review_at__idx ON public.pickup_storage_cases USING btree (assigned_to_id, collected_at, review_at, id)`
 - `pickup_storage_cases_collected_at_due_at_id_idx`: `CREATE INDEX pickup_storage_cases_collected_at_due_at_id_idx ON public.pickup_storage_cases USING btree (collected_at, due_at, id)`
+- `pickup_storage_cases_review_idx`: `CREATE INDEX pickup_storage_cases_review_idx ON public.pickup_storage_cases USING btree (review_at)` (Operations report: no-shows by review date)
+- `pickup_storage_cases_collected_idx`: `CREATE INDEX pickup_storage_cases_collected_idx ON public.pickup_storage_cases USING btree (collected_at) WHERE (collected_at IS NOT NULL)` (Operations report: collections by day)
 - `pickup_storage_cases_collected_at_reminder_one_sent_reminde_idx`: `CREATE INDEX pickup_storage_cases_collected_at_reminder_one_sent_reminde_idx ON public.pickup_storage_cases USING btree (collected_at, reminder_one_sent, reminder_one_at, id)`
 - `pickup_storage_cases_collected_at_reminder_two_sent_reminde_idx`: `CREATE INDEX pickup_storage_cases_collected_at_reminder_two_sent_reminde_idx ON public.pickup_storage_cases USING btree (collected_at, reminder_two_sent, reminder_two_at, id)`
 - `pickup_storage_cases_invoice_line_id_key`: `CREATE UNIQUE INDEX pickup_storage_cases_invoice_line_id_key ON public.pickup_storage_cases USING btree (invoice_line_id)`
@@ -3990,6 +3992,7 @@ Indexes (including those backing primary/unique keys):
 - `support_conversations_buyer_id_status_updated_at_id_idx`: `CREATE INDEX support_conversations_buyer_id_status_updated_at_id_idx ON public.support_conversations USING btree (buyer_id, status, updated_at, id)`
 - `support_conversations_buyer_id_updated_at_id_idx`: `CREATE INDEX support_conversations_buyer_id_updated_at_id_idx ON public.support_conversations USING btree (buyer_id, updated_at, id)`
 - `support_conversations_category_idx`: `CREATE INDEX support_conversations_category_idx ON public.support_conversations USING btree (category_key, state)`
+- `support_conversations_created_idx`: `CREATE INDEX support_conversations_created_idx ON public.support_conversations USING btree (created_at)` (Support report: tickets by the day they started)
 - `support_conversations_created_by_id_create_key_key`: `CREATE UNIQUE INDEX support_conversations_created_by_id_create_key_key ON public.support_conversations USING btree (created_by_id, create_key)`
 - `support_conversations_inbox_idx`: `CREATE INDEX support_conversations_inbox_idx ON public.support_conversations USING btree (state, assignee_id, last_message_at DESC, id)`
 - `support_conversations_next_sla_idx`: `CREATE INDEX support_conversations_next_sla_idx ON public.support_conversations USING btree (sla_next_due_at) WHERE (sla_next_due_at IS NOT NULL)`
