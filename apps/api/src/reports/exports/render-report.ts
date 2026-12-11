@@ -13,7 +13,7 @@ import {
   type ReportResponse,
   type ReportTable,
 } from '@auction-ng/shared';
-import { csvFile } from '../../security/csv';
+import { csvCell } from '../../security/csv';
 import { font } from '../../invoices/invoice-pdf';
 
 // Report files (Reports part 3, 2026-12-11): the same numbers the report
@@ -237,14 +237,20 @@ export async function reportXlsx(r: ReportResponse, meta: ExportMeta) {
 
 // ------------------------------------------------------------------ CSV --
 
-const csvNumber = (format: Format, value: unknown) =>
+/** A number cell is kept raw (a minus is not a formula); text is guarded. */
+type CsvCell = string | { raw: string };
+const csvNumber = (format: Format, value: unknown): CsvCell =>
   typeof value === 'number'
-    ? format === 'money'
-      ? (value / 100).toFixed(2)
-      : String(value)
+    ? { raw: format === 'money' ? (value / 100).toFixed(2) : String(value) }
     : value === null || value === undefined
       ? ''
       : String(value);
+const csvDoc = (rows: readonly (readonly CsvCell[])[]) =>
+  `${String.fromCharCode(0xfeff)}${rows
+    .map((row) =>
+      row.map((c) => (typeof c === 'string' ? csvCell(c) : c.raw)).join(','),
+    )
+    .join('\n')}\n`;
 
 /** One table (or "chart") as CSV. Returns null for an unknown table. */
 export function reportCsv(r: ReportResponse, tableId: string) {
@@ -252,7 +258,7 @@ export function reportCsv(r: ReportResponse, tableId: string) {
     const data = chartRows(r.chart);
     return {
       title: r.chart.title,
-      csv: csvFile([
+      csv: csvDoc([
         data.labels.map((l, i) =>
           i > 0 && r.chart.format === 'money' ? l + ' (₦)' : l,
         ),
@@ -268,7 +274,7 @@ export function reportCsv(r: ReportResponse, tableId: string) {
   if (!table) return null;
   return {
     title: table.title,
-    csv: csvFile([
+    csv: csvDoc([
       table.columns.map((c) => c.label + (c.format === 'money' ? ' (₦)' : '')),
       ...table.rows.map((row) =>
         table.columns.map((c) => csvNumber(c.format, row.cells[c.key])),

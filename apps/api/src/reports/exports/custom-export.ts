@@ -227,6 +227,18 @@ const csvText = (c: Column, v: CustomCell) =>
     : c.type === 'money' && typeof v === 'number'
       ? (v / 100).toFixed(2)
       : String(v);
+/** One CSV row. Text is guarded against formulas; numbers aren't, because
+ * quoting a minus would turn refunds and wallet debits into text. */
+export const csvLine = (
+  columns: readonly Column[],
+  row: readonly CustomCell[],
+) =>
+  row
+    .map((v, i) => {
+      const text = csvText(columns[i] as Column, v);
+      return typeof v === 'number' ? text : csvCell(text);
+    })
+    .join(',');
 const NUMBER_FORMAT: Partial<Record<DatasetColumnType, string>> = {
   money: '"₦"#,##0.00',
   count: '#,##0',
@@ -265,11 +277,7 @@ export async function writeCustomFile(
           break;
         }
         count++;
-        await write(
-          next.value
-            .map((v, i) => csvCell(csvText(plan.columns[i] as Column, v)))
-            .join(',') + '\n',
-        );
+        await write(csvLine(plan.columns, next.value) + '\n');
       }
       if (truncated) await write(csvCell(truncatedNote(maxRows)) + '\n');
     } finally {

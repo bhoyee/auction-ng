@@ -69,6 +69,11 @@ const customId = z.uuid();
 const MAX_ATTEMPTS = 3;
 const LINK_SECONDS = 300;
 const JOBS_PER_RUN = 2;
+/** A claim lapses after this long without a heartbeat (a crashed worker). */
+const LOCK_MS = 15 * 60_000;
+const HEARTBEAT_MS = 60_000;
+/** Two identical requests raced; the loser re-reads the winner's job. */
+class SameRequestRace extends Error {}
 const CONTENT_TYPE: Record<ExportFormat, string> = {
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   csv: 'text/csv; charset=utf-8',
@@ -109,9 +114,12 @@ export class ReportExportService {
 
   /** Whether this person may still have the file, with today's permissions. */
   private allowed(
-    job: Pick<Job, 'kind' | 'spec'>,
+    job: Pick<Job, 'kind' | 'spec' | 'madeWith'>,
     permissions: readonly string[],
   ) {
+    // The file's content depended on these (full names, expenses, unmasked
+    // phones), so losing any of them since means losing the file.
+    if (!job.madeWith.every((p) => permissions.includes(p))) return false;
     if (job.kind === 'report') {
       const spec = reportExportSpecSchema.safeParse(job.spec);
       return spec.success && canOpenReport(spec.data.report, permissions);
@@ -161,6 +169,15 @@ export class ReportExportService {
   // ----------------------------------------------------------- staff API --
 
   async create(who: AuthIdentity, input: unknown) {
+    try {
+      return await this.createOnce(who, input);
+    } catch (error) {
+      // The same request arrived twice at once: the other one made the job.
+      if (error instanceof SameRequestRace) return this.createOnce(who, input);
+      throw error;
+    }
+  }
+  private async createOnce(who: AuthIdentity, input: unknown) {
     const v = parseInput(exportRequestSchema, input);
     const result = await this.db.$transaction(async (tx) => {
       const prior = await tx.reportExportJob.findUnique({
@@ -201,16 +218,25 @@ export class ReportExportService {
           );
         return { job: prior, created: false };
       }
-      const job = await tx.reportExportJob.create({
-        data: {
-          requestedById: who.user.id,
-          idempotencyKey: v.idempotencyKey,
-          kind: v.kind,
-          format: v.format,
-          title,
-          spec: spec as Prisma.InputJsonValue,
-        },
-      });
+      const job = await tx.reportExportJob
+        .create({
+          data: {
+            requestedById: who.user.id,
+            idempotencyKey: v.idempotencyKey,
+            kind: v.kind,
+            format: v.format,
+            title,
+            spec: spec as Prisma.InputJsonValue,
+          },
+        })
+        .catch((error: unknown) => {
+          if (
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === 'P2002'
+          )
+            throw new SameRequestRace();
+          throw error;
+        });
       await tx.auditLog.create({
         data: {
           actorId: who.user.id,
@@ -358,7 +384,6 @@ export class ReportExportService {
       throw new ForbiddenException(
         'Your access has changed, so this file is no longer available to you.',
       );
-    const file = await this.files.openPrivate(job.fileKey as string);
     await this.db.auditLog.create({
       data: {
         actorId: job.requestedById,
@@ -366,11 +391,12 @@ export class ReportExportService {
         entityType: 'report_export',
         entityId: job.id,
         afterCiphertext: encryptPii(
-          JSON.stringify({ fileName: job.fileName, bytes: file.size }),
+          JSON.stringify({ fileName: job.fileName, bytes: job.byteSize }),
           'audit',
         ),
       },
     });
+    const file = await this.files.openPrivate(job.fileKey as string);
     return {
       body: file.body,
       size: file.size,
@@ -455,7 +481,7 @@ export class ReportExportService {
     await this.giveUpStale();
     const claimed = await this.db.$queryRaw<{ id: string }[]>`
       UPDATE report_export_jobs SET status = 'running', attempts = attempts + 1,
-        locked_until = now() + interval '15 minutes'
+        locked_until = now() + make_interval(secs => ${LOCK_MS / 1000}::int)
       WHERE id IN (
         SELECT id FROM report_export_jobs
         WHERE attempts < ${MAX_ATTEMPTS}
@@ -499,6 +525,21 @@ export class ReportExportService {
       tmpdir(),
       `giddydeal-export-${job.id}-${randomUUID()}`,
     );
+    // Each attempt writes its own key, so a slow earlier attempt can never
+    // overwrite the file a later one marked ready.
+    const key = `report-exports/${job.id}-${job.attempts}.${job.format}`;
+    let written = false;
+    // Keep the claim alive while a big file is being made, so another
+    // worker doesn't take the job over halfway through.
+    const heartbeat = setInterval(() => {
+      void this.db.reportExportJob
+        .updateMany({
+          where: { id: job.id, status: 'running', attempts: job.attempts },
+          data: { lockedUntil: new Date(Date.now() + LOCK_MS) },
+        })
+        .catch(() => undefined);
+    }, HEARTBEAT_MS);
+    heartbeat.unref();
     try {
       if (!this.files?.writePrivate || !this.files.writePrivateFile)
         throw new ServiceUnavailableException('File storage is not set up.');
@@ -518,7 +559,10 @@ export class ReportExportService {
         generatedAt: new Date(),
       };
       const format = job.format as ExportFormat;
-      const key = `report-exports/${job.id}.${format}`;
+      const { permissions: madeWith } = await staffAccess(
+        this.db,
+        job.requestedById,
+      );
       let fileName: string;
       let size: number;
       let rows: number | null = null;
@@ -545,12 +589,12 @@ export class ReportExportService {
           body = Buffer.from(csv.csv, 'utf8');
         }
         fileName = `${exportFileStem(stem)}-${range}.${format}`;
+        written = true;
         await this.files.writePrivate(key, body);
         size = body.length;
       } else {
         const spec = customExportSpecSchema.parse(job.spec);
-        const { permissions } = await staffAccess(this.db, job.requestedById);
-        const plan = planCustomExport(spec, permissions);
+        const plan = planCustomExport(spec, madeWith);
         const result = await writeCustomFile(
           this.db,
           spec,
@@ -560,6 +604,7 @@ export class ReportExportService {
           this.maxCustomRows,
         );
         size = (await stat(temp)).size;
+        written = true;
         await this.files.writePrivateFile(key, temp);
         rows = result.count;
         truncated = result.truncated;
@@ -576,6 +621,7 @@ export class ReportExportService {
             byteSize: size,
             rowCount: rows,
             truncated,
+            madeWith: [...madeWith].sort(),
             error: null,
             lockedUntil: null,
             finishedAt: new Date(),
@@ -586,8 +632,10 @@ export class ReportExportService {
         await this.notice(tx, job, 'ready', fileName);
         return true;
       });
+      if (!done) await this.discard(key);
       return done;
     } catch (error) {
+      if (written) await this.discard(key);
       const message =
         error instanceof HttpException
           ? String(
@@ -611,14 +659,24 @@ export class ReportExportService {
         });
       return false;
     } finally {
+      clearInterval(heartbeat);
       await rm(temp, { force: true });
     }
+  }
+
+  /** Removes a file no job points at, so personal data isn't left behind. */
+  private async discard(key: string) {
+    await this.files?.deletePrivate?.(key).catch(() => undefined);
   }
 
   private async fail(job: Job, message: string) {
     await this.db.$transaction(async (tx) => {
       const updated = await tx.reportExportJob.updateMany({
-        where: { id: job.id, status: { in: ['running', 'queued'] } },
+        where: {
+          id: job.id,
+          attempts: job.attempts,
+          status: { in: ['running', 'queued'] },
+        },
         data: {
           status: 'failed',
           error: message.slice(0, 240),

@@ -17,6 +17,7 @@ import { createApi } from '../src/app';
 import { LocalImageStore } from '../src/catalogue/local-image-store';
 import { LedgerService } from '../src/ledger/ledger-service';
 import { ReportExportService } from '../src/reports/exports/export-service';
+import { csvLine } from '../src/reports/exports/custom-export';
 import {
   reportCsv,
   reportPdf,
@@ -198,6 +199,33 @@ describe('report files', () => {
     expect(lines.at(-1)).toBe('All categories,60003.00,33,100');
     expect(reportCsv(r, 'chart')?.csv).toContain('Dec,36000000.00,18000000.00');
     expect(reportCsv(r, 'nothing')).toBeNull();
+  });
+
+  it('keeps negative amounts as numbers in CSV, so sums still work', () => {
+    const r = sample();
+    const table = r.tables.find((t) => t.id === 'categories');
+    if (!table?.totals) throw Error('sample changed');
+    table.totals.gmv = -250_050;
+    expect(reportCsv(r, 'categories')?.csv.trim().split('\n').at(-1)).toBe(
+      'All categories,-2500.50,33,100',
+    );
+    const columns = [
+      {
+        key: 'reference',
+        label: 'Reference',
+        type: 'text',
+        standard: true,
+        masked: false,
+      },
+      {
+        key: 'available',
+        label: 'Available (₦)',
+        type: 'money',
+        standard: true,
+        masked: false,
+      },
+    ] as const;
+    expect(csvLine(columns, ['-1+2', -500_00])).toBe(`'-1+2,-500.00`);
   });
 
   it('PDF renders on several A4 landscape pages with page numbers', async () => {
@@ -798,6 +826,68 @@ describe('custom export builder', () => {
       await (await call(admin, '/admin/report-exports/preview', spec)).json(),
     );
     expect(full.rows.map((r) => r[2])).toContain('+2348034417000');
+  });
+
+  it('stops the download of a file with full phones once buyers.contact is removed', async () => {
+    const contact = await person('support', [
+      'reports.manage',
+      'invoices.read',
+      'buyers.read',
+      'buyers.contact',
+    ]);
+    const job = exportJobSchema.parse(
+      await (
+        await call(
+          contact,
+          '/admin/report-exports',
+          custom({ dataset: 'invoices', columns: ['number', 'buyer_phone'] }),
+        )
+      ).json(),
+    );
+    await exportsService.run();
+    const row = await ledger.db.reportExportJob.findUniqueOrThrow({
+      where: { id: job.id },
+    });
+    expect(row.status).toBe('ready');
+    expect(row.madeWith).toContain('buyers.contact');
+    expect(row.fileKey).toBe(`report-exports/${job.id}-1.csv`);
+    const before = await link(contact, job.id);
+    expect(before.res.status).toBe(200);
+    // The column is still visible without buyers.contact (masked), but this
+    // file holds full numbers, so it has to go.
+    await ledger.db.staffRole.updateMany({
+      where: { members: { some: { userId: contact.userId } } },
+      data: {
+        permissions: ['reports.manage', 'invoices.read', 'buyers.read'],
+      },
+    });
+    expect((await link(contact, job.id)).res.status).toBe(403);
+    expect((await fetch(new URL(before.body?.url ?? '', base))).status).toBe(
+      403,
+    );
+  });
+
+  it('two identical requests at once make one job', async () => {
+    const body = custom({ dataset: 'invoices', columns: ['number'] });
+    const [a, b] = await Promise.all([
+      call(admin, '/admin/report-exports', body),
+      call(admin, '/admin/report-exports', body),
+    ]);
+    expect([a.status, b.status].every((s) => s === 200 || s === 201)).toBe(
+      true,
+    );
+    const [ja, jb] = [
+      exportJobSchema.parse(await a.json()),
+      exportJobSchema.parse(await b.json()),
+    ];
+    expect(ja.id).toBe(jb.id);
+    expect(
+      await ledger.db.auditLog.count({
+        where: { action: 'report.export_requested', entityId: ja.id },
+      }),
+    ).toBe(1);
+    // Leave the queue empty for the tests after this one.
+    await exportsService.run();
   });
 
   it('filters by category including the categories under it', async () => {

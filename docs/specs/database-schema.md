@@ -3377,6 +3377,7 @@ Indexes (including those backing primary/unique keys):
 | expires_at      | timestamp(3) with time zone | Yes      | —                           |
 | created_at      | timestamp(3) with time zone | No       | now()                       |
 | finished_at     | timestamp(3) with time zone | Yes      | —                           |
+| made_with       | text[]                      | No       | ARRAY[]::text[]             |
 
 Relations and constraints:
 

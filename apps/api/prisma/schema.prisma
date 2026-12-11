@@ -2885,6 +2885,7 @@ model ReportExportJob {
   rowCount       Int?      @map("row_count")
   byteSize       Int?      @map("byte_size")
   truncated      Boolean   @default(false)
+  madeWith       String[]  @default([]) @map("made_with")
   fileKey        String?   @map("file_key") @db.VarChar(200)
   fileName       String?   @map("file_name") @db.VarChar(160)
   error          String?   @db.VarChar(240)
