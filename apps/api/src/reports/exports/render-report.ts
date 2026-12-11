@@ -73,6 +73,14 @@ function changeText(kpi: ReportKpi) {
 }
 const reportName = (r: ReportResponse) =>
   reportDescriptions[r.report].name + ' report';
+/** The headline numbers as text, for the body of a report email. */
+export const kpiSummary = (r: ReportResponse) =>
+  r.kpis.map((k) => ({
+    label: k.label,
+    value: valueText(k.format, k.value, false),
+    change: changeText(k),
+    note: k.note,
+  }));
 
 // ---------------------------------------------------------------- Excel --
 

@@ -66,6 +66,7 @@ const unlockDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const supportTicketsDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const reportsDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const reportExportsDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
+const reportSchedulesDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 if (!/^auction_ng_test_[a-f0-9]{16}$/.test(databaseName))
   throw new Error('Invalid test database name.');
 const pool = new pg.Pool({
@@ -117,6 +118,7 @@ try {
   await pool.query(`CREATE DATABASE "${supportTicketsDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${reportsDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${reportExportsDatabaseName}"`);
+  await pool.query(`CREATE DATABASE "${reportSchedulesDatabaseName}"`);
 } finally {
   await pool.end();
 }
@@ -186,6 +188,7 @@ const unlockUrl = new URL(adminUrl);
 const supportTicketsUrl = new URL(adminUrl);
 const reportsUrl = new URL(adminUrl);
 const reportExportsUrl = new URL(adminUrl);
+const reportSchedulesUrl = new URL(adminUrl);
 lotsAdminUrl.pathname = `/${lotsAdminDatabaseName}`;
 batchesUrl.pathname = `/${batchesDatabaseName}`;
 invoicesUrl.pathname = `/${invoicesDatabaseName}`;
@@ -193,6 +196,7 @@ unlockUrl.pathname = `/${unlockDatabaseName}`;
 supportTicketsUrl.pathname = `/${supportTicketsDatabaseName}`;
 reportsUrl.pathname = `/${reportsDatabaseName}`;
 reportExportsUrl.pathname = `/${reportExportsDatabaseName}`;
+reportSchedulesUrl.pathname = `/${reportSchedulesDatabaseName}`;
 staffSetupUrl.pathname = `/${staffSetupDatabaseName}`;
 watchLaunchUrl.pathname = `/${watchLaunchDatabaseName}`;
 staffActivityUrl.pathname = `/${staffActivityDatabaseName}`;
@@ -259,6 +263,7 @@ const env = {
   SUPPORT_TICKETS_TEST_DATABASE_URL: supportTicketsUrl.href,
   REPORTS_TEST_DATABASE_URL: reportsUrl.href,
   REPORT_EXPORTS_TEST_DATABASE_URL: reportExportsUrl.href,
+  REPORT_SCHEDULES_TEST_DATABASE_URL: reportSchedulesUrl.href,
   SEARCH_SYNC_TOKEN: randomBytes(32).toString('hex'),
   NODE_ENV: 'test',
   AUTH_MODE: 'local',
@@ -349,6 +354,7 @@ for (const url of [
   supportTicketsUrl,
   reportsUrl,
   reportExportsUrl,
+  reportSchedulesUrl,
   staffAdminUrl,
   staffIdleUrl,
   buyerIdleUrl,

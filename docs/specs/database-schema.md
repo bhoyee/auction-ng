@@ -3442,6 +3442,131 @@ Indexes (including those backing primary/unique keys):
 - `report_lots_daily_key_idx`: `CREATE UNIQUE INDEX report_lots_daily_key_idx ON public.report_lots_daily USING btree (day, block, category_id, location_id, run_hours)`
 - `report_lots_daily_location_idx`: `CREATE INDEX report_lots_daily_location_idx ON public.report_lots_daily USING btree (location_id, day)`
 
+## report_run_deliveries
+
+| Column       | PostgreSQL type             | Nullable | Default |
+| ------------ | --------------------------- | -------- | ------- |
+| run_id       | uuid                        | No       | —       |
+| recipient_id | uuid                        | No       | —       |
+| status       | character varying(8)        | No       | —       |
+| reason       | character varying(120)      | Yes      | —       |
+| sent_at      | timestamp(3) with time zone | No       | now()   |
+
+Relations and constraints:
+
+- `report_run_deliveries_pkey`: `PRIMARY KEY (run_id, recipient_id)`
+- `report_run_deliveries_recipient_id_fkey`: `FOREIGN KEY (recipient_id) REFERENCES report_schedule_recipients(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `report_run_deliveries_run_id_fkey`: `FOREIGN KEY (run_id) REFERENCES report_runs(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `report_run_deliveries_status_check`: `CHECK (status::text = ANY (ARRAY['sending'::character varying, 'sent'::character varying, 'skipped'::character varying, 'failed'::character varying]::text[]))`
+
+Indexes (including those backing primary/unique keys):
+
+- `report_run_deliveries_pkey`: `CREATE UNIQUE INDEX report_run_deliveries_pkey ON public.report_run_deliveries USING btree (run_id, recipient_id)`
+- `report_run_deliveries_recipient_idx`: `CREATE INDEX report_run_deliveries_recipient_idx ON public.report_run_deliveries USING btree (recipient_id)`
+
+## report_runs
+
+| Column          | PostgreSQL type             | Nullable | Default                     |
+| --------------- | --------------------------- | -------- | --------------------------- |
+| id              | uuid                        | No       | gen_random_uuid()           |
+| schedule_id     | uuid                        | No       | —                           |
+| run_key         | character varying(80)       | No       | —                           |
+| is_test         | boolean                     | No       | false                       |
+| requested_by_id | uuid                        | Yes      | —                           |
+| period_from     | date                        | No       | —                           |
+| period_to       | date                        | No       | —                           |
+| status          | character varying(12)       | No       | 'queued'::character varying |
+| attempts        | integer                     | No       | 0                           |
+| locked_until    | timestamp(3) with time zone | Yes      | —                           |
+| error           | character varying(240)      | Yes      | —                           |
+| created_at      | timestamp(3) with time zone | No       | now()                       |
+| finished_at     | timestamp(3) with time zone | Yes      | —                           |
+
+Relations and constraints:
+
+- `report_runs_attempts_check`: `CHECK (attempts >= 0 AND attempts <= 3)`
+- `report_runs_check`: `CHECK (period_to >= period_from)`
+- `report_runs_pkey`: `PRIMARY KEY (id)`
+- `report_runs_requested_by_id_fkey`: `FOREIGN KEY (requested_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `report_runs_schedule_id_fkey`: `FOREIGN KEY (schedule_id) REFERENCES report_schedules(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `report_runs_status_check`: `CHECK (status::text = ANY (ARRAY['queued'::character varying, 'running'::character varying, 'sent'::character varying, 'partly_sent'::character varying, 'failed'::character varying]::text[]))`
+
+Indexes (including those backing primary/unique keys):
+
+- `report_runs_key`: `CREATE UNIQUE INDEX report_runs_key ON public.report_runs USING btree (schedule_id, run_key)`
+- `report_runs_pkey`: `CREATE UNIQUE INDEX report_runs_pkey ON public.report_runs USING btree (id)`
+- `report_runs_queue_idx`: `CREATE INDEX report_runs_queue_idx ON public.report_runs USING btree (status, created_at, id)`
+- `report_runs_schedule_idx`: `CREATE INDEX report_runs_schedule_idx ON public.report_runs USING btree (schedule_id, created_at DESC, id)`
+
+## report_schedule_recipients
+
+| Column           | PostgreSQL type             | Nullable | Default           |
+| ---------------- | --------------------------- | -------- | ----------------- |
+| id               | uuid                        | No       | gen_random_uuid() |
+| schedule_id      | uuid                        | No       | —                 |
+| user_id          | uuid                        | Yes      | —                 |
+| email_ciphertext | bytea                       | Yes      | —                 |
+| email_hash       | character varying(64)       | Yes      | —                 |
+| added_by_id      | uuid                        | No       | —                 |
+| removed_at       | timestamp(3) with time zone | Yes      | —                 |
+| removed_reason   | character varying(16)       | Yes      | —                 |
+| created_at       | timestamp(3) with time zone | No       | now()             |
+
+Relations and constraints:
+
+- `report_schedule_recipients_added_by_id_fkey`: `FOREIGN KEY (added_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `report_schedule_recipients_one_kind`: `CHECK (user_id IS NOT NULL AND email_ciphertext IS NULL AND email_hash IS NULL OR user_id IS NULL AND email_ciphertext IS NOT NULL AND email_hash IS NOT NULL)`
+- `report_schedule_recipients_pkey`: `PRIMARY KEY (id)`
+- `report_schedule_recipients_removed_reason_check`: `CHECK (removed_reason::text = ANY (ARRAY['removed'::character varying, 'unsubscribed'::character varying]::text[]))`
+- `report_schedule_recipients_schedule_id_fkey`: `FOREIGN KEY (schedule_id) REFERENCES report_schedules(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `report_schedule_recipients_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `report_schedule_recipients_email_key`: `CREATE UNIQUE INDEX report_schedule_recipients_email_key ON public.report_schedule_recipients USING btree (schedule_id, email_hash)`
+- `report_schedule_recipients_pkey`: `CREATE UNIQUE INDEX report_schedule_recipients_pkey ON public.report_schedule_recipients USING btree (id)`
+- `report_schedule_recipients_user_key`: `CREATE UNIQUE INDEX report_schedule_recipients_user_key ON public.report_schedule_recipients USING btree (schedule_id, user_id)`
+
+## report_schedules
+
+| Column        | PostgreSQL type             | Nullable | Default                     |
+| ------------- | --------------------------- | -------- | --------------------------- |
+| id            | uuid                        | No       | gen_random_uuid()           |
+| created_by_id | uuid                        | No       | —                           |
+| report        | character varying(24)       | No       | —                           |
+| query         | jsonb                       | No       | —                           |
+| formats       | text[]                      | No       | —                           |
+| frequency     | character varying(8)        | No       | —                           |
+| send_hour     | smallint                    | No       | —                           |
+| weekday       | smallint                    | Yes      | —                           |
+| month_day     | smallint                    | Yes      | —                           |
+| status        | character varying(8)        | No       | 'active'::character varying |
+| paused_reason | character varying(200)      | Yes      | —                           |
+| next_run_at   | timestamp(3) with time zone | No       | —                           |
+| last_run_at   | timestamp(3) with time zone | Yes      | —                           |
+| last_status   | character varying(12)       | Yes      | —                           |
+| created_at    | timestamp(3) with time zone | No       | now()                       |
+| updated_at    | timestamp(3) with time zone | No       | now()                       |
+
+Relations and constraints:
+
+- `report_schedules_created_by_id_fkey`: `FOREIGN KEY (created_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `report_schedules_formats_check`: `CHECK (cardinality(formats) >= 1 AND cardinality(formats) <= 2 AND formats <@ ARRAY['pdf'::text, 'xlsx'::text])`
+- `report_schedules_frequency_check`: `CHECK (frequency::text = ANY (ARRAY['daily'::character varying, 'weekly'::character varying, 'monthly'::character varying]::text[]))`
+- `report_schedules_last_status_check`: `CHECK (last_status::text = ANY (ARRAY['sent'::character varying, 'partly_sent'::character varying, 'failed'::character varying]::text[]))`
+- `report_schedules_month_day_check`: `CHECK (month_day >= 1 AND month_day <= 28)`
+- `report_schedules_pkey`: `PRIMARY KEY (id)`
+- `report_schedules_send_hour_check`: `CHECK (send_hour >= 0 AND send_hour <= 23)`
+- `report_schedules_status_check`: `CHECK (status::text = ANY (ARRAY['active'::character varying, 'paused'::character varying, 'deleted'::character varying]::text[]))`
+- `report_schedules_timing`: `CHECK (frequency::text = 'daily'::text AND weekday IS NULL AND month_day IS NULL OR frequency::text = 'weekly'::text AND weekday IS NOT NULL AND month_day IS NULL OR frequency::text = 'monthly'::text AND weekday IS NULL AND month_day IS NOT NULL)`
+- `report_schedules_weekday_check`: `CHECK (weekday >= 1 AND weekday <= 7)`
+
+Indexes (including those backing primary/unique keys):
+
+- `report_schedules_due_idx`: `CREATE INDEX report_schedules_due_idx ON public.report_schedules USING btree (status, next_run_at)`
+- `report_schedules_list_idx`: `CREATE INDEX report_schedules_list_idx ON public.report_schedules USING btree (created_at DESC, id)`
+- `report_schedules_pkey`: `CREATE UNIQUE INDEX report_schedules_pkey ON public.report_schedules USING btree (id)`
+
 ## risk_account_states
 
 | Column                   | PostgreSQL type             | Nullable | Default           |

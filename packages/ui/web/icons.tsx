@@ -85,6 +85,7 @@ export {
   KeyRound,
   LogIn,
   Mail,
+  MailX,
   ExternalLink,
   Paperclip,
   Bot,

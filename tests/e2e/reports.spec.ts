@@ -369,13 +369,19 @@ test('Export Excel from Sales, then build a custom CSV export', async ({
   const menu = page.getByRole('menu', { name: 'Export' });
   await expect(menu.getByRole('menuitem')).toHaveCount(2 + 1 + 2);
   await shot(page, 'admin-reports-export-menu-1440');
-  await menu.getByRole('menuitem', { name: /Excel/ }).click();
-  // A fast worker can finish before the "Preparing" toast is seen.
-  await expect(
-    page.getByText(
-      /Preparing Sales report · Excel|Sales report · Excel is ready\./,
-    ),
-  ).toBeVisible();
+  // In CI the admin dev server compiles pages for the other worker and can
+  // reload this one (ChunkLoadError) or drop the request mid-click, so ask
+  // again until an answer shows. A fast worker can finish before the
+  // "Preparing" toast is seen.
+  await expect(async () => {
+    if (!(await menu.isVisible())) await exportButton.click();
+    await menu.getByRole('menuitem', { name: /Excel/ }).click();
+    await expect(
+      page.getByText(
+        /Preparing Sales report · Excel|Sales report · Excel is ready\./,
+      ),
+    ).toBeVisible({ timeout: 15_000 });
+  }).toPass({ timeout: 90_000 });
   await expect(page.getByText('Sales report · Excel is ready.')).toBeVisible({
     timeout: 60_000,
   });
@@ -456,9 +462,106 @@ test('without reports.manage there is no builder', async ({ page }) => {
     page.getByRole('button', { name: 'Build an export' }),
   ).toHaveCount(0);
   await expect(page.locator('.lv-rep-custom-card')).toHaveCount(0);
+  await expect(
+    page.getByRole('heading', { name: 'Scheduled reports' }),
+  ).toHaveCount(0);
   await page.goto(staffUrl + '/reports/export');
   await expect(page.getByText('You can’t build exports')).toBeVisible({
     timeout: 60_000,
   });
+  expect(problems).toEqual([]);
+});
+
+test('Schedule a weekly Sales email, test it, pause it and delete it', async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  const problems = await open(page, '/reports/sales');
+  await expect(kpi(page, 'GMV')).toContainText('₦783.5M', { timeout: 90_000 });
+  await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+  const drawer = page.getByRole('dialog', { name: 'Schedule this report' });
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByText('Weekly Sales report')).toBeVisible();
+  await drawer.getByRole('combobox', { name: /^Day/ }).selectOption('1');
+  await drawer.getByRole('combobox', { name: /^Time/ }).selectOption('7');
+  await expect(drawer.getByText('Weekly on Monday at 7:00 am')).toBeVisible();
+  await drawer.getByRole('checkbox', { name: 'Excel' }).check();
+  await drawer.getByRole('checkbox', { name: 'Ada Okafor' }).check();
+  await drawer.getByLabel('Email address to add').fill('Accounts@Example.com');
+  await drawer.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(drawer.getByText('accounts@example.com')).toBeVisible();
+  await shot(page, 'admin-reports-schedule-1440');
+  await drawer.getByRole('button', { name: 'Schedule report' }).click();
+  await expect(page.getByText(/^Weekly Sales report scheduled\./)).toBeVisible({
+    timeout: 30_000,
+  });
+
+  await page.goto(staffUrl + '/reports');
+  const list = page
+    .locator('.lv-rep-card')
+    .filter({ hasText: 'Scheduled reports' });
+  const row = list
+    .locator('tbody tr')
+    .filter({ hasText: 'Weekly Sales report' });
+  await expect(row).toContainText(
+    'Weekly on Monday at 7:00 am · PDF and Excel',
+    {
+      timeout: 60_000,
+    },
+  );
+  await expect(row).toContainText('1 admin');
+  await expect(row).toContainText('+ 1 added address');
+  await expect(row).toContainText('Not sent yet');
+  await shot(page, 'admin-reports-schedules-1440');
+  await row.getByRole('button', { name: /Send a test/ }).click();
+  await expect(page.getByText('Test sent to ada@example.test.')).toBeVisible({
+    timeout: 60_000,
+  });
+  await row.getByRole('button', { name: /^History of/ }).click();
+  const history = page.getByRole('dialog', { name: /history$/ });
+  await expect(history.locator('tbody tr')).toHaveCount(1, { timeout: 30_000 });
+  await expect(history).toContainText('Test');
+  await history.getByRole('button', { name: 'Close dialog' }).click();
+  await row.getByRole('button', { name: /^Pause/ }).click();
+  await expect(row).toContainText('Paused', { timeout: 30_000 });
+  await row.getByRole('button', { name: /^Resume/ }).click();
+  await expect(row).not.toContainText('Paused', { timeout: 30_000 });
+
+  for (const width of [1280, 768, 360]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto(staffUrl + '/reports/schedules');
+    await expect(
+      page.locator('tbody tr').filter({ hasText: 'Weekly Sales report' }),
+    ).toBeVisible({ timeout: 60_000 });
+    expect(await wide(page), `schedules at ${width}`).toEqual([]);
+    await shot(page, `admin-reports-schedules-${width}`);
+    await page
+      .locator('tbody tr')
+      .filter({ hasText: 'Weekly Sales report' })
+      .getByRole('button', { name: /^Edit/ })
+      .click();
+    const edit = page.getByRole('dialog', {
+      name: /^Edit Weekly Sales report/,
+    });
+    await expect(edit.getByText('accounts@example.com')).toBeVisible();
+    await expect(edit.locator('.lv-rep-shimmer')).toHaveCount(0, {
+      timeout: 30_000,
+    });
+    await shot(page, `admin-reports-schedule-${width}`);
+    await edit.getByRole('button', { name: 'Cancel' }).click();
+  }
+
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  await page.goto(staffUrl + '/reports/schedules');
+  const again = page
+    .locator('tbody tr')
+    .filter({ hasText: 'Weekly Sales report' });
+  await again.getByRole('button', { name: /^Delete/ }).click();
+  await page.getByRole('button', { name: 'Delete schedule' }).click();
+  await expect(page.getByText('Weekly Sales report deleted.')).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(again).toHaveCount(0);
   expect(problems).toEqual([]);
 });

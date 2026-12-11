@@ -1044,3 +1044,101 @@
     width: 100%;
   }
 }
+
+/* Scheduled reports (Reports part 4, 2026-12-11). */
+.agn-dialog--drawer.lv-rep-schedule-drawer {
+  width: min(560px, 100vw);
+}
+.lv-rep-schedule-form {
+  display: grid;
+  gap: 20px;
+}
+.lv-rep-schedule-form fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.lv-rep-schedule-form legend {
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+.lv-rep-schedule-what {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: var(--radius-control);
+  background: var(--color-canvas);
+}
+.lv-rep-schedule-what span,
+.lv-rep-schedule-summary {
+  color: var(--color-slate-600);
+  font-size: 14px;
+}
+.lv-rep-schedule-summary {
+  margin: -8px 0 0;
+}
+.lv-rep-schedule-emails ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.lv-rep-schedule-emails li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.lv-rep-schedule-emails li button {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -10px -4px -10px 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--color-slate-600);
+  cursor: pointer;
+}
+.lv-rep-schedule-add {
+  display: flex;
+  gap: 8px;
+}
+.lv-rep-schedule-add .agn-input {
+  flex: 1;
+  min-width: 0;
+}
+.lv-rep-schedule-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.lv-rep-schedules tbody th {
+  min-width: 220px;
+}
+.lv-rep-schedules td small {
+  display: block;
+  color: var(--color-slate-600);
+}
+.lv-unsub {
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+}
+.lv-unsub-logo {
+  margin-bottom: 16px;
+}
+@media (max-width: 560px) {
+  .lv-rep-schedule-add {
+    flex-direction: column;
+  }
+}
