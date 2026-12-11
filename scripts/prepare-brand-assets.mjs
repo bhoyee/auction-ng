@@ -66,6 +66,14 @@ for (const app of ['web', 'admin']) {
       .toFile(
         path(`apps/${app}/public/img/logo${w === 600 ? '' : `-${w}`}.webp`),
       );
+    // Half the WebP size and looks the same; the header logo loads before the
+    // home hero, so it counts against the phone loading budget.
+    await sharp(logo)
+      .resize({ width: w })
+      .avif({ quality: 45, effort: 9 })
+      .toFile(
+        path(`apps/${app}/public/img/logo${w === 600 ? '' : `-${w}`}.avif`),
+      );
   }
   for (const size of [32, 192, 512]) {
     await sharp(icon)

@@ -30,7 +30,8 @@ import { MarketplaceSearch } from './marketplace-search';
 import { AppDownloadBar } from '@auction-ng/ui/web/app-download-bar';
 import { dismissAppBar } from '../lib/app-bar';
 import { StickyMarketplaceHeader } from '@auction-ng/ui/web/sticky-marketplace-header';
-import { BuyerPortal } from '@auction-ng/ui/web/buyer-portal';
+import { BuyerPage } from '@auction-ng/ui/web/buyer-page';
+import { BuyerSkeleton } from '@auction-ng/ui/web/buyer';
 import { WatchlistCount } from '@auction-ng/ui/web/watchlist-count';
 import { useWatchlistCount } from '../lib/watchlist-count';
 import { useSavedSearchCount } from '../lib/saved-search-count';
@@ -50,6 +51,17 @@ const IdRequestBanner = dynamic(
   () => import('./signed-in-extras').then((m) => m.IdRequestBanner),
   { ssr: false },
 );
+// The account menu frame: only signed-in account pages show it.
+const loadBuyerPortal = () =>
+  import('@auction-ng/ui/web/buyer-portal').then((m) => m.BuyerPortal);
+const BuyerPortal = dynamic(loadBuyerPortal, {
+  ssr: false,
+  loading: () => (
+    <BuyerPage narrow title="Your account">
+      <BuyerSkeleton />
+    </BuyerPage>
+  ),
+});
 
 export function BuyerShell({
   children,
@@ -95,6 +107,12 @@ export function BuyerShell({
     '/pickup-passes',
     '/customer-service',
   ].some((path) => pathname === path || pathname.startsWith(`${path}/`));
+
+  // Fetch the menu while the session check runs, so account pages don't wait.
+  // A failed download is retried when the page renders it.
+  useEffect(() => {
+    if (portalPage) void loadBuyerPortal().catch(() => undefined);
+  }, [portalPage]);
 
   const [offline, setOffline] = useState(false);
   const [accountError, setAccountError] = useState('');

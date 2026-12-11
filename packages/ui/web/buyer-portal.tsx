@@ -1,6 +1,6 @@
 'use client';
 import type { ReactNode } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
   BellRing,
   ChevronLeft,
@@ -34,7 +34,8 @@ const links = [
 function FittedBalance({ value }: { value: string }) {
   const box = useRef<HTMLSpanElement>(null);
   const text = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
+  // Before paint, so a large balance never shows wider than a phone first.
+  useLayoutEffect(() => {
     const fit = () => {
       if (!box.current || !text.current || !box.current.clientWidth) return;
       text.current.style.fontSize = 'inherit';

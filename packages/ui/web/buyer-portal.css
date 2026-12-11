@@ -139,6 +139,8 @@
     display: block;
     width: 100%;
     min-width: 0;
+    /* Until the text is scaled after a resize, it must not widen the page. */
+    overflow-x: clip;
   }
   .agn-fitted-balance > span {
     display: inline-block;

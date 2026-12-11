@@ -1,0 +1,7 @@
+/* Styles only the staff site uses. Kept out of web/styles.css so buyers never
+   download them: that stylesheet blocks the first paint on phones. Import
+   before styles.css, as these files came first there. */
+@import '../web/staff-dashboard.css';
+@import '../web/staff-overview.css';
+@import './overview.css';
+@import '../web/staff-workspace.css';

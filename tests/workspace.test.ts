@@ -25,3 +25,17 @@ it('keeps generated Tailwind colour tokens in sync with the mobile theme', () =>
     );
   }
 });
+
+it('keeps staff-only styles out of the stylesheet buyers download', () => {
+  const read = (path: string) =>
+    readFileSync(new URL(`../packages/ui/${path}`, import.meta.url), 'utf8');
+  const imported = (css: string) =>
+    [...css.matchAll(/@import '([^']+)'/g)].map(([, path]) =>
+      path?.split('/').pop(),
+    );
+  const buyer = imported(read('web/styles.css'));
+  const staff = imported(read('admin/staff.css'));
+  expect(staff.length).toBeGreaterThan(0);
+  expect(buyer.filter((file) => staff.includes(file))).toEqual([]);
+  expect(buyer).toContain('staff-message.css');
+});
