@@ -313,7 +313,9 @@ export function ReportTableCard({
                     ) : (
                       <td
                         key={c.key}
-                        className="lv-rep-num"
+                        className={
+                          c.format === 'text' ? undefined : 'lv-rep-num'
+                        }
                         title={
                           c.format === 'money' && typeof value === 'number'
                             ? cellText(c, value, true)
@@ -336,7 +338,12 @@ export function ReportTableCard({
                         {cellText(c, table.totals?.[c.key])}
                       </th>
                     ) : (
-                      <td key={c.key} className="lv-rep-num">
+                      <td
+                        key={c.key}
+                        className={
+                          c.format === 'text' ? undefined : 'lv-rep-num'
+                        }
+                      >
                         {cellText(c, table.totals?.[c.key])}
                       </td>
                     ),

@@ -7,6 +7,7 @@ import {
   reportCompareLabels,
   reportCompares,
   reportDescriptions,
+  reportFilters,
   reportIds,
   reportPath,
   reportPeriodLabels,
@@ -42,8 +43,15 @@ import {
 // setting in the address, so a shared link opens the same view.
 
 type Client = ReturnType<typeof createReportsClient>;
-/** Reports built so far; the rest arrive in the next parts. */
-const built: readonly ReportId[] = ['sales'];
+const emptyText: Record<ReportId, string> = {
+  sales: 'No sales in this period.',
+  auctions: 'No lots closed in this period.',
+  inventory: 'No batch stock in this period.',
+  buyers: 'No bids in this period.',
+  finance: 'No fees earned in this period.',
+  operations: 'No items collected in this period.',
+  support: 'No tickets in this period.',
+};
 const groupLabels: Record<ReportGroup, string> = {
   day: 'Day',
   week: 'Week',
@@ -144,7 +152,7 @@ export function ReportsArea({
               access.
             </p>
           </div>
-        ) : built.includes(state.page) ? (
+        ) : (
           <ReportPage
             key={state.page}
             report={state.page}
@@ -155,15 +163,6 @@ export function ReportsArea({
               setState(readPath());
             }}
           />
-        ) : (
-          <div className="lv-rep-card lv-rep-state">
-            <p className="lv-rep-crumb">Reports</p>
-            <h1>{reportDescriptions[state.page].name}</h1>
-            <p>
-              {reportDescriptions[state.page].blurb}. This report arrives in the
-              next update.
-            </p>
-          </div>
         )}
       </div>
     </div>
@@ -232,7 +231,9 @@ function Overview({
                         >
                           {card.format === 'money'
                             ? compactNaira(card.value)
-                            : card.value.toLocaleString('en-NG')}
+                            : card.format === 'percent'
+                              ? `${card.value.toLocaleString('en-NG')}%`
+                              : card.value.toLocaleString('en-NG')}
                         </b>
                       )}
                       <small>{card.label}</small>
@@ -270,7 +271,7 @@ function ReportPage({
   const [drill, setDrill] = useState<{ id: string; name: string } | null>(null);
   const key = JSON.stringify(query);
   const load = useBatchLoad<ReportResponse>(
-    () => client.sales(query),
+    () => client.report(report, query),
     [client, key],
     300_000,
   );
@@ -288,6 +289,7 @@ function ReportPage({
     ? reportCompareLabels[query.compare]
     : null;
   const name = reportDescriptions[report].name;
+  const uses = reportFilters[report];
   const today = watDay();
   return (
     <section aria-labelledby="lv-rep-title">
@@ -333,19 +335,21 @@ function ReportPage({
             </button>
           ))}
         </div>
-        <div className="lv-fin-periods" role="group" aria-label="Group by">
-          {(['day', 'week', 'month'] as const).map((g) => (
-            <button
-              key={g}
-              type="button"
-              aria-pressed={d?.range.group === g}
-              disabled={!!d && !d.range.groups.includes(g)}
-              onClick={() => set({ group: g })}
-            >
-              {groupLabels[g]}
-            </button>
-          ))}
-        </div>
+        {uses.groups && (
+          <div className="lv-fin-periods" role="group" aria-label="Group by">
+            {(['day', 'week', 'month'] as const).map((g) => (
+              <button
+                key={g}
+                type="button"
+                aria-pressed={d?.range.group === g}
+                disabled={!!d && !d.range.groups.includes(g)}
+                onClick={() => set({ group: g })}
+              >
+                {groupLabels[g]}
+              </button>
+            ))}
+          </div>
+        )}
         <label className="lv-rep-pick">
           <span>Compare:</span>
           <select
@@ -359,34 +363,38 @@ function ReportPage({
             ))}
           </select>
         </label>
-        <label className="lv-rep-pick">
-          <span>Location:</span>
-          <select
-            value={query.location}
-            onChange={(e) => set({ location: e.target.value })}
-          >
-            <option value="all">All</option>
-            {d?.filters.locations.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="lv-rep-pick">
-          <span>Category:</span>
-          <select
-            value={query.category}
-            onChange={(e) => set({ category: e.target.value })}
-          >
-            <option value="all">All</option>
-            {d?.filters.categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        {uses.location && (
+          <label className="lv-rep-pick">
+            <span>Location:</span>
+            <select
+              value={query.location}
+              onChange={(e) => set({ location: e.target.value })}
+            >
+              <option value="all">All</option>
+              {d?.filters.locations.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {uses.category && (
+          <label className="lv-rep-pick">
+            <span>Category:</span>
+            <select
+              value={query.category}
+              onChange={(e) => set({ category: e.target.value })}
+            >
+              <option value="all">All</option>
+              {d?.filters.categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
       {query.period === 'custom' && (
         <form
@@ -461,7 +469,7 @@ function ReportPage({
                   ? 'This year'
                   : 'This period'
               }
-              emptyText="No sales in this period."
+              emptyText={emptyText[report]}
             />
           </section>
           {d.tables[0] && (
@@ -486,7 +494,7 @@ function ReportPage({
               onClose={() => setDrill(null)}
             />
           )}
-          <div className="lv-rep-pair">
+          <div className={d.heatmap ? 'lv-rep-pair' : 'lv-rep-stack'}>
             {d.heatmap && <Heatmap heat={d.heatmap} />}
             {d.tables.slice(1).map((t) => (
               <ReportTableCard

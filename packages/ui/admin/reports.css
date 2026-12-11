@@ -446,6 +446,22 @@
 .lv-rep-table a {
   color: var(--color-indigo-700);
 }
+/* Wide tables (the P&L by month) keep their row names in view. */
+.lv-rep-scroll .lv-rep-table tr > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--color-surface);
+}
+.lv-rep-scroll .lv-rep-table tfoot tr > :first-child,
+.lv-rep-scroll .lv-rep-table tbody tr.is-clickable:hover > :first-child,
+.lv-rep-scroll .lv-rep-table tbody tr[aria-selected='true'] > :first-child {
+  background: var(--color-canvas);
+}
+.lv-rep-stack {
+  display: grid;
+  gap: 16px;
+}
 .lv-rep-share {
   display: inline-flex;
   align-items: center;

@@ -2,6 +2,7 @@ import {
   reportDrillSchema,
   reportResponseSchema,
   reportsOverviewSchema,
+  type ReportId,
   type ReportQueryInput,
 } from '@auction-ng/shared/reports';
 import { apiErrorFromResponse } from './auth';
@@ -32,6 +33,8 @@ export function createReportsClient(
       reportsOverviewSchema.parse(await read('/admin/reports')),
     sales: async (query: ReportQueryInput) =>
       reportResponseSchema.parse(await read('/admin/reports/sales', query)),
+    report: async (report: ReportId, query: ReportQueryInput) =>
+      reportResponseSchema.parse(await read(`/admin/reports/${report}`, query)),
     salesDrill: async (
       kind: 'category' | 'location',
       id: string,

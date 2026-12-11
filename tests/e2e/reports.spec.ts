@@ -279,3 +279,68 @@ test('managers do not see the Finance report; layouts fit every width', async ({
   }
   expect(problems).toEqual([]);
 });
+
+// Reports part 2 (2026-12-10): the other six reports.
+const others: [string, string, string][] = [
+  ['auctions', 'Auctions', 'By run time'],
+  ['inventory', 'Inventory', 'Stock age by category'],
+  ['buyers', 'Buyers', 'Retention by first-bid month'],
+  ['finance', 'Finance', 'Profit and loss by month'],
+  ['operations', 'Operations', 'By pickup location'],
+  ['support', 'Support', 'By agent'],
+];
+test('the other six reports open with their own cards, filters and tables', async ({
+  page,
+}) => {
+  test.setTimeout(420_000);
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  const problems = await open(page, '/reports');
+  const cards = page.locator('.lv-rep-report-card');
+  await expect(cards).toHaveCount(7, { timeout: 90_000 });
+  await expect(cards.filter({ hasText: 'Auctions' })).toContainText('%');
+  await expect(cards.filter({ hasText: 'Support' })).toContainText(
+    'Tickets, last 12 months',
+  );
+  for (const [id, name, tableTitle] of others) {
+    for (const width of [1440, 1280, 768, 360]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.goto(staffUrl + '/reports/' + id);
+      await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible({
+        timeout: 60_000,
+      });
+      await expect(page.locator('.lv-rep-kpi')).toHaveCount(4, {
+        timeout: 60_000,
+      });
+      await expect(
+        page.locator('.lv-rep-card h2').filter({ hasText: tableTitle }),
+      ).toBeVisible();
+      expect(await wide(page), `${id} at ${width}`).toEqual([]);
+      await shot(page, `admin-reports-${id}-${width}`);
+    }
+  }
+  // Each report shows only the filters it uses.
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(staffUrl + '/reports/finance');
+  await expect(kpi(page, 'Net revenue')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('group', { name: 'Group by' })).toHaveCount(0);
+  await expect(page.locator('.lv-rep-pick')).toHaveCount(1);
+  await page.goto(staffUrl + '/reports/buyers');
+  await expect(kpi(page, 'Active bidders')).toBeVisible({ timeout: 60_000 });
+  await expect(
+    page.locator('.lv-rep-pick').filter({ hasText: 'Location' }),
+  ).toHaveCount(0);
+  const top = page.locator('.lv-rep-card').filter({ hasText: 'Top buyers' });
+  await expect(top.locator('tbody tr')).toHaveCount(10);
+  await page.goto(staffUrl + '/reports/support');
+  const agents = page.locator('.lv-rep-card').filter({ hasText: 'By agent' });
+  await expect(agents).toContainText('Ada Okafor', { timeout: 60_000 });
+  await page.goto(staffUrl + '/reports/inventory');
+  await expect(kpi(page, 'Stock on hand')).toBeVisible({ timeout: 60_000 });
+  await expect(
+    page
+      .locator('.lv-rep-card')
+      .filter({ hasText: 'Batch recovery' })
+      .locator('tbody tr'),
+  ).toHaveCount(3);
+  expect(problems).toEqual([]);
+});
