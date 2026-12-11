@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import type { ServerResponse } from 'node:http';
 import { ledgerHttpError } from '../ledger/ledger-errors';
+import { NOT_ALLOWED } from './not-allowed';
 import {
   PURCHASE_UNLOCK_REQUIRED,
   storageErrorCodeSchema,
@@ -63,6 +64,17 @@ export class SafeExceptionFilter implements ExceptionFilter {
       typeof detail.message === 'string'
         ? { code: PURCHASE_UNLOCK_REQUIRED, message: detail.message }
         : undefined;
+    // Refusals written for the reader with notAllowed() say what to do next.
+    const notAllowed =
+      status === 403 &&
+      detail &&
+      typeof detail === 'object' &&
+      'code' in detail &&
+      detail.code === NOT_ALLOWED &&
+      'message' in detail &&
+      typeof detail.message === 'string'
+        ? detail.message.slice(0, 300)
+        : undefined;
     // Lot setup forms show this message next to the named field.
     const fieldError =
       (status === 400 || status === 409) &&
@@ -105,6 +117,7 @@ export class SafeExceptionFilter implements ExceptionFilter {
               ? 'Check your authenticator or unused recovery code.'
               : undefined) ??
           unlock?.message ??
+          notAllowed ??
           (withdrawalConflict
             ? withdrawalConflictMessages[withdrawalConflict]
             : undefined) ??

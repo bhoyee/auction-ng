@@ -1,12 +1,12 @@
 import {
   BadRequestException,
-  ForbiddenException,
   GoneException,
   HttpException,
   NotFoundException,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { notAllowed } from '../../auth/not-allowed';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -124,7 +124,7 @@ export class ReportExportService {
           permissions.includes(p),
         );
     if (!permission)
-      throw new ForbiddenException(
+      throw notAllowed(
         'Your account does not have permission to use reports. Ask an admin for access.',
       );
     await this.staff.actor(tx, who, permission);
@@ -176,7 +176,7 @@ export class ReportExportService {
       let title: string;
       if (v.kind === 'report') {
         if (!canOpenReport(v.report, permissions))
-          throw new ForbiddenException(
+          throw notAllowed(
             'Your account does not have permission to export this report. Ask an admin for access.',
           );
         await this.staff.actor(tx, who, reportPermission[v.report] as never);
@@ -278,7 +278,7 @@ export class ReportExportService {
       if (!job) throw new NotFoundException('We couldn’t find that export.');
       this.ready(job);
       if (!this.allowed(job, permissions))
-        throw new ForbiddenException(
+        throw notAllowed(
           'Your access has changed, so this file is no longer available to you.',
         );
       const exp = Math.floor(Date.now() / 1000) + LINK_SECONDS;
@@ -364,7 +364,7 @@ export class ReportExportService {
       () => ({ permissions: [] as string[] }),
     );
     if (!this.allowed(job, permissions))
-      throw new ForbiddenException(
+      throw notAllowed(
         'Your access has changed, so this file is no longer available to you.',
       );
     await this.db.auditLog.create({
@@ -394,7 +394,7 @@ export class ReportExportService {
     return this.db.$transaction(async (tx) => {
       const { permissions } = await staffAccess(tx, who.user.id);
       if (!permissions.includes('reports.manage'))
-        throw new ForbiddenException(
+        throw notAllowed(
           'Your account can’t build exports. Ask an admin for access.',
         );
       await this.staff.actor(tx, who, 'reports.manage');

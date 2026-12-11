@@ -1,4 +1,5 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
+import { notAllowed } from '../auth/not-allowed';
 import {
   averageNaira,
   bucketLabel,
@@ -89,7 +90,7 @@ export class ReportService extends LotSetupBase {
   private async open(tx: Tx, who: AuthIdentity, report: ReportId) {
     const { permissions } = await staffAccess(tx, who.user.id);
     if (!canOpenReport(report, permissions))
-      throw new ForbiddenException(
+      throw notAllowed(
         'Your account does not have permission to open this report. Ask an admin for access.',
       );
     await this.staff.actor(tx, who, reportPermission[report] as never);
@@ -210,7 +211,7 @@ export class ReportService extends LotSetupBase {
       async (tx) => {
         const { permissions } = await staffAccess(tx, userId);
         if (!canOpenReport(id, permissions))
-          throw new ForbiddenException(
+          throw notAllowed(
             'You no longer have permission to open this report.',
           );
         return this.build(tx, permissions as string[], id, q, new Date());
@@ -616,7 +617,7 @@ export class ReportService extends LotSetupBase {
         const list = permissions as string[];
         const allowed = reportIds.filter((r) => canOpenReport(r, list));
         if (!allowed.length)
-          throw new ForbiddenException(
+          throw notAllowed(
             'Your account does not have permission to open reports. Ask an admin for access.',
           );
         const first = allowed[0] as ReportId;
