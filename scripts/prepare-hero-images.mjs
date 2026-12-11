@@ -54,7 +54,8 @@ for (const number of [1, 2, 3]) {
   top = Math.max(0, top - 4);
   const width = Math.min(info.width - 1, right + 4) - left + 1;
   const height = Math.min(info.height - 1, bottom + 4) - top + 1;
-  const widths = [...new Set([480, 800, Math.min(1200, width)])]
+  // 680 covers the usual phone (412 px wide, 1.75x): the 800 file wasted bytes.
+  const widths = [...new Set([480, 680, 800, Math.min(1200, width)])]
     .filter((size) => size <= width)
     .sort((a, b) => a - b);
   const name = (size, format) => `slide-${number}-${hash}-${size}.${format}`;
@@ -73,7 +74,12 @@ for (const number of [1, 2, 3]) {
           .resize({ width: size, withoutEnlargement: true });
         if (format === 'avif')
           await image
-            .avif({ quality: 50, effort: 6 })
+            .avif(
+              // The phone file is the home page's largest early download.
+              size === 680
+                ? { quality: 42, effort: 9 }
+                : { quality: 50, effort: 6 },
+            )
             .toFile(fileURLToPath(target));
         else
           await image

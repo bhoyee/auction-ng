@@ -2,6 +2,8 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { AuthService } from '../src/auth/auth-service';
 import { createApi } from '../src/app';
+import { sessionRefreshLimits } from '@auction-ng/shared';
+import { hashPii } from '../src/security/pii';
 
 let clock = Date.now();
 let auth: AuthService;
@@ -191,6 +193,46 @@ it('rate limits activity independently of sign-in and rejects refreshing after t
     ),
   ).rejects.toMatchObject({ status: 401 });
 });
+it('limits session renewal per sign-in without affecting neighbours on one address, and never counts signed-out visitors', async () => {
+  const ip = randomUUID();
+  const [busy, neighbour] = [await account(), await account()];
+  const renew = (f: Awaited<ReturnType<typeof account>>, token: string) =>
+    auth.refresh({ deviceId: f.deviceId, client: 'web' }, token, ip);
+  // Guests on the same network ask on every page load.
+  for (const token of [undefined, 'not-a-session-token'])
+    for (let i = 0; i < 100; i++)
+      await expect(
+        auth.refresh({ deviceId: busy.deviceId, client: 'web' }, token, ip),
+      ).rejects.toMatchObject({ status: 401 });
+  expect(
+    await auth.db.authRateLimit.count({
+      where: { key: hashPii(`refresh-ip:${ip}`, 'auth-rate') },
+    }),
+  ).toBe(0);
+  let token = busy.tokens.refreshToken ?? '';
+  for (let i = 0; i < sessionRefreshLimits.session; i++)
+    token = (await renew(busy, token)).refreshToken ?? '';
+  await expect(renew(busy, token)).rejects.toMatchObject({ status: 429 });
+  // A neighbour on the same address is unaffected.
+  expect(
+    (await renew(neighbour, neighbour.tokens.refreshToken ?? '')).user.id,
+  ).toBe(neighbour.identity.user.id);
+  // Being limited is not being signed out: the same sign-in works again later.
+  // Stay active meanwhile, because 15 idle minutes end a session by design.
+  await auth.db.authSession.updateMany({
+    where: { userId: busy.identity.user.id, revokedAt: null },
+    data: { buyerLastActiveAt: new Date(clock + 15 * 60_000) },
+  });
+  clock += 15 * 60_000 + 1;
+  expect((await renew(busy, token)).user.id).toBe(busy.identity.user.id);
+}, 60_000);
+it('lets many buyers on one address stay active', async () => {
+  const ip = randomUUID();
+  for (let buyer = 0; buyer < 10; buyer++) {
+    const id = randomUUID();
+    for (let i = 0; i < 60; i++) await auth.buyerSessionRate(id, ip);
+  }
+}, 60_000);
 it('serializes activity and token rotation without losing an accepted update', async () => {
   const f = await account(),
     started = clock;

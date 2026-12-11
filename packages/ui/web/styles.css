@@ -1,8 +1,6 @@
-@import './staff-dashboard.css';
+@import './staff-message.css';
 @import './message-banner.css';
 @import './auction-pause-notice.css';
-@import './staff-overview.css';
-@import '../admin/overview.css';
 @import './pickup-storage.css';
 @import './marketplace.css';
 @import './upcoming.css';
@@ -10,7 +8,6 @@
 @import './wins-slider.css';
 @import './help-centre.css';
 @import './contact-page.css';
-@import './staff-workspace.css';
 @import './card-timer.css';
 @import './purchase.css';
 @import './lot-detail.css';
@@ -1193,6 +1190,10 @@
 }
 
 /* Owner-supplied GiddyDeal identity; keep its intrinsic proportions. */
+/* The picture only picks a file format; the image keeps its old layout. */
+.agn-brand-picture {
+  display: contents;
+}
 .agn-brand-logo {
   display: block;
   width: 180px;

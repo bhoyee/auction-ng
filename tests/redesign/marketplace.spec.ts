@@ -143,6 +143,21 @@ async function capture(page: Page, name: string, info: TestInfo) {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     ).toBe(true);
+    // A large balance is scaled to fit, never cut off or wider than the phone.
+    if (name === 'wallet')
+      await expect
+        .poll(() =>
+          page
+            .locator('.agn-portal-wallet-summary .agn-fitted-balance')
+            .evaluate((box) => {
+              const text = box.firstElementChild;
+              return (
+                !!text &&
+                text.getBoundingClientRect().width <= box.clientWidth + 1
+              );
+            }),
+        )
+        .toBe(true);
     expect(
       await page
         .locator('img')
