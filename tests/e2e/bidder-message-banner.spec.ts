@@ -60,6 +60,9 @@ async function setup(page: Page) {
   });
   await page.goto(origin + '/privacy-policy');
   await expect.poll(() => reads).toBeGreaterThan(0);
+  // The dev server mounts twice, so it reads twice. A message sent between the
+  // two reads would count as old; let both finish first.
+  await page.waitForLoadState('networkidle');
   return {
     send: () => {
       items = [
