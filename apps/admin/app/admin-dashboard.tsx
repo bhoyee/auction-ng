@@ -6,6 +6,8 @@ import { ApiError } from '@auction-ng/api-client/auth';
 import {
   formatNaira,
   STAFF_PERMISSIONS,
+  STAFF_PERMISSION_GROUPS,
+  holdsRootPermission,
   type StaffRow,
   type StaffRecordQuery,
   type StaffPermission,
@@ -1309,12 +1311,9 @@ export function AdminDashboard({
           apiUrl={apiUrl}
           accessToken={session.accessToken}
           deviceId={deviceId}
-          isAdmin={session.user.role === 'admin'}
+          isAdmin={can('auctions.control_all')}
           canOpenLot={can('inventory.read')}
-          canControlLot={
-            ['admin', 'manager'].includes(session.user.role) &&
-            can('auctions.manage')
-          }
+          canControlLot={can('lots.control') && can('auctions.manage')}
           onUnauthorized={onUnauthorized}
         />
       )}
@@ -1382,7 +1381,7 @@ export function AdminDashboard({
           online={online}
           canManage={can('risk.manage')}
           canBuyers={can('buyers.manage')}
-          isAdmin={session.user.role === 'admin'}
+          isAdmin={can('risk.rules')}
         />
       )}
       {section === 'auctions' && can('lots.relist') && (
@@ -2161,27 +2160,50 @@ export function AdminDashboard({
                   )}
                   {action?.kind === 'role' && (
                     <fieldset>
-                      <legend>Allowed functions</legend>
-                      <div className="lv-staff-permissions">
-                        {STAFF_PERMISSIONS.filter(
-                          (p) => !['staff.manage', 'records.purge'].includes(p),
-                        ).map((p) => (
-                          <label key={p}>
-                            <input
-                              type="checkbox"
-                              checked={permissions.includes(p)}
-                              onChange={(e) =>
-                                setPermissions((old) =>
-                                  e.target.checked
-                                    ? [...old, p]
-                                    : old.filter((v) => v !== p),
-                                )
-                              }
-                            />
-                            {p.replace('.', ' · ').replaceAll('_', ' ')}
-                          </label>
-                        ))}
-                      </div>
+                      <legend>
+                        Allowed functions ({permissions.length} of{' '}
+                        {STAFF_PERMISSIONS.length})
+                      </legend>
+                      {STAFF_PERMISSION_GROUPS.map((group) => (
+                        <fieldset
+                          key={group.key}
+                          className="lv-staff-permission-group"
+                        >
+                          <legend>{group.title}</legend>
+                          <div className="lv-staff-permissions">
+                            {group.items.map((info) => {
+                              // Only an admin gives these (2026-12-11).
+                              const locked =
+                                session.user.role !== 'admin' &&
+                                holdsRootPermission([info.permission]);
+                              return (
+                                <label key={info.permission}>
+                                  <input
+                                    type="checkbox"
+                                    disabled={locked}
+                                    checked={permissions.includes(
+                                      info.permission,
+                                    )}
+                                    onChange={(e) =>
+                                      setPermissions((old) =>
+                                        e.target.checked
+                                          ? [...old, info.permission]
+                                          : old.filter(
+                                              (v) => v !== info.permission,
+                                            ),
+                                      )
+                                    }
+                                  />
+                                  <span>
+                                    {info.label}
+                                    <small>{info.description}</small>
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </fieldset>
+                      ))}
                     </fieldset>
                   )}
                   {(action?.kind === 'invite' ||

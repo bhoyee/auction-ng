@@ -28,7 +28,7 @@ import { pipeline } from 'node:stream/promises';
 import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import * as shapes from '@auction-ng/shared';
-import { Public, Roles, type AuthRequest } from '../../auth/auth-guard';
+import { Capabilities, Public, type AuthRequest } from '../../auth/auth-guard';
 import { AuthService } from '../../auth/auth-service';
 import { clientIp } from '../../security/client-ip';
 import { ReportExportService } from './export-service';
@@ -41,7 +41,12 @@ const schema = (s: z.ZodType, io: 'input' | 'output' = 'output') =>
 @ApiBearerAuth()
 @ApiHeader({ name: 'X-Device-Id', required: true })
 @Controller('admin/report-exports')
-@Roles(...shapes.staffRoles)
+@Capabilities([
+  'reports.view',
+  'reports.manage',
+  'finance.read',
+  'support.lead',
+])
 export class ReportExportController {
   constructor(
     @Inject(ReportExportService) private readonly exports: ReportExportService,

@@ -31,9 +31,8 @@ import {
   queueActionSchema,
   queueDetailSchema,
   queuePageSchema,
-  staffRoles,
 } from '@auction-ng/shared';
-import { Capabilities, Roles, type AuthRequest } from '../auth/auth-guard';
+import { Capabilities, type AuthRequest } from '../auth/auth-guard';
 import { AuthService } from '../auth/auth-service';
 import { clientIp } from '../security/client-ip';
 import { RefundsPayoutsService } from './queue-service';
@@ -57,7 +56,12 @@ const actions = [
 @ApiTags('Finance refunds and payouts')
 @ApiBearerAuth()
 @ApiHeader({ name: 'X-Device-Id', required: true })
-@Roles(...staffRoles)
+@Capabilities([
+  'finance.read',
+  'refunds.manage',
+  'withdrawals.manage',
+  'refunds.request',
+])
 @Controller('admin/refunds-payouts')
 export class RefundsPayoutsController {
   constructor(

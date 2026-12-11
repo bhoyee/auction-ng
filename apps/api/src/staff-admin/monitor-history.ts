@@ -136,7 +136,7 @@ export async function readMonitorHistory(
         user: { select: { name: true } },
       },
     });
-    const fullNames = access.user.role === 'admin';
+    const fullNames = access.permissions.includes('buyers.names');
     if (fullNames)
       await tx.auditLog.create({
         data: {

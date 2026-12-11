@@ -53,10 +53,10 @@ export class LedgerIntegrityService extends LotSetupBase {
   /** "Run now" (admins only). */
   async runNow(who: AuthIdentity) {
     await this.db.$transaction(async (tx) => {
-      const { user } = await staffAccess(tx, who.user.id);
-      if (user.role !== 'admin')
+      const { permissions } = await staffAccess(tx, who.user.id);
+      if (!permissions.includes('ledger.check'))
         throw new ForbiddenException(
-          'Only an admin can run the ledger checks.',
+          'Your account does not have permission to run the ledger checks.',
         );
       await this.staff.actor(tx, who, 'finance.read');
     });

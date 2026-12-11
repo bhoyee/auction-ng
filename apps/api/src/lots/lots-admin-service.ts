@@ -401,8 +401,8 @@ export class LotsAdminService {
     return this.db.$transaction(async (tx) => {
       const access = await this.access(tx, actorId, 'inventory.read');
       const canSeeDeleted = access.permissions.includes('records.purge');
-      // Buyer names are for admins and ops managers; others see the mask.
-      const fullNames = ['admin', 'manager'].includes(access.user.role);
+      // Full buyer names need "See buyers' full names"; others see the mask.
+      const fullNames = access.permissions.includes('buyers.names');
       if (f.tab === 'deleted' && !canSeeDeleted)
         throw new ForbiddenException('Only admins can see deleted lots.');
       const [counts, cards, page] = await inOrder(
@@ -662,7 +662,7 @@ export class LotsAdminService {
         : null;
       let leader: { name: string; pastWins: number; strikes: number } | null =
         null;
-      if (top && ['admin', 'manager'].includes(access.user.role)) {
+      if (top && access.permissions.includes('buyers.names')) {
         const [pastWins, strikes] = await inOrder(
           () =>
             tx.lotSettlement.count({
@@ -795,7 +795,7 @@ export class LotsAdminService {
     return this.db.$transaction(async (tx) => {
       const access = await this.access(tx, actorId, 'inventory.read');
       await this.visible(tx, access, id);
-      const full = ['admin', 'manager'].includes(access.user.role);
+      const full = access.permissions.includes('buyers.names');
       const [rows, leader] = await inOrder(
         () =>
           tx.bid.findMany({
@@ -838,7 +838,7 @@ export class LotsAdminService {
     return this.db.$transaction(async (tx) => {
       const access = await this.access(tx, actorId, 'inventory.read');
       await this.visible(tx, access, id);
-      const full = ['admin', 'manager'].includes(access.user.role);
+      const full = access.permissions.includes('buyers.names');
       const rows = await tx.watchlist.findMany({
         where: { lotId: id },
         orderBy: [{ createdAt: 'desc' }, { userId: 'desc' }],
@@ -899,7 +899,7 @@ export class LotsAdminService {
             include: { fulfilment: true },
           })
         : null;
-      const full = ['admin', 'manager'].includes(access.user.role);
+      const full = access.permissions.includes('buyers.names');
       return lotInvoiceSchema.parse({
         invoiceNumber: invoice?.number ?? null,
         invoiceStatus: invoice?.status ?? null,

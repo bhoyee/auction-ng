@@ -152,7 +152,7 @@ function window(period: LedgerPeriod, from?: string, to?: string) {
 export class WalletLedgerService extends LotSetupBase {
   /** finance.read sees everything; wallets.read sees one wallet's page. */
   private async access(tx: Tx, who: AuthIdentity, need: 'finance' | 'wallet') {
-    const { permissions, user } = await staffAccess(tx, who.user.id);
+    const { permissions } = await staffAccess(tx, who.user.id);
     const finance = permissions.includes('finance.read');
     if (
       need === 'finance'
@@ -168,7 +168,7 @@ export class WalletLedgerService extends LotSetupBase {
     return {
       finance,
       freeze: permissions.includes('wallets.freeze'),
-      admin: user.role === 'admin',
+      checks: permissions.includes('ledger.check'),
       buyers: permissions.includes('buyers.read'),
     };
   }
@@ -210,7 +210,7 @@ export class WalletLedgerService extends LotSetupBase {
           total: float?.wallets_total ?? Number(live?.total ?? 0n),
         },
         integrity,
-        canRunChecks: me.admin,
+        canRunChecks: me.checks,
         canExport: me.finance,
       });
     });

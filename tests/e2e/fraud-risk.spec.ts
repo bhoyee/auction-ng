@@ -110,6 +110,7 @@ async function open(page: Page) {
           'buyers.manage',
           'risk.read',
           'risk.manage',
+          'risk.rules',
         ],
       };
     else if (path === '/staff/preferences')

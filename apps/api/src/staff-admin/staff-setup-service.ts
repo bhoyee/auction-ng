@@ -297,8 +297,6 @@ export class StaffSetupService {
         v.kind + '_' + v.operation,
         async (tx) => {
           await this.staff.actor(tx, who, 'setup.manage');
-          if (v.operation === 'purge' && who.user.role !== 'admin')
-            throw new ForbiddenException();
           if (v.kind === 'category')
             await tx.$queryRaw`SELECT id FROM categories WHERE id=${v.id}::uuid FOR UPDATE`;
           else

@@ -9,8 +9,15 @@ import { Reflector } from '@nestjs/core';
 import type { IncomingMessage } from 'node:http';
 import { AuthService, type AuthIdentity } from './auth-service';
 
-export const Capabilities = (permission: string, allowBuyer = false) =>
-  SetMetadata('auth:capability', { permission, allowBuyer });
+/**
+ * The permission an endpoint needs; a list means any one of them (the
+ * service then checks the exact one). Staff endpoints without it are refused
+ * unless they are a person's own account pages (endpoint-permissions test).
+ */
+export const Capabilities = (
+  permission: string | readonly string[],
+  allowBuyer = false,
+) => SetMetadata('auth:capability', { permission, allowBuyer });
 export const Public = () => SetMetadata('auth:public', true);
 export const Roles = (...roles: string[]) => SetMetadata('auth:roles', roles);
 export type AuthRequest = IncomingMessage & { identity?: AuthIdentity };
@@ -44,17 +51,21 @@ export class RolesGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
   canActivate(context: ExecutionContext) {
     const capability = this.reflector.getAllAndOverride<{
-      permission: string;
+      permission: string | readonly string[];
       allowBuyer: boolean;
     }>('auth:capability', [context.getHandler(), context.getClass()]);
     if (capability) {
       const identity = context
         .switchToHttp()
         .getRequest<AuthRequest>().identity;
+      const needed: readonly string[] =
+        typeof capability.permission === 'string'
+          ? [capability.permission]
+          : capability.permission;
       if (
         identity &&
         ((capability.allowBuyer && identity.user.role === 'buyer') ||
-          identity.permissions?.some((p) => p === capability.permission))
+          identity.permissions?.some((p) => needed.includes(p)))
       )
         return true;
       throw new ForbiddenException('Your account does not have permission.');

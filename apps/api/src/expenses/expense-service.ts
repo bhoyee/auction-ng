@@ -98,9 +98,9 @@ export class ExpenseService extends LotSetupBase {
     permission: StaffPermission = 'expenses.read',
   ) {
     await this.staff.actor(tx, who, permission);
-    const { permissions, user } = await staffAccess(tx, who.user.id);
+    const { permissions } = await staffAccess(tx, who.user.id);
     const can = (p: StaffPermission) => permissions.includes(p);
-    return { can, admin: user.role === 'admin' };
+    return { can, rules: permissions.includes('expenses.budget') };
   }
 
   private row(r: RowRecord, me: string): ExpenseRow {
@@ -374,7 +374,7 @@ export class ExpenseService extends LotSetupBase {
 
   async settings(who: AuthIdentity): Promise<ExpenseSettings> {
     return this.db.$transaction(async (tx) => {
-      const { admin } = await this.access(tx, who);
+      const { rules } = await this.access(tx, who);
       const s = await tx.expenseSettings.findUniqueOrThrow({
         where: { id: 1 },
       });
@@ -390,7 +390,7 @@ export class ExpenseService extends LotSetupBase {
         revision: s.revision,
         updatedAt: s.updatedAt.toISOString(),
         updatedBy: by?.name ?? null,
-        canEdit: admin,
+        canEdit: rules,
       };
     });
   }
@@ -791,11 +791,8 @@ export class ExpenseService extends LotSetupBase {
       'expense-settings',
       'saved',
       async (tx) => {
-        const { admin } = await this.access(tx, who, 'expenses.budget');
-        if (!admin)
-          throw new ForbiddenException(
-            'Only an admin can change the expense rules.',
-          );
+        // Whoever holds "Set expense rules" (admins by default).
+        await this.access(tx, who, 'expenses.budget');
         await tx.$queryRaw`SELECT id FROM expense_settings WHERE id = 1 FOR UPDATE`;
         const old = await tx.expenseSettings.findUniqueOrThrow({
           where: { id: 1 },
