@@ -1,4 +1,5 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException } from '@nestjs/common';
+import { notAllowed } from '../../auth/not-allowed';
 import { createWriteStream } from 'node:fs';
 import { once } from 'node:events';
 import ExcelJS from 'exceljs';
@@ -49,7 +50,7 @@ export function planCustomExport(
     !permissions.includes('reports.manage') ||
     !canUseDataset(dataset, permissions)
   )
-    throw new ForbiddenException(
+    throw notAllowed(
       'Your account can’t export this data. Ask an admin for access.',
     );
   const allowed = datasetColumnsFor(dataset, permissions);

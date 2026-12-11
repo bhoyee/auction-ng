@@ -1,10 +1,10 @@
 import {
   BadRequestException,
-  ForbiddenException,
   HttpException,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { notAllowed } from '../../auth/not-allowed';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import {
@@ -116,7 +116,7 @@ export class ReportScheduleService {
   private async manager(tx: Tx, who: AuthIdentity) {
     const { user, permissions } = await staffAccess(tx, who.user.id);
     if (!permissions.includes('reports.manage'))
-      throw new ForbiddenException(
+      throw notAllowed(
         'Your account can’t schedule reports. Ask an admin for access.',
       );
     await this.staff.actor(tx, who, 'reports.manage');
@@ -124,7 +124,7 @@ export class ReportScheduleService {
   }
   private reportAllowed(report: string, permissions: readonly string[]) {
     if (!canOpenReport(report as ReportId, permissions))
-      throw new ForbiddenException(
+      throw notAllowed(
         'Your account can’t open this report, so it can’t schedule it.',
       );
   }
@@ -261,7 +261,7 @@ export class ReportScheduleService {
       const { permissions, isAdmin } = await this.manager(tx, who);
       this.reportAllowed(v.report, permissions);
       if (v.emails?.length && !isAdmin)
-        throw new ForbiddenException(
+        throw notAllowed(
           'Only admins can add email addresses to a scheduled report.',
         );
       if (!v.admins.length && !v.emails?.length)
@@ -297,7 +297,7 @@ export class ReportScheduleService {
       this.reportAllowed(before.report, permissions);
       this.reportAllowed(v.report, permissions);
       if (v.emails !== undefined && !isAdmin)
-        throw new ForbiddenException(
+        throw notAllowed(
           'Only admins can add, change or remove email addresses.',
         );
       if (!isAdmin) await this.adminOnlyIfOutside(tx, before.id);
@@ -346,7 +346,7 @@ export class ReportScheduleService {
       where: { scheduleId, removedAt: null, emailHash: { not: null } },
     });
     if (outside)
-      throw new ForbiddenException(
+      throw notAllowed(
         'This report also goes to addresses an admin added, so only an admin can change or resume it.',
       );
   }
@@ -552,7 +552,7 @@ export class ReportScheduleService {
       const row = await this.schedule(tx, scheduleId);
       this.reportAllowed(row.report, permissions);
       if (!isAdmin)
-        throw new ForbiddenException(
+        throw notAllowed(
           'Only admins receive reports. Ask an admin to send a test.',
         );
       // Each test builds the files on the spot: a few a minute is plenty.

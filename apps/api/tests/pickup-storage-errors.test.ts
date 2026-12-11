@@ -71,3 +71,15 @@ it('tells staff why a withdrawal approval was refused for a held or suspended bu
     'This buyer is suspended',
   );
 });
+it('shows a notAllowed() message on a 403 but keeps every other 403 generic', () => {
+  expect(response('NOT_ALLOWED', 403)).toEqual({
+    statusCode: 403,
+    message: 'Private database details',
+  });
+  expect(response('NOT_ALLOWED', 500).message).not.toContain(
+    'Private database details',
+  );
+  expect(response('SOMETHING_ELSE', 403).message).toBe(
+    'Your account or website does not have permission.',
+  );
+});
