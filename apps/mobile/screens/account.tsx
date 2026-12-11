@@ -21,6 +21,7 @@ import {
   Bell,
   BellRing,
 } from 'lucide-react-native';
+import { ApiError } from '@auction-ng/api-client/auth';
 import { createTwoFactorClient } from '@auction-ng/api-client/two-factor';
 import type {
   SecurityStart,
@@ -180,9 +181,13 @@ function ProfileFields() {
       );
       await manager.renew();
       setMessage('Your profile has been saved.');
-    } catch {
+    } catch (cause) {
       setError(
-        'Could not save details. Check your phone number and connection.',
+        cause instanceof ApiError &&
+          cause.code === 'FIELD_ERROR' &&
+          cause.detail
+          ? cause.detail
+          : 'Could not save details. Check your phone number and connection.',
       );
     } finally {
       setBusy(false);

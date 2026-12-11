@@ -55,6 +55,7 @@ export function SignIn({
   // Set when sign-up finds the email already has an account; shown under the
   // field until the email is changed.
   const [takenEmail, setTakenEmail] = useState('');
+  const [takenReason, setTakenReason] = useState('');
   const [emailCheck, setEmailCheck] = useState<
     ((value: string) => string | null) | null
   >(null);
@@ -66,9 +67,7 @@ export function SignIn({
   }, [touched.email, emailCheck]);
   const emailError =
     (touched.email && emailCheck ? emailCheck(email) : null) ??
-    (takenEmail && takenEmail === email.trim()
-      ? 'This email already has an account.'
-      : undefined);
+    (takenEmail && takenEmail === email.trim() ? takenReason : undefined);
   const dismissError = useCallback(() => setError(''), []);
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get('expired') === '1')
@@ -225,7 +224,11 @@ export function SignIn({
         error.code === 'FIELD_ERROR' &&
         error.detail
       ) {
-        if (error.field === 'email') setTakenEmail(email.trim());
+        if (error.field === 'email') {
+          setTakenEmail(email.trim());
+          // Just the reason; the links under the field say what to do.
+          setTakenReason(`${error.detail.split('. ', 1)[0]}.`);
+        }
         showError(error.detail);
         return;
       }
