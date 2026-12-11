@@ -162,6 +162,8 @@ model User {
   phoneHash         String?          @unique @map("phone_hash") @db.VarChar(64)
   emailCiphertext   Bytes?           @map("email_ciphertext")
   emailHash         String?          @unique @map("email_hash") @db.VarChar(64)
+  /// Buyers only: the inbox behind the address, so "+" tags can't open more accounts.
+  emailInboxHash    String?          @unique @map("email_inbox_hash") @db.VarChar(64)
   bvnCiphertext     Bytes?           @map("bvn_ciphertext")
   bvnHash           String?          @unique @map("bvn_hash") @db.VarChar(64)
   walletConsentedAt DateTime?        @map("wallet_consented_at") @db.Timestamptz(3)

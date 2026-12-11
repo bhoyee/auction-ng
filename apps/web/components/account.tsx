@@ -99,10 +99,14 @@ function AccountForm() {
                   setTone('success');
                   setMessage('Your profile has been saved.');
                 })
-                .catch(() => {
+                .catch((cause: unknown) => {
                   setTone('error');
                   setMessage(
-                    'Your details could not be saved. Check your phone number and connection, then try again.',
+                    cause instanceof ApiError &&
+                      cause.code === 'FIELD_ERROR' &&
+                      cause.detail
+                      ? cause.detail
+                      : 'Your details could not be saved. Check your phone number and connection, then try again.',
                   );
                 })
                 .finally(() => setBusy(null));

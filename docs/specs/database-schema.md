@@ -3806,8 +3806,8 @@ Indexes (including those backing primary/unique keys):
 - `staff_activity_pending_idx`: `CREATE INDEX staff_activity_pending_idx ON public.staff_activity_events USING btree (processed_at, created_at, id)`
 - `staff_activity_priority_idx`: `CREATE INDEX staff_activity_priority_idx ON public.staff_activity_events USING btree ((
 CASE
-WHEN ((kind)::text = 'workspace.changed'::text) THEN 1
-ELSE 0
+  WHEN ((kind)::text = 'workspace.changed'::text) THEN 1
+  ELSE 0
 END), created_at, id) WHERE (processed_at IS NULL)`
 
 ## staff_credentials
@@ -4497,6 +4497,7 @@ Indexes (including those backing primary/unique keys):
 | marketing_opt_in_at         | timestamp(3) with time zone | Yes      | —                               |
 | buyer_number                | bigint                      | Yes      | —                               |
 | suspended_until             | timestamp(3) with time zone | Yes      | —                               |
+| email_inbox_hash            | character varying(64)       | Yes      | —                               |
 
 Relations and constraints:
 
@@ -4505,6 +4506,7 @@ Relations and constraints:
 - `users_buyer_number_key`: `UNIQUE (buyer_number)`
 - `users_bvn_envelope`: `CHECK (bvn_ciphertext IS NULL AND bvn_hash IS NULL OR octet_length(bvn_ciphertext) >= 29 AND bvn_hash::text ~ '^[a-f0-9]{64}$'::text AND bvn_ciphertext IS NOT NULL AND bvn_hash IS NOT NULL)`
 - `users_email_envelope`: `CHECK (email_ciphertext IS NULL AND email_hash IS NULL OR octet_length(email_ciphertext) >= 29 AND email_hash::text ~ '^[a-f0-9]{64}$'::text AND email_ciphertext IS NOT NULL AND email_hash IS NOT NULL)`
+- `users_email_inbox_hash_format`: `CHECK (email_inbox_hash IS NULL OR email_inbox_hash::text ~ '^[a-f0-9]{64}$'::text)`
 - `users_email_status_check`: `CHECK (email_status::text = ANY (ARRAY['ok'::character varying, 'bounced'::character varying, 'complained'::character varying]::text[]))`
 - `users_email_verification_requires_email`: `CHECK (email_verified_at IS NULL OR email_hash IS NOT NULL)`
 - `users_identity_required`: `CHECK (phone_hash IS NOT NULL OR email_hash IS NOT NULL)`
@@ -4524,6 +4526,7 @@ Indexes (including those backing primary/unique keys):
 - `users_buyer_number_key`: `CREATE UNIQUE INDEX users_buyer_number_key ON public.users USING btree (buyer_number)`
 - `users_bvn_hash_key`: `CREATE UNIQUE INDEX users_bvn_hash_key ON public.users USING btree (bvn_hash)`
 - `users_email_hash_key`: `CREATE UNIQUE INDEX users_email_hash_key ON public.users USING btree (email_hash)`
+- `users_email_inbox_hash_key`: `CREATE UNIQUE INDEX users_email_inbox_hash_key ON public.users USING btree (email_inbox_hash)`
 - `users_name_trgm_idx`: `CREATE INDEX users_name_trgm_idx ON public.users USING gin (name gin_trgm_ops)`
 - `users_phone_hash_key`: `CREATE UNIQUE INDEX users_phone_hash_key ON public.users USING btree (phone_hash)`
 - `users_pkey`: `CREATE UNIQUE INDEX users_pkey ON public.users USING btree (id)`

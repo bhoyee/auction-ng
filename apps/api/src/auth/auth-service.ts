@@ -41,6 +41,7 @@ import {
 import { createDatabase } from '../database/client';
 import type { Prisma } from '../generated/prisma/client';
 import { decryptPii, encryptPii, hashPii } from '../security/pii';
+import { emailInbox, inboxHash } from './email-inbox';
 import { signInEmail, type EmailProvider } from './email-provider';
 import { createMailDelivery } from '../email/mail-delivery';
 import { queueWelcomeEmail } from './welcome-queue';
@@ -92,6 +93,20 @@ const emailTaken = () =>
     field: 'email',
     message:
       'This email already has an account. Sign in or reset your password.',
+  });
+const inboxTaken = () =>
+  new ConflictException({
+    code: 'FIELD_ERROR',
+    field: 'email',
+    message:
+      'This inbox already has an account under a similar address. Sign in with the address you used first.',
+  });
+const phoneTaken = () =>
+  new ConflictException({
+    code: 'FIELD_ERROR',
+    field: 'phone',
+    message:
+      'This phone number is already on another account. Use a different number.',
   });
 export const buyerCanSignIn = (user: { status: string }) =>
   user.status === 'active' || user.status === 'suspended';
@@ -305,7 +320,8 @@ export class AuthService {
     const provider = this.enabled();
     await this.rate('send-ip', ip, 20);
     await this.rate('send-global', 'all', 200, 60000);
-    await this.rate('send-email', input.email, 3);
+    // Per inbox, so "+" tags can't multiply the codes one person is sent.
+    await this.rate('send-email', emailInbox(input.email), 3);
     const limits = buyerAuthRateLimits[input.purpose];
     await this.rate(`buyer-${input.purpose}-ip`, ip, limits.ip);
     await this.rate(
@@ -342,6 +358,15 @@ export class AuthService {
       // Phone numbers already work this way, and password recovery already
       // answers for unknown emails; the sign-up limits slow any probing.
       if (user) throw emailTaken();
+      // One account per inbox: Gmail ignores dots and "+" tags (owner,
+      // 2026-12-11).
+      if (
+        await this.db.user.findUnique({
+          where: { emailInboxHash: inboxHash(input.email) },
+          select: { id: true },
+        })
+      )
+        throw inboxTaken();
       // One account per phone number (owner, 2026-12-02).
       if (
         await this.db.user.findUnique({
@@ -566,7 +591,7 @@ export class AuthService {
         429,
       );
     const email = decryptPii(Buffer.from(old.emailCiphertext), 'email');
-    await this.rate('send-email', email, 3);
+    await this.rate('send-email', emailInbox(email), 3);
     const issued = await this.db.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${old.emailHash},0))`;
       const current = await tx.authChallenge.findUnique({
@@ -692,7 +717,18 @@ export class AuthService {
       if (challenge.purpose === 'signup') {
         if (user || !challenge.passwordHash || !challenge.pendingName)
           return null;
-        // The number may have been taken since the code was sent.
+        // The inbox or number may have been taken since the code was sent.
+        const inbox = inboxHash(
+          decryptPii(Buffer.from(challenge.emailCiphertext), 'email'),
+        );
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${inbox},0))`;
+        if (
+          await tx.user.findUnique({
+            where: { emailInboxHash: inbox },
+            select: { id: true },
+          })
+        )
+          throw inboxTaken();
         if (
           challenge.pendingPhoneHash &&
           (await tx.user.findUnique({
@@ -718,6 +754,7 @@ export class AuthService {
                 }
               : {}),
             emailHash: challenge.emailHash,
+            emailInboxHash: inbox,
             emailCiphertext: Buffer.from(challenge.emailCiphertext),
             emailVerifiedAt: now,
             buyerPasswordHash: challenge.passwordHash,
@@ -1508,6 +1545,24 @@ export class AuthService {
       const before = await tx.user.findUniqueOrThrow({
         where: { id: identity.user.id },
       });
+      const phoneHash = input.phone ? hashPii(input.phone, 'phone') : null;
+      if (input.phone !== undefined && phoneHash !== before.phoneHash) {
+        // Removing a number would free it for another account.
+        if (!phoneHash)
+          throw new BadRequestException({
+            code: 'FIELD_ERROR',
+            field: 'phone',
+            message: 'You can change your phone number, but not remove it.',
+          });
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${phoneHash},0))`;
+        if (
+          await tx.user.findUnique({
+            where: { phoneHash },
+            select: { id: true },
+          })
+        )
+          throw phoneTaken();
+      }
       if (
         input.phone !== undefined &&
         before.phoneVerifiedAt &&
