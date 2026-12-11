@@ -537,11 +537,11 @@ export class ReconciliationService extends LotSetupBase {
   private async viewer(tx: Tx, who: AuthIdentity) {
     const access = await this.staff.actor(tx, who, 'finance.read');
     const canManage = access.permissions.includes('reconciliation.manage');
-    const admin = access.user.role === 'admin';
+    const correct = access.permissions.includes('reconciliation.correct');
     return {
       canManage,
-      canReopen: admin && canManage,
-      canCorrect: admin && canManage,
+      canReopen: correct && canManage,
+      canCorrect: correct && canManage,
       canTicket: access.permissions.includes('support.manage'),
     };
   }
@@ -1227,8 +1227,10 @@ export class ReconciliationService extends LotSetupBase {
       'corrected',
       async (tx) => {
         const access = await staffAccess(tx, who.user.id);
-        if (access.user.role !== 'admin')
-          throw new ForbiddenException('Only an admin can post corrections.');
+        if (!access.permissions.includes('reconciliation.correct'))
+          throw new ForbiddenException(
+            'Your account does not have permission to post corrections.',
+          );
         const { day, row } = await this.lockException(tx, v.id);
         if (row.status === 'corrected')
           return {
@@ -1752,9 +1754,9 @@ export class ReconciliationService extends LotSetupBase {
       'reopened',
       async (tx) => {
         const access = await staffAccess(tx, who.user.id);
-        if (access.user.role !== 'admin')
+        if (!access.permissions.includes('reconciliation.correct'))
           throw new ForbiddenException(
-            'Only an admin can reopen a closed day.',
+            'Your account does not have permission to reopen a closed day.',
           );
         const exists = await tx.reconciliationDay.findUnique({
           where: { day: asDate(v.day) },

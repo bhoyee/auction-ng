@@ -24,7 +24,7 @@ import type { SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec
 import type { ServerResponse } from 'node:http';
 import { z } from 'zod';
 import * as shapes from '@auction-ng/shared';
-import { Capabilities, Roles, type AuthRequest } from '../auth/auth-guard';
+import { Capabilities, type AuthRequest } from '../auth/auth-guard';
 import { AuthService } from '../auth/auth-service';
 import { CategoryService } from './category-service';
 import { LocationService } from './location-service';
@@ -47,7 +47,16 @@ const noQuery = (q: unknown) => parse(z.object({}).strict(), q);
 @ApiTags('Lot setup')
 @ApiBearerAuth()
 @ApiHeader({ name: 'X-Device-Id', required: true })
-@Roles(...shapes.staffRoles)
+// Reads: any Lot setup reader; each service checks the exact permission.
+// Changes name their own permission below.
+@Capabilities([
+  'setup.read',
+  'setup.manage',
+  'inventory.read',
+  'batches.read',
+  'suppliers.read',
+  'records.archive',
+])
 @Controller('admin/lot-setup')
 export class LotSetupController {
   constructor(

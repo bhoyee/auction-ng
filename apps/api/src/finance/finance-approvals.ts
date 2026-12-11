@@ -77,7 +77,8 @@ export async function readFinanceApprovals(tx: Tx, who: AuthIdentity) {
       tx.withdrawal.count({ where }),
     ]);
     total += count;
-    const reviewer = user.role === 'finance' || user.role === 'admin';
+    // Anyone whose role can review withdrawals, whatever the role is called.
+    const reviewer = can('withdrawals.manage');
     for (const r of rows)
       items.push({
         kind: 'payout',

@@ -210,7 +210,23 @@ it('opens reason-free paginated history for monitor staff, masks names and audit
       },
     ],
   });
-  const masked = await readMonitorHistory(staff, manager, lot.id, { limit: 1 });
+  // Full names follow "See buyers' full names" (2026-12-11): a monitor role
+  // without it sees masked names; managers have it by default.
+  expect((await readMonitorHistory(staff, manager, lot.id, {})).fullNames).toBe(
+    true,
+  );
+  const watcher = await identity('manager');
+  const role = await ledger.db.staffRole.create({
+    data: {
+      name: 'Monitor ' + randomUUID().slice(0, 8),
+      key: 'monitor-' + randomUUID().slice(0, 8),
+      permissions: ['auctions.manage'],
+    },
+  });
+  await ledger.db.staffMembership.create({
+    data: { userId: watcher.user.id, roleId: role.id },
+  });
+  const masked = await readMonitorHistory(staff, watcher, lot.id, { limit: 1 });
   expect(masked.fullNames).toBe(false);
   expect(masked.items[0]?.bidder).not.toBe(buyer.user.name);
   expect(masked.nextCursor).toBeTruthy();

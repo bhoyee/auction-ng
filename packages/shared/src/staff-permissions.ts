@@ -85,6 +85,20 @@ export const STAFF_PERMISSIONS = [
   // Scheduled email reports and the custom export builder. Admins only by
   // default; an admin can give it to any role or staff member.
   'reports.manage',
+  // Owner decision 2026-12-11: every function an admin has can be given to
+  // any role. These replace checks that used to name a role.
+  // Pause, extend or close one item from Live monitor (managers by default).
+  'lots.control',
+  // Pause and resume all bidding at once (admins only by default).
+  'auctions.control_all',
+  // See buyers' full names on lots and in bid history (managers by default).
+  'buyers.names',
+  // Post reconciliation corrections and reopen a closed day (admins only).
+  'reconciliation.correct',
+  // Change fraud and risk rules (admins only by default).
+  'risk.rules',
+  // Run the ledger checks now (admins only by default).
+  'ledger.check',
 ] as const;
 export type StaffPermission = (typeof STAFF_PERMISSIONS)[number];
 const staff = ['admin', 'manager', 'intake', 'warehouse', 'finance', 'support'];
@@ -114,6 +128,8 @@ const defaults: Record<string, readonly StaffPermission[]> = {
     'support.manage',
     'support.lead',
     'reports.view',
+    'lots.control',
+    'buyers.names',
   ],
   support: [
     'dashboard.view',
@@ -164,9 +180,21 @@ export function staffPermissionsFor(
     ...new Set(
       granted.includes('setup.manage') ? [...granted, 'setup.read'] : granted,
     ),
-  ].filter(
-    (value): value is StaffPermission =>
-      STAFF_PERMISSIONS.some((p) => p === value) &&
-      !['staff.manage', 'records.purge'].includes(value),
+  ].filter((value): value is StaffPermission =>
+    STAFF_PERMISSIONS.some((p) => p === value),
   );
 }
+
+/**
+ * Admin-only by default (owner decision 2026-12-11). An admin may give them
+ * to another role; only an admin can grant, change or remove them, and only
+ * an admin acts on an admin account.
+ */
+export const ROOT_STAFF_PERMISSIONS = [
+  'staff.manage',
+  'records.purge',
+] as const satisfies readonly StaffPermission[];
+export const holdsRootPermission = (permissions: readonly string[]) =>
+  permissions.some((p) =>
+    (ROOT_STAFF_PERMISSIONS as readonly string[]).includes(p),
+  );

@@ -2,7 +2,6 @@ import {
   BadRequestException,
   ServiceUnavailableException,
   ConflictException,
-  ForbiddenException,
 } from '@nestjs/common';
 import { createClient } from 'redis';
 import { z } from 'zod';
@@ -590,11 +589,8 @@ export class LiveMonitorService {
       'auctions.manage',
       'auction_' + value.operation,
       async (tx) => {
-        const access = await this.staff.actor(tx, who, 'auctions.manage');
-        if (access.user.role !== 'admin')
-          throw new ForbiddenException(
-            'Only an administrator may control all bidding.',
-          );
+        await this.staff.actor(tx, who, 'auctions.manage');
+        await this.staff.actor(tx, who, 'auctions.control_all');
         if (
           await tx.lotControlCommand.count({
             where: {

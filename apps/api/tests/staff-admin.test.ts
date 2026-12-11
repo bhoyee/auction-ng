@@ -119,13 +119,6 @@ it('staff admin preserves the last administrator and denies stale or unauthorize
 });
 it('staff admin blocks permission escalation and forbids deleting built-in roles', async () => {
   const a = await staff();
-  await expect(
-    service.saveRole(a.who, {
-      ...command(),
-      name: 'Root clone',
-      permissions: ['staff.manage'],
-    }),
-  ).rejects.toThrow();
   const role = await ledger.db.staffRole.findUniqueOrThrow({
     where: { key: 'manager' },
   });
@@ -138,6 +131,127 @@ it('staff admin blocks permission escalation and forbids deleting built-in roles
       expectedUpdatedAt: role.updatedAt.toISOString(),
     }),
   ).rejects.toThrow();
+});
+// Owner decision 2026-12-11: "Manage staff and roles" and "Delete for good"
+// start with admins only; an admin may give them to another role, and only
+// an admin grants, changes or removes them or acts on an admin account.
+async function member(permissions: string[]) {
+  const s = await staff('manager');
+  const role = await ledger.db.staffRole.create({
+    data: {
+      name: 'Synthetic ' + randomUUID().slice(0, 8),
+      key: 'synthetic-' + randomUUID().slice(0, 8),
+      permissions,
+    },
+  });
+  await ledger.db.staffMembership.create({
+    data: { userId: s.user.id, roleId: role.id },
+  });
+  return { ...s, role };
+}
+it('an admin can give root permissions to a role, and the holder can use them', async () => {
+  const a = await staff();
+  const saved = await service.saveRole(a.who, {
+    ...command(),
+    name: 'Staff lead ' + randomUUID().slice(0, 8),
+    permissions: ['staff.manage', 'records.purge', 'inventory.read'],
+  });
+  const role = await ledger.db.staffRole.findUniqueOrThrow({
+    where: { id: saved.id },
+  });
+  expect(role.permissions).toEqual(
+    expect.arrayContaining(['staff.manage', 'records.purge']),
+  );
+  const lead = await member(['staff.manage']);
+  // A holder of staff.manage creates an ordinary role.
+  await expect(
+    service.saveRole(lead.who, {
+      ...command(),
+      name: 'Pickup ' + randomUUID().slice(0, 8),
+      permissions: ['pickup.manage'],
+    }),
+  ).resolves.toMatchObject({ message: 'Role created.' });
+});
+it('a delegated staff manager cannot raise anyone to admin level or change admins', async () => {
+  const a = await staff();
+  const lead = await member(['staff.manage']);
+  const other = await member(['pickup.manage']);
+  const forbidden = { status: 403 };
+  // Can't grant root permissions, or edit a role that holds them.
+  await expect(
+    service.saveRole(lead.who, {
+      ...command(),
+      name: 'Root clone ' + randomUUID().slice(0, 8),
+      permissions: ['staff.manage'],
+    }),
+  ).rejects.toMatchObject(forbidden);
+  await expect(
+    service.saveRole(lead.who, {
+      ...command(),
+      id: lead.role.id,
+      name: lead.role.name,
+      permissions: ['pickup.manage'],
+      expectedRevision: lead.role.revision,
+    }),
+  ).rejects.toMatchObject(forbidden);
+  // Can't assign the Admin role or a role holding root permissions.
+  const adminRole = await ledger.db.staffRole.findUniqueOrThrow({
+    where: { key: 'admin' },
+  });
+  const fresh = await ledger.db.user.findUniqueOrThrow({
+    where: { id: other.user.id },
+  });
+  for (const roleId of [adminRole.id, lead.role.id])
+    await expect(
+      service.assign(lead.who, {
+        ...command(),
+        id: other.user.id,
+        roleId,
+        expectedUpdatedAt: fresh.updatedAt.toISOString(),
+      }),
+    ).rejects.toMatchObject(forbidden);
+  // Can't change their own role, an admin, or another root holder.
+  const pickupRole = other.role;
+  const self = await ledger.db.user.findUniqueOrThrow({
+    where: { id: lead.user.id },
+  });
+  await expect(
+    service.assign(lead.who, {
+      ...command(),
+      id: lead.user.id,
+      roleId: pickupRole.id,
+      expectedUpdatedAt: self.updatedAt.toISOString(),
+    }),
+  ).rejects.toMatchObject(forbidden);
+  const admin = await ledger.db.user.findUniqueOrThrow({
+    where: { id: a.user.id },
+  });
+  await expect(
+    service.archive(lead.who, {
+      ...command(),
+      entity: 'user',
+      id: a.user.id,
+      operation: 'archive',
+      expectedUpdatedAt: admin.updatedAt.toISOString(),
+    }),
+  ).rejects.toMatchObject(forbidden);
+  await expect(
+    service.rename(lead.who, {
+      ...command(),
+      id: a.user.id,
+      name: 'Renamed admin',
+      expectedUpdatedAt: admin.updatedAt.toISOString(),
+    }),
+  ).rejects.toMatchObject(forbidden);
+  // An ordinary role change still works.
+  await expect(
+    service.assign(lead.who, {
+      ...command(),
+      id: other.user.id,
+      roleId: pickupRole.id,
+      expectedUpdatedAt: fresh.updatedAt.toISOString(),
+    }),
+  ).resolves.toMatchObject({ id: other.user.id });
 });
 
 async function invoiceFixture() {

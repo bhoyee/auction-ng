@@ -83,7 +83,13 @@ async function fixture(
       body = {
         name: 'Ada Okafor',
         roleName: 'Admin',
-        permissions: STAFF_PERMISSIONS,
+        // Support can watch Live monitor but not control items.
+        permissions:
+          options.role === 'support'
+            ? STAFF_PERMISSIONS.filter(
+                (p) => p !== 'lots.control' && p !== 'auctions.control_all',
+              )
+            : STAFF_PERMISSIONS,
       };
     else if (path === '/staff/preferences')
       body = { compactTables: false, reduceMotion: false };

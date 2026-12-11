@@ -27,7 +27,7 @@ import type { ServerResponse } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import * as shapes from '@auction-ng/shared';
-import { Public, Roles, type AuthRequest } from '../../auth/auth-guard';
+import { Capabilities, Public, type AuthRequest } from '../../auth/auth-guard';
 import { AuthService } from '../../auth/auth-service';
 import { clientIp } from '../../security/client-ip';
 import { ReportScheduleService } from './schedule-service';
@@ -41,7 +41,7 @@ const tokenBody = z.object({ token: z.string().max(200) }).strict();
 @ApiBearerAuth()
 @ApiHeader({ name: 'X-Device-Id', required: true })
 @Controller('admin/report-schedules')
-@Roles(...shapes.staffRoles)
+@Capabilities('reports.manage')
 export class ReportScheduleController {
   constructor(
     @Inject(ReportScheduleService)

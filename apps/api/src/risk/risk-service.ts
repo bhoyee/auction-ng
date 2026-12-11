@@ -23,7 +23,7 @@ import {
 } from '@auction-ng/shared';
 import type { Prisma } from '../generated/prisma/client';
 import type { AuthIdentity } from '../auth/auth-service';
-import { requireStaffPermission } from '../auth/staff-access';
+import { requireStaffPermission, staffAccess } from '../auth/staff-access';
 import { LedgerService } from '../ledger/ledger-service';
 import { blocked } from '../lot-setup/lot-setup-base';
 import { decryptPii, hashPii } from '../security/pii';
@@ -206,12 +206,11 @@ export class RiskService {
       'risk.manage',
       'risk_rule_updated',
       async (tx) => {
-        const actor = await tx.user.findUniqueOrThrow({
-          where: { id: who.user.id },
-          select: { role: true },
-        });
-        if (actor.role !== 'admin')
-          throw new ForbiddenException('Only admins can change risk rules.');
+        const { permissions } = await staffAccess(tx, who.user.id);
+        if (!permissions.includes('risk.rules'))
+          throw new ForbiddenException(
+            'Your account does not have permission to change risk rules.',
+          );
         await tx.$queryRaw`SELECT key FROM risk_rules WHERE key=${v.key} FOR UPDATE`;
         const row = await tx.riskRule.findUnique({ where: { key: v.key } });
         if (!row) throw new NotFoundException();

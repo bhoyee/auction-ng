@@ -81,6 +81,9 @@ const staff = (identity: AuthIdentity) =>
   identity.permissions
     ? identity.permissions.includes('support.manage')
     : ['admin', 'support'].includes(identity.user.role);
+// Releasing or resolving someone else's conversation is for team leads.
+const lead = (identity: AuthIdentity) =>
+  identity.permissions?.includes('support.lead') ?? false;
 const text = (bytes: Uint8Array) =>
   decryptPii(Buffer.from(bytes), 'support-text');
 const envelope = (value: string) => encryptPii(value, 'support-text');
@@ -1311,8 +1314,7 @@ export class SupportService {
         case 'release':
           if (
             !staff(identity) ||
-            (row.assigneeId !== identity.user.id &&
-              identity.user.role !== 'admin')
+            (row.assigneeId !== identity.user.id && !lead(identity))
           )
             throw new ForbiddenException();
           data = {
@@ -1326,7 +1328,7 @@ export class SupportService {
           if (
             staff(identity) &&
             row.assigneeId !== identity.user.id &&
-            identity.user.role !== 'admin'
+            !lead(identity)
           )
             throw new ForbiddenException();
           data = { status: 'resolved' };

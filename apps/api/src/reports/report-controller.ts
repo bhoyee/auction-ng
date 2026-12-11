@@ -21,7 +21,7 @@ import type { SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec
 import type { ServerResponse } from 'node:http';
 import { z } from 'zod';
 import * as shapes from '@auction-ng/shared';
-import { Roles, type AuthRequest } from '../auth/auth-guard';
+import { Capabilities, type AuthRequest } from '../auth/auth-guard';
 import { ReportService } from './report-service';
 
 const schema = (s: z.ZodType) =>
@@ -46,7 +46,13 @@ const withSettings = (): MethodDecorator => (target, key, descriptor) => {
 @ApiBearerAuth()
 @ApiHeader({ name: 'X-Device-Id', required: true })
 @Controller('admin/reports')
-@Roles(...shapes.staffRoles)
+// Finance reports need finance.read, Support support.lead; the service checks.
+@Capabilities([
+  'reports.view',
+  'reports.manage',
+  'finance.read',
+  'support.lead',
+])
 export class ReportController {
   constructor(@Inject(ReportService) private readonly reports: ReportService) {}
 

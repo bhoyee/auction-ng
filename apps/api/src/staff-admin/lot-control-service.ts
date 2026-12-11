@@ -1,6 +1,5 @@
 import {
   ConflictException,
-  ForbiddenException,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -71,11 +70,8 @@ export class LotControlService {
   ) {}
   private async access(who: AuthIdentity) {
     return this.staff.ledger.db.$transaction(async (tx) => {
-      const access = await this.staff.actor(tx, who, 'auctions.manage');
-      if (!['admin', 'manager'].includes(access.user.role))
-        throw new ForbiddenException(
-          'Only administrators and operations managers may control an item.',
-        );
+      await this.staff.actor(tx, who, 'auctions.manage');
+      await this.staff.actor(tx, who, 'lots.control');
     });
   }
   async quote(who: AuthIdentity, lotId: string) {

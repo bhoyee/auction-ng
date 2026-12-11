@@ -57,6 +57,7 @@ export * from './bid-cancellation-schemas';
 export * from './native-push-schemas';
 
 export * from './staff-permissions';
+export * from './staff-permission-labels';
 export * from './batches';
 export * from './invoices';
 export * from './staff-bid-review-schemas';

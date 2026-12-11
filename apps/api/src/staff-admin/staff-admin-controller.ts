@@ -306,6 +306,14 @@ export class StaffAdminController {
     );
   }
   @Get('records')
+  // The service checks the exact one for the kind of record asked for.
+  @Capabilities([
+    'inventory.read',
+    'buyers.read',
+    'staff.manage',
+    'finance.read',
+    'audit.read',
+  ])
   @ApiOperation({
     summary:
       'Cursor-paginated permission-scoped staff operations records; private fields are never returned.',

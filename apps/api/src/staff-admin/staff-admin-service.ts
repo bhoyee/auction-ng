@@ -10,7 +10,11 @@ import {
   type OverviewQuery,
   type OverviewWidget,
 } from '@auction-ng/shared';
-import { staffCsvSchema, emailSchema } from '@auction-ng/shared';
+import {
+  staffCsvSchema,
+  emailSchema,
+  holdsRootPermission,
+} from '@auction-ng/shared';
 import {
   BadRequestException,
   ConflictException,
@@ -343,20 +347,59 @@ export class StaffAdminService {
       { timeout: 30000 },
     );
   }
+  /**
+   * Owner decision 2026-12-11: "Manage staff and roles" and "Delete for
+   * good" start with admins only. An admin may give them to another role;
+   * only an admin grants, changes or removes them, assigns a role holding
+   * them, or acts on an admin account, so nobody can raise themselves to
+   * admin through a delegated permission.
+   */
+  private async requireAdmin(tx: Tx, who: AuthIdentity, message: string) {
+    const { user } = await staffAccess(tx, who.user.id);
+    if (user.role !== 'admin') throw new ForbiddenException(message);
+  }
+  /** A non-admin with staff.manage can't change their own role or account. */
+  private async guardTarget(
+    tx: Tx,
+    who: AuthIdentity,
+    target: { id: string; role: string },
+  ) {
+    const { user } = await staffAccess(tx, who.user.id);
+    if (user.role === 'admin') return;
+    if (target.role === 'admin')
+      throw new ForbiddenException(
+        'Only an admin can change an admin account.',
+      );
+    if (target.id === who.user.id)
+      throw new ForbiddenException('Ask an admin to change your own account.');
+    const held = await tx.staffMembership.findUnique({
+      where: { userId: target.id },
+      include: { role: { select: { permissions: true } } },
+    });
+    if (held && holdsRootPermission(held.role.permissions))
+      throw new ForbiddenException(
+        'Only an admin can change someone who manages staff or deletes records for good.',
+      );
+  }
   async saveRole(who: AuthIdentity, input: unknown) {
     const v = staffRoleSaveSchema.parse(input);
     return this.mutation(who, v, 'staff.manage', 'role_saved', async (tx) => {
+      const old = v.id
+        ? await tx.staffRole.findUnique({ where: { id: v.id } })
+        : null;
       if (
-        v.permissions.some((p) => ['staff.manage', 'records.purge'].includes(p))
+        holdsRootPermission(v.permissions) ||
+        (old && holdsRootPermission(old.permissions))
       )
-        throw new BadRequestException(
-          'Root administration cannot be delegated.',
+        await this.requireAdmin(
+          tx,
+          who,
+          'Only an admin can give or change “Manage staff and roles” and “Delete for good”.',
         );
       const key = v.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
       if (!key || (['admin', 'manager', 'support'].includes(key) && !v.id))
         throw new ConflictException('Use another role name.');
       if (v.id) {
-        const old = await tx.staffRole.findUnique({ where: { id: v.id } });
         if (!old) throw new NotFoundException();
         if (
           old.key === 'admin' ||
@@ -499,6 +542,12 @@ export class StaffAdminService {
         const role = await tx.staffRole.findUnique({ where: { id: v.roleId } });
         if (!role || role.archivedAt)
           throw new ConflictException('Choose an active role.');
+        if (role.key === 'admin' || holdsRootPermission(role.permissions))
+          await this.requireAdmin(
+            tx,
+            who,
+            'Only an admin can invite someone to this role.',
+          );
         const existing = await tx.user.findUnique({
           where: { emailHash: hashPii(v.email, 'email') },
           include: { staffCredential: true, staffMembership: true },
@@ -668,6 +717,7 @@ export class StaffAdminService {
           throw new ConflictException('Select an active staff account.');
         if (target.updatedAt.toISOString() !== v.expectedUpdatedAt)
           throw new ConflictException('Reload the staff account.');
+        await this.guardTarget(tx, who, target);
         const current = target.emailCiphertext
           ? decryptPii(Buffer.from(target.emailCiphertext), 'email')
           : null;
@@ -747,6 +797,13 @@ export class StaffAdminService {
           );
         if (target.updatedAt.toISOString() !== v.expectedUpdatedAt)
           throw new ConflictException('Reload the staff account.');
+        await this.guardTarget(tx, who, target);
+        if (role.key === 'admin' || holdsRootPermission(role.permissions))
+          await this.requireAdmin(
+            tx,
+            who,
+            'Only an admin can give someone this role.',
+          );
         await this.protectLastAdmin(
           tx,
           target.id,
@@ -814,6 +871,7 @@ export class StaffAdminService {
           throw new NotFoundException();
         if (user.role !== 'buyer') {
           await this.actor(tx, who, 'staff.manage');
+          await this.guardTarget(tx, who, user);
           if (v.operation === 'strike')
             throw new BadRequestException(
               'Only buyer accounts receive strikes.',
@@ -1056,6 +1114,12 @@ export class StaffAdminService {
             throw new ConflictException(
               'Built-in or changed roles cannot be removed.',
             );
+          if (holdsRootPermission(r.permissions))
+            await this.requireAdmin(
+              tx,
+              who,
+              'Only an admin can remove a role that manages staff or deletes records for good.',
+            );
           if (await tx.staffMembership.count({ where: { roleId: r.id } }))
             throw new ConflictException(
               'Reassign staff before archiving a role.',
@@ -1117,6 +1181,7 @@ export class StaffAdminService {
             r.id === who.user.id
           )
             throw new ConflictException('Select another unchanged account.');
+          await this.guardTarget(tx, who, r);
           if (v.operation === 'purge') {
             // Only an invitation that was never set up can be deleted (to
             // fix a mistake or start again). Every other account keeps its
