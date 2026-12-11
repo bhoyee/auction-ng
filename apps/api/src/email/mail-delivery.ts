@@ -9,7 +9,19 @@ export type EmailMessage = {
   Text: string;
   HTML: string;
   ReplyTo?: string;
+  // Files sent with the email (scheduled reports, 2026-12-11).
+  Attachments?: readonly EmailAttachment[];
 };
+export type EmailAttachment = {
+  filename: string;
+  content: Buffer;
+  contentType: string;
+};
+const attachmentName = z
+  .string()
+  .min(1)
+  .max(160)
+  .regex(/^[A-Za-z0-9 ._()-]+$/);
 // Tracking details for the email log (2026-12-01): our own Message-ID and a
 // tag let Brevo's delivery webhooks find the logged email; List-Unsubscribe
 // headers give "news and offers" Gmail's one-click unsubscribe.
@@ -71,13 +83,22 @@ export class MailpitDelivery implements MailDelivery {
       method: 'POST',
       redirect: 'error',
       headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(message.Attachments?.length ? 20000 : 5000),
       body: JSON.stringify({
         From: { Email: this.sender, Name: 'GiddyDeal' },
         To: [{ Email: z.email().parse(to) }],
         Subject: message.Subject,
         Text: message.Text,
         HTML: inlineEmailLogo(message.HTML),
+        ...(message.Attachments?.length
+          ? {
+              Attachments: message.Attachments.map((a) => ({
+                Filename: attachmentName.parse(a.filename),
+                ContentType: a.contentType,
+                Content: a.content.toString('base64'),
+              })),
+            }
+          : {}),
         ...(message.ReplyTo
           ? { ReplyTo: [{ Email: z.email().parse(message.ReplyTo) }] }
           : {}),
@@ -182,7 +203,14 @@ export class SmtpDelivery implements MailDelivery {
         subject: message.Subject,
         text: message.Text,
         html: message.HTML,
-        attachments: emailLogoAttachments(message.HTML),
+        attachments: [
+          ...emailLogoAttachments(message.HTML),
+          ...(message.Attachments ?? []).map((a) => ({
+            filename: attachmentName.parse(a.filename),
+            content: a.content,
+            contentType: a.contentType,
+          })),
+        ],
         ...(message.ReplyTo
           ? { replyTo: z.email().parse(message.ReplyTo) }
           : {}),

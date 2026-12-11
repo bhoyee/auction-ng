@@ -130,6 +130,13 @@ import {
 } from './reports/exports/export-controller';
 import { ReportExportService } from './reports/exports/export-service';
 import {
+  ReportScheduleController,
+  ReportScheduleRunController,
+  ReportUnsubscribeController,
+} from './reports/schedules/schedule-controller';
+import { ReportScheduleService } from './reports/schedules/schedule-service';
+import type { MailDelivery } from './email/mail-delivery';
+import {
   LedgerMaintenanceController,
   WalletLedgerController,
   WalletPageController,
@@ -207,6 +214,8 @@ export async function createApi(
     bidOptions?: ConstructorParameters<typeof BidService>[1];
     /** Tests switch saved searches on without the environment. */
     savedSearchesEnabled?: boolean;
+    /** Tests catch scheduled report emails. */
+    reportMail?: MailDelivery;
   } = {},
 ) {
   const auth = new AuthService(options);
@@ -329,6 +338,9 @@ export async function createApi(
       ReportExportController,
       ReportExportFileController,
       ReportExportRunController,
+      ReportScheduleController,
+      ReportUnsubscribeController,
+      ReportScheduleRunController,
       WalletLedgerController,
       WalletPageController,
       LedgerMaintenanceController,
@@ -413,6 +425,12 @@ export async function createApi(
         provide: ReportExportService,
         useFactory: (s: StaffAdminService, r: ReportService) =>
           new ReportExportService(s, r, imageStore),
+        inject: [StaffAdminService, ReportService],
+      },
+      {
+        provide: ReportScheduleService,
+        useFactory: (s: StaffAdminService, r: ReportService) =>
+          new ReportScheduleService(s, r, options.reportMail),
         inject: [StaffAdminService, ReportService],
       },
       {

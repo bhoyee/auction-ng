@@ -85,6 +85,10 @@ model User {
   helpArticlesUpdated HelpArticle[] @relation("HelpArticleEditor")
   supportAssistantFlowEdits SupportAssistantFlow[] @relation("SupportAssistantFlowEditor")
   reportExportJobs ReportExportJob[]
+  reportSchedules ReportSchedule[]
+  reportRecipientAccounts ReportScheduleRecipient[] @relation("ReportRecipientUser")
+  reportRecipientsAdded ReportScheduleRecipient[] @relation("ReportRecipientAddedBy")
+  reportRunsRequested ReportRun[]
   expensesRecorded Expense[] @relation("ExpenseRecorder")
   expensesDecided Expense[] @relation("ExpenseDecider")
   expensesVoided Expense[] @relation("ExpenseVoider")
@@ -2898,4 +2902,89 @@ model ReportExportJob {
   @@index([requestedById, createdAt(sort: Desc), id], map: "report_export_jobs_owner_idx")
   @@index([expiresAt], map: "report_export_jobs_expiry_idx")
   @@map("report_export_jobs")
+}
+
+// Reports part 4 (2026-12-11): scheduled email reports.
+model ReportSchedule {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdById  String    @map("created_by_id") @db.Uuid
+  createdBy    User      @relation(fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  report       String    @db.VarChar(24)
+  query        Json
+  formats      String[]
+  frequency    String    @db.VarChar(8)
+  sendHour     Int       @map("send_hour") @db.SmallInt
+  weekday      Int?      @db.SmallInt
+  monthDay     Int?      @map("month_day") @db.SmallInt
+  status       String    @default("active") @db.VarChar(8)
+  pausedReason String?   @map("paused_reason") @db.VarChar(200)
+  nextRunAt    DateTime  @map("next_run_at") @db.Timestamptz(3)
+  lastRunAt    DateTime? @map("last_run_at") @db.Timestamptz(3)
+  lastStatus   String?   @map("last_status") @db.VarChar(12)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+  recipients   ReportScheduleRecipient[]
+  runs         ReportRun[]
+
+  @@index([status, nextRunAt], map: "report_schedules_due_idx")
+  @@index([createdAt(sort: Desc), id], map: "report_schedules_list_idx")
+  @@map("report_schedules")
+}
+
+model ReportScheduleRecipient {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  scheduleId      String    @map("schedule_id") @db.Uuid
+  schedule        ReportSchedule @relation(fields: [scheduleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  userId          String?   @map("user_id") @db.Uuid
+  user            User?     @relation("ReportRecipientUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  emailCiphertext Bytes?    @map("email_ciphertext")
+  emailHash       String?   @map("email_hash") @db.VarChar(64)
+  addedById       String    @map("added_by_id") @db.Uuid
+  addedBy         User      @relation("ReportRecipientAddedBy", fields: [addedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  removedAt       DateTime? @map("removed_at") @db.Timestamptz(3)
+  removedReason   String?   @map("removed_reason") @db.VarChar(16)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  deliveries      ReportRunDelivery[]
+
+  @@unique([scheduleId, userId], map: "report_schedule_recipients_user_key")
+  @@unique([scheduleId, emailHash], map: "report_schedule_recipients_email_key")
+  @@map("report_schedule_recipients")
+}
+
+model ReportRun {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  scheduleId    String    @map("schedule_id") @db.Uuid
+  schedule      ReportSchedule @relation(fields: [scheduleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  runKey        String    @map("run_key") @db.VarChar(80)
+  isTest        Boolean   @default(false) @map("is_test")
+  requestedById String?   @map("requested_by_id") @db.Uuid
+  requestedBy   User?     @relation(fields: [requestedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  periodFrom    DateTime  @map("period_from") @db.Date
+  periodTo      DateTime  @map("period_to") @db.Date
+  status        String    @default("queued") @db.VarChar(12)
+  attempts      Int       @default(0)
+  lockedUntil   DateTime? @map("locked_until") @db.Timestamptz(3)
+  error         String?   @db.VarChar(240)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  finishedAt    DateTime? @map("finished_at") @db.Timestamptz(3)
+  deliveries    ReportRunDelivery[]
+
+  @@unique([scheduleId, runKey], map: "report_runs_key")
+  @@index([status, createdAt, id], map: "report_runs_queue_idx")
+  @@index([scheduleId, createdAt(sort: Desc), id], map: "report_runs_schedule_idx")
+  @@map("report_runs")
+}
+
+model ReportRunDelivery {
+  runId       String    @map("run_id") @db.Uuid
+  run         ReportRun @relation(fields: [runId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  recipientId String    @map("recipient_id") @db.Uuid
+  recipient   ReportScheduleRecipient @relation(fields: [recipientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  status      String    @db.VarChar(8)
+  reason      String?   @db.VarChar(120)
+  sentAt      DateTime  @default(now()) @map("sent_at") @db.Timestamptz(3)
+
+  @@id([runId, recipientId])
+  @@index([recipientId], map: "report_run_deliveries_recipient_idx")
+  @@map("report_run_deliveries")
 }

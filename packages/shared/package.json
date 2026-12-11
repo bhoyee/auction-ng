@@ -83,6 +83,7 @@
     "./finance-overview": "./src/finance-overview.ts",
     "./reports": "./src/reports.ts",
     "./report-exports": "./src/report-exports.ts",
+    "./report-schedules": "./src/report-schedules.ts",
     "./reconciliation": "./src/reconciliation.ts",
     "./ledger-explorer": "./src/ledger-explorer.ts"
   },

@@ -44,6 +44,11 @@ import {
   ExportsList,
   ExportsProvider,
 } from './report-exports';
+import {
+  ScheduleButton,
+  SchedulesList,
+  SchedulesProvider,
+} from './report-schedules';
 
 // Insights › Reports (owner brief 2026-12-10). /reports is the overview;
 // /reports/<report>?period=…&group=…&compare=… opens one report with every
@@ -65,13 +70,13 @@ const groupLabels: Record<ReportGroup, string> = {
   month: 'Month',
 };
 
-type Page = ReportId | 'overview' | 'export';
+type Page = ReportId | 'overview' | 'export' | 'schedules';
 function readPath(): { page: Page; query: ReportQuery } {
   const segment = window.location.pathname.split('/')[2] ?? '';
   const page: Page = (reportIds as readonly string[]).includes(segment)
     ? (segment as ReportId)
-    : segment === 'export'
-      ? 'export'
+    : segment === 'export' || segment === 'schedules'
+      ? segment
       : 'overview';
   const raw = Object.fromEntries(new URLSearchParams(window.location.search));
   const parsed = reportQuerySchema.safeParse(raw);
@@ -112,7 +117,9 @@ export function ReportsArea({
     history.pushState(
       null,
       '',
-      page === 'export' ? '/reports/export' : reportPath(page, query ?? {}),
+      page === 'export' || page === 'schedules'
+        ? '/reports/' + page
+        : reportPath(page, query ?? {}),
     );
     setState(readPath());
     window.scrollTo({ top: 0 });
@@ -120,89 +127,120 @@ export function ReportsArea({
   const allowed = reportIds.filter((r) => canOpenReport(r, permissions));
   const manage = permissions.includes('reports.manage');
   const report =
-    state.page === 'overview' || state.page === 'export' ? null : state.page;
+    state.page === 'overview' ||
+    state.page === 'export' ||
+    state.page === 'schedules'
+      ? null
+      : state.page;
   return (
     <ExportsProvider client={client} online={online}>
-      <div className="lv-rep">
-        <nav className="lv-rep-nav" aria-label="Reports">
-          <p>Reports</p>
-          <a
-            href="/reports"
-            aria-current={state.page === 'overview' ? 'page' : undefined}
-            onClick={(e) => {
-              e.preventDefault();
-              go('overview');
-            }}
-          >
-            Overview
-          </a>
-          {allowed.map((r) => (
+      <SchedulesProvider client={client} online={online}>
+        <div className="lv-rep">
+          <nav className="lv-rep-nav" aria-label="Reports">
+            <p>Reports</p>
             <a
-              key={r}
-              href={'/reports/' + r}
-              aria-current={state.page === r ? 'page' : undefined}
+              href="/reports"
+              aria-current={state.page === 'overview' ? 'page' : undefined}
               onClick={(e) => {
                 e.preventDefault();
-                go(r);
+                go('overview');
               }}
             >
-              {reportDescriptions[r].name}
+              Overview
             </a>
-          ))}
-        </nav>
-        <div className="lv-rep-main">
-          {!online && (
-            <p className="lv-setup-inline-note" role="status">
-              You’re offline. Figures are from your last connection.
-            </p>
-          )}
-          {state.page === 'overview' ? (
-            <Overview
-              client={client}
-              online={online}
-              onOpen={(r) => go(r)}
-              onBuild={manage ? () => go('export') : null}
-            />
-          ) : state.page === 'export' ? (
-            manage ? (
-              <ExportBuilder
+            {allowed.map((r) => (
+              <a
+                key={r}
+                href={'/reports/' + r}
+                aria-current={state.page === r ? 'page' : undefined}
+                onClick={(e) => {
+                  e.preventDefault();
+                  go(r);
+                }}
+              >
+                {reportDescriptions[r].name}
+              </a>
+            ))}
+          </nav>
+          <div className="lv-rep-main">
+            {!online && (
+              <p className="lv-setup-inline-note" role="status">
+                You’re offline. Figures are from your last connection.
+              </p>
+            )}
+            {state.page === 'overview' ? (
+              <Overview
                 client={client}
                 online={online}
-                onBack={() => go('overview')}
+                onOpen={(r) => go(r)}
+                onBuild={manage ? () => go('export') : null}
+                manage={manage}
               />
-            ) : (
+            ) : state.page === 'schedules' ? (
+              manage ? (
+                <section aria-labelledby="lv-rep-title">
+                  <header className="lv-rep-head">
+                    <div>
+                      <p className="lv-rep-crumb">Reports</p>
+                      <h1 id="lv-rep-title">Scheduled reports</h1>
+                      <p className="lv-rep-desc">
+                        Reports emailed to admins on a schedule
+                      </p>
+                    </div>
+                  </header>
+                  <SchedulesList client={client} online={online} />
+                </section>
+              ) : (
+                <div className="lv-rep-card lv-rep-state" role="alert">
+                  <h1>You can’t schedule reports</h1>
+                  <p>
+                    Your account does not have permission to schedule reports.
+                    Ask an admin for access.
+                  </p>
+                </div>
+              )
+            ) : state.page === 'export' ? (
+              manage ? (
+                <ExportBuilder
+                  client={client}
+                  online={online}
+                  onBack={() => go('overview')}
+                />
+              ) : (
+                <div className="lv-rep-card lv-rep-state" role="alert">
+                  <h1>You can’t build exports</h1>
+                  <p>
+                    Your account does not have permission to build custom
+                    exports. Ask an admin for access.
+                  </p>
+                </div>
+              )
+            ) : !canOpenReport(state.page, permissions) ? (
               <div className="lv-rep-card lv-rep-state" role="alert">
-                <h1>You can’t build exports</h1>
+                <h1>You can’t open this report</h1>
                 <p>
-                  Your account does not have permission to build custom exports.
-                  Ask an admin for access.
+                  Your account does not have permission to see the{' '}
+                  {reportDescriptions[state.page].name} report. Ask an admin for
+                  access.
                 </p>
               </div>
-            )
-          ) : !canOpenReport(state.page, permissions) ? (
-            <div className="lv-rep-card lv-rep-state" role="alert">
-              <h1>You can’t open this report</h1>
-              <p>
-                Your account does not have permission to see the{' '}
-                {reportDescriptions[state.page].name} report. Ask an admin for
-                access.
-              </p>
-            </div>
-          ) : report ? (
-            <ReportPage
-              key={state.page}
-              report={report}
-              client={client}
-              online={online}
-              query={state.query}
-              onQuery={(query) => {
-                history.replaceState(null, '', reportPath(report, query));
-                setState(readPath());
-              }}
-            />
-          ) : null}
+            ) : report ? (
+              <ReportPage
+                key={state.page}
+                report={report}
+                client={client}
+                online={online}
+                manage={manage}
+                query={state.query}
+                onQuery={(query) => {
+                  history.replaceState(null, '', reportPath(report, query));
+                  setState(readPath());
+                }}
+              />
+            ) : null}
+          </div>
         </div>
-      </div>
+      </SchedulesProvider>
     </ExportsProvider>
   );
 }
@@ -212,11 +250,13 @@ function Overview({
   online,
   onOpen,
   onBuild,
+  manage,
 }: {
   client: Client;
   online: boolean;
   onOpen: (report: ReportId) => void;
   onBuild: (() => void) | null;
+  manage: boolean;
 }) {
   const load = useBatchLoad<ReportsOverview>(() => client.overview(), [client]);
   return (
@@ -301,6 +341,7 @@ function Overview({
           {load.data && onBuild && <CustomExportCard onOpen={onBuild} />}
         </div>
       )}
+      {manage && <SchedulesList client={client} online={online} />}
       <ExportsList online={online} />
     </section>
   );
@@ -310,12 +351,14 @@ function ReportPage({
   report,
   client,
   online,
+  manage,
   query,
   onQuery,
 }: {
   report: ReportId;
   client: Client;
   online: boolean;
+  manage: boolean;
   query: ReportQuery;
   onQuery: (query: ReportQuery) => void;
 }) {
@@ -367,6 +410,9 @@ function ReportPage({
           </p>
         </div>
         <div className="lv-rep-head-actions">
+          {manage && (
+            <ScheduleButton report={report} query={query} online={online} />
+          )}
           <ExportMenu report={report} query={query} data={d} online={online} />
         </div>
       </header>

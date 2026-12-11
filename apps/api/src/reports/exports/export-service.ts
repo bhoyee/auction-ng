@@ -7,12 +7,7 @@ import {
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
-import {
-  createHmac,
-  randomBytes,
-  randomUUID,
-  timingSafeEqual,
-} from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -52,6 +47,7 @@ import { encryptPii } from '../../security/pii';
 import type { StaffAdminService } from '../../staff-admin/staff-admin-service';
 import { staffEmailMode } from '../../staff-admin/staff-activity-service';
 import type { ReportService } from '../report-service';
+import { EXPORT_LINKS, reportSigningKey } from '../signing-key';
 import {
   customPreview,
   planCustomExport,
@@ -91,20 +87,7 @@ export class ReportExportService {
     private readonly reports: ReportService,
     private readonly files?: ImageStore,
   ) {
-    const configured = process.env.REPORT_EXPORT_SIGNING_KEY;
-    const maintenance = process.env.BID_MAINTENANCE_TOKEN;
-    if (configured && configured.length >= 32)
-      this.signingKey = Buffer.from(configured);
-    else if (maintenance && maintenance.length >= 32)
-      // A separate key derived from the private maintenance token, so a
-      // deploy needs no new setting.
-      this.signingKey = createHmac('sha256', maintenance)
-        .update('giddydeal report export links v1')
-        .digest();
-    else if (process.env.NODE_ENV === 'production')
-      // Without a key no link can be checked; downloads stay off.
-      this.signingKey = Buffer.alloc(0);
-    else this.signingKey = randomBytes(32);
+    this.signingKey = reportSigningKey(EXPORT_LINKS);
   }
   private get db() {
     return this.staff.ledger.db;

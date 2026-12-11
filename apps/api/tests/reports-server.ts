@@ -32,6 +32,8 @@ async function main() {
       await mkdtemp(path.join(tmpdir(), 'giddydeal-report-files-')),
       'http://localhost',
     ),
+    // Scheduled report emails are accepted and dropped (Reports part 4).
+    reportMail: { async send() {} },
   });
   await app.listen(0, '127.0.0.1');
   const ledger = new LedgerService(url);
