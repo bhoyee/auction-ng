@@ -88,6 +88,7 @@ export * from './email-groups';
 export * from './expenses';
 export * from './finance-overview';
 export * from './reports';
+export * from './report-exports';
 export * from './reconciliation';
 export * from './ledger-explorer';
 export * from './wallet-status';

@@ -124,6 +124,12 @@ import { FinanceOverviewService } from './finance/finance-overview-service';
 import { ReportController } from './reports/report-controller';
 import { ReportService } from './reports/report-service';
 import {
+  ReportExportController,
+  ReportExportFileController,
+  ReportExportRunController,
+} from './reports/exports/export-controller';
+import { ReportExportService } from './reports/exports/export-service';
+import {
   LedgerMaintenanceController,
   WalletLedgerController,
   WalletPageController,
@@ -320,6 +326,9 @@ export async function createApi(
       ExpenseController,
       FinanceOverviewController,
       ReportController,
+      ReportExportController,
+      ReportExportFileController,
+      ReportExportRunController,
       WalletLedgerController,
       WalletPageController,
       LedgerMaintenanceController,
@@ -399,6 +408,12 @@ export async function createApi(
         provide: ReportService,
         useFactory: (s: StaffAdminService) => new ReportService(s),
         inject: [StaffAdminService],
+      },
+      {
+        provide: ReportExportService,
+        useFactory: (s: StaffAdminService, r: ReportService) =>
+          new ReportExportService(s, r, imageStore),
+        inject: [StaffAdminService, ReportService],
       },
       {
         provide: WalletLedgerService,

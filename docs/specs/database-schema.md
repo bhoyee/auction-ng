@@ -2748,13 +2748,13 @@ Indexes (including those backing primary/unique keys):
 
 - `pickup_storage_cases_assigned_to_id_collected_at_review_at__idx`: `CREATE INDEX pickup_storage_cases_assigned_to_id_collected_at_review_at__idx ON public.pickup_storage_cases USING btree (assigned_to_id, collected_at, review_at, id)`
 - `pickup_storage_cases_collected_at_due_at_id_idx`: `CREATE INDEX pickup_storage_cases_collected_at_due_at_id_idx ON public.pickup_storage_cases USING btree (collected_at, due_at, id)`
-- `pickup_storage_cases_review_idx`: `CREATE INDEX pickup_storage_cases_review_idx ON public.pickup_storage_cases USING btree (review_at)` (Operations report: no-shows by review date)
-- `pickup_storage_cases_collected_idx`: `CREATE INDEX pickup_storage_cases_collected_idx ON public.pickup_storage_cases USING btree (collected_at) WHERE (collected_at IS NOT NULL)` (Operations report: collections by day)
 - `pickup_storage_cases_collected_at_reminder_one_sent_reminde_idx`: `CREATE INDEX pickup_storage_cases_collected_at_reminder_one_sent_reminde_idx ON public.pickup_storage_cases USING btree (collected_at, reminder_one_sent, reminder_one_at, id)`
 - `pickup_storage_cases_collected_at_reminder_two_sent_reminde_idx`: `CREATE INDEX pickup_storage_cases_collected_at_reminder_two_sent_reminde_idx ON public.pickup_storage_cases USING btree (collected_at, reminder_two_sent, reminder_two_at, id)`
+- `pickup_storage_cases_collected_idx`: `CREATE INDEX pickup_storage_cases_collected_idx ON public.pickup_storage_cases USING btree (collected_at) WHERE (collected_at IS NOT NULL)`
 - `pickup_storage_cases_invoice_line_id_key`: `CREATE UNIQUE INDEX pickup_storage_cases_invoice_line_id_key ON public.pickup_storage_cases USING btree (invoice_line_id)`
 - `pickup_storage_cases_location_id_collected_at_due_at_id_idx`: `CREATE INDEX pickup_storage_cases_location_id_collected_at_due_at_id_idx ON public.pickup_storage_cases USING btree (location_id, collected_at, due_at, id)`
 - `pickup_storage_cases_pkey`: `CREATE UNIQUE INDEX pickup_storage_cases_pkey ON public.pickup_storage_cases USING btree (id)`
+- `pickup_storage_cases_review_idx`: `CREATE INDEX pickup_storage_cases_review_idx ON public.pickup_storage_cases USING btree (review_at)`
 - `pickup_storage_cases_user_id_due_at_id_idx`: `CREATE INDEX pickup_storage_cases_user_id_due_at_id_idx ON public.pickup_storage_cases USING btree (user_id, due_at, id)`
 
 ## pickup_storage_centres
@@ -3155,7 +3155,6 @@ Indexes (including those backing primary/unique keys):
 | created_at              | timestamp(3) with time zone | No       | now()                     |
 | updated_at              | timestamp(3) with time zone | No       | now()                     |
 | ledger_kobo             | bigint                      | Yes      | —                         |
-| paystack_fee_kobo       | bigint                      | Yes      | —                         |
 | origin_day              | date                        | Yes      | —                         |
 | ledger_transaction_id   | uuid                        | Yes      | —                         |
 | support_conversation_id | uuid                        | Yes      | —                         |
@@ -3163,6 +3162,7 @@ Indexes (including those backing primary/unique keys):
 | refund_status           | character varying(20)       | Yes      | —                         |
 | refund_requested_by_id  | uuid                        | Yes      | —                         |
 | refund_requested_at     | timestamp(3) with time zone | Yes      | —                         |
+| paystack_fee_kobo       | bigint                      | Yes      | —                         |
 
 Relations and constraints:
 
@@ -3334,6 +3334,112 @@ Relations and constraints:
 Indexes (including those backing primary/unique keys):
 
 - `relist_settings_pkey`: `CREATE UNIQUE INDEX relist_settings_pkey ON public.relist_settings USING btree (id)`
+
+## report_buyer_daily
+
+Materialised analytics read model; derived data only. Unique indexes support atomic concurrent refresh. No source records are changed.
+
+| Column  | PostgreSQL type | Nullable | Default |
+| ------- | --------------- | -------- | ------- |
+| day     | date            | Yes      | —       |
+| user_id | uuid            | Yes      | —       |
+| bids    | bigint          | Yes      | —       |
+| won     | bigint          | Yes      | —       |
+| spend   | bigint          | Yes      | —       |
+
+Relations and constraints:
+
+Indexes (including those backing primary/unique keys):
+
+- `report_buyer_daily_key_idx`: `CREATE UNIQUE INDEX report_buyer_daily_key_idx ON public.report_buyer_daily USING btree (day, user_id)`
+- `report_buyer_daily_user_idx`: `CREATE INDEX report_buyer_daily_user_idx ON public.report_buyer_daily USING btree (user_id, day)`
+
+## report_export_jobs
+
+| Column          | PostgreSQL type             | Nullable | Default                     |
+| --------------- | --------------------------- | -------- | --------------------------- |
+| id              | uuid                        | No       | gen_random_uuid()           |
+| requested_by_id | uuid                        | No       | —                           |
+| idempotency_key | uuid                        | No       | —                           |
+| kind            | character varying(12)       | No       | —                           |
+| format          | character varying(8)        | No       | —                           |
+| title           | character varying(160)      | No       | —                           |
+| spec            | jsonb                       | No       | —                           |
+| status          | character varying(12)       | No       | 'queued'::character varying |
+| attempts        | integer                     | No       | 0                           |
+| locked_until    | timestamp(3) with time zone | Yes      | —                           |
+| row_count       | integer                     | Yes      | —                           |
+| byte_size       | integer                     | Yes      | —                           |
+| truncated       | boolean                     | No       | false                       |
+| file_key        | character varying(200)      | Yes      | —                           |
+| file_name       | character varying(160)      | Yes      | —                           |
+| error           | character varying(240)      | Yes      | —                           |
+| expires_at      | timestamp(3) with time zone | Yes      | —                           |
+| created_at      | timestamp(3) with time zone | No       | now()                       |
+| finished_at     | timestamp(3) with time zone | Yes      | —                           |
+
+Relations and constraints:
+
+- `report_export_jobs_attempts_check`: `CHECK (attempts >= 0 AND attempts <= 3)`
+- `report_export_jobs_byte_size_check`: `CHECK (byte_size >= 0)`
+- `report_export_jobs_format_check`: `CHECK (format::text = ANY (ARRAY['xlsx'::character varying, 'csv'::character varying, 'pdf'::character varying]::text[]))`
+- `report_export_jobs_kind_check`: `CHECK (kind::text = ANY (ARRAY['report'::character varying, 'custom'::character varying]::text[]))`
+- `report_export_jobs_pkey`: `PRIMARY KEY (id)`
+- `report_export_jobs_ready_file`: `CHECK (status::text <> 'ready'::text OR file_key IS NOT NULL AND file_name IS NOT NULL AND expires_at IS NOT NULL)`
+- `report_export_jobs_requested_by_id_fkey`: `FOREIGN KEY (requested_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `report_export_jobs_row_count_check`: `CHECK (row_count >= 0)`
+- `report_export_jobs_status_check`: `CHECK (status::text = ANY (ARRAY['queued'::character varying, 'running'::character varying, 'ready'::character varying, 'failed'::character varying, 'expired'::character varying]::text[]))`
+
+Indexes (including those backing primary/unique keys):
+
+- `report_export_jobs_expiry_idx`: `CREATE INDEX report_export_jobs_expiry_idx ON public.report_export_jobs USING btree (expires_at)`
+- `report_export_jobs_owner_idx`: `CREATE INDEX report_export_jobs_owner_idx ON public.report_export_jobs USING btree (requested_by_id, created_at DESC, id)`
+- `report_export_jobs_pkey`: `CREATE UNIQUE INDEX report_export_jobs_pkey ON public.report_export_jobs USING btree (id)`
+- `report_export_jobs_queue_idx`: `CREATE INDEX report_export_jobs_queue_idx ON public.report_export_jobs USING btree (status, created_at, id)`
+- `report_export_jobs_request_key`: `CREATE UNIQUE INDEX report_export_jobs_request_key ON public.report_export_jobs USING btree (requested_by_id, idempotency_key)`
+
+## report_intake_daily
+
+Materialised analytics read model; derived data only. Unique indexes support atomic concurrent refresh. No source records are changed.
+
+| Column      | PostgreSQL type | Nullable | Default |
+| ----------- | --------------- | -------- | ------- |
+| day         | date            | Yes      | —       |
+| location_id | uuid            | Yes      | —       |
+| category_id | uuid            | Yes      | —       |
+| staff_id    | uuid            | Yes      | —       |
+| lots        | bigint          | Yes      | —       |
+
+Relations and constraints:
+
+Indexes (including those backing primary/unique keys):
+
+- `report_intake_daily_key_idx`: `CREATE UNIQUE INDEX report_intake_daily_key_idx ON public.report_intake_daily USING btree (day, location_id, category_id, staff_id)`
+
+## report_lots_daily
+
+Materialised analytics read model; derived data only. Unique indexes support atomic concurrent refresh. No source records are changed.
+
+| Column      | PostgreSQL type | Nullable | Default |
+| ----------- | --------------- | -------- | ------- |
+| day         | date            | Yes      | —       |
+| block       | smallint        | Yes      | —       |
+| category_id | uuid            | Yes      | —       |
+| location_id | uuid            | Yes      | —       |
+| run_hours   | smallint        | Yes      | —       |
+| closed      | bigint          | Yes      | —       |
+| sold        | bigint          | Yes      | —       |
+| gmv         | bigint          | Yes      | —       |
+| retail_sold | bigint          | Yes      | —       |
+| bids        | bigint          | Yes      | —       |
+
+Relations and constraints:
+
+Indexes (including those backing primary/unique keys):
+
+- `report_lots_daily_category_idx`: `CREATE INDEX report_lots_daily_category_idx ON public.report_lots_daily USING btree (category_id, day)`
+- `report_lots_daily_key_idx`: `CREATE UNIQUE INDEX report_lots_daily_key_idx ON public.report_lots_daily USING btree (day, block, category_id, location_id, run_hours)`
+- `report_lots_daily_location_idx`: `CREATE INDEX report_lots_daily_location_idx ON public.report_lots_daily USING btree (location_id, day)`
 
 ## risk_account_states
 
@@ -3711,7 +3817,7 @@ Indexes (including those backing primary/unique keys):
 
 Relations and constraints:
 
-- `staff_role_permissions`: `CHECK (permissions <@ ARRAY['dashboard.view'::text, 'inventory.read'::text, 'inventory.write'::text, 'auctions.manage'::text, 'pickup.manage'::text, 'buyers.read'::text, 'buyers.manage'::text, 'support.manage'::text, 'finance.read'::text, 'refunds.manage'::text, 'withdrawals.manage'::text, 'wallet.manage'::text, 'fees.manage'::text, 'bids.cancel'::text, 'audit.read'::text, 'records.archive'::text, 'staff.manage'::text, 'records.purge'::text, 'setup.manage'::text, 'setup.read'::text, 'bids.read'::text, 'storage.manage'::text, 'storage.adjust'::text, 'lots.relist'::text, 'lots.delete'::text, 'batches.read'::text, 'batches.receive'::text, 'batches.manage'::text, 'batches.costs'::text, 'suppliers.read'::text, 'suppliers.bank'::text, 'lots.cost'::text, 'invoices.read'::text, 'invoices.manage'::text, 'refunds.request'::text, 'company.manage'::text, 'risk.read'::text, 'risk.manage'::text, 'buyers.contact'::text, 'buyers.export'::text, 'buyers.email'::text, 'buyers.email_group'::text, 'buyers.email_approve'::text, 'email.templates'::text, 'expenses.read'::text, 'expenses.record'::text, 'expenses.approve'::text, 'expenses.budget'::text, 'reconciliation.manage'::text, 'wallets.read'::text, 'wallets.freeze'::text, 'support.lead'::text] AND revision > 0)`
+- `staff_role_permissions`: `CHECK (permissions <@ ARRAY['dashboard.view'::text, 'inventory.read'::text, 'inventory.write'::text, 'auctions.manage'::text, 'pickup.manage'::text, 'buyers.read'::text, 'buyers.manage'::text, 'support.manage'::text, 'finance.read'::text, 'refunds.manage'::text, 'withdrawals.manage'::text, 'wallet.manage'::text, 'fees.manage'::text, 'bids.cancel'::text, 'audit.read'::text, 'records.archive'::text, 'staff.manage'::text, 'records.purge'::text, 'setup.manage'::text, 'setup.read'::text, 'bids.read'::text, 'storage.manage'::text, 'storage.adjust'::text, 'lots.relist'::text, 'lots.delete'::text, 'batches.read'::text, 'batches.receive'::text, 'batches.manage'::text, 'batches.costs'::text, 'suppliers.read'::text, 'suppliers.bank'::text, 'lots.cost'::text, 'invoices.read'::text, 'invoices.manage'::text, 'refunds.request'::text, 'company.manage'::text, 'risk.read'::text, 'risk.manage'::text, 'buyers.contact'::text, 'buyers.export'::text, 'buyers.email'::text, 'buyers.email_group'::text, 'buyers.email_approve'::text, 'email.templates'::text, 'expenses.read'::text, 'expenses.record'::text, 'expenses.approve'::text, 'expenses.budget'::text, 'reconciliation.manage'::text, 'wallets.read'::text, 'wallets.freeze'::text, 'support.lead'::text, 'reports.view'::text, 'reports.manage'::text] AND revision > 0)`
 - `staff_role_root_permissions`: `CHECK (key::text = 'admin'::text AND built_in OR NOT permissions && ARRAY['staff.manage'::text, 'records.purge'::text])`
 - `staff_roles_created_by_id_fkey`: `FOREIGN KEY (created_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `staff_roles_pkey`: `PRIMARY KEY (id)`
@@ -3992,8 +4098,8 @@ Indexes (including those backing primary/unique keys):
 - `support_conversations_buyer_id_status_updated_at_id_idx`: `CREATE INDEX support_conversations_buyer_id_status_updated_at_id_idx ON public.support_conversations USING btree (buyer_id, status, updated_at, id)`
 - `support_conversations_buyer_id_updated_at_id_idx`: `CREATE INDEX support_conversations_buyer_id_updated_at_id_idx ON public.support_conversations USING btree (buyer_id, updated_at, id)`
 - `support_conversations_category_idx`: `CREATE INDEX support_conversations_category_idx ON public.support_conversations USING btree (category_key, state)`
-- `support_conversations_created_idx`: `CREATE INDEX support_conversations_created_idx ON public.support_conversations USING btree (created_at)` (Support report: tickets by the day they started)
 - `support_conversations_created_by_id_create_key_key`: `CREATE UNIQUE INDEX support_conversations_created_by_id_create_key_key ON public.support_conversations USING btree (created_by_id, create_key)`
+- `support_conversations_created_idx`: `CREATE INDEX support_conversations_created_idx ON public.support_conversations USING btree (created_at)`
 - `support_conversations_inbox_idx`: `CREATE INDEX support_conversations_inbox_idx ON public.support_conversations USING btree (state, assignee_id, last_message_at DESC, id)`
 - `support_conversations_next_sla_idx`: `CREATE INDEX support_conversations_next_sla_idx ON public.support_conversations USING btree (sla_next_due_at) WHERE (sla_next_due_at IS NOT NULL)`
 - `support_conversations_number_key`: `CREATE UNIQUE INDEX support_conversations_number_key ON public.support_conversations USING btree (number)`
@@ -4176,7 +4282,7 @@ Relations and constraints:
 - `support_ticket_events_conversation_id_fkey`: `FOREIGN KEY (conversation_id) REFERENCES support_conversations(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `support_ticket_events_conversation_id_request_key_key`: `UNIQUE (conversation_id, request_key)`
 - `support_ticket_events_pkey`: `PRIMARY KEY (id)`
-- `support_ticket_events_type_check`: `CHECK (type::text = ANY (ARRAY['created'::character varying, 'state'::character varying, 'assigned'::character varying, 'transferred'::character varying, 'priority'::character varying, 'category'::character varying, 'tags'::character varying, 'snoozed'::character varying, 'sla_breached'::character varying, 'first_reply'::character varying, 'reopened'::character varying, 'closed'::character varying, 'assistant'::character varying, 'rated'::character varying, 'retention_files'::character varying, 'retention_done'::character varying]::text[]))`
+- `support_ticket_events_type_check`: `CHECK (type::text = ANY (ARRAY['created'::character varying, 'state'::character varying, 'assigned'::character varying, 'transferred'::character varying, 'priority'::character varying, 'category'::character varying, 'tags'::character varying, 'snoozed'::character varying, 'sla_breached'::character varying, 'first_reply'::character varying, 'reopened'::character varying, 'closed'::character varying, 'assistant'::character varying, 'rated'::character varying, 'retention_files'::character varying, 'retention_done'::character varying, 'refund'::character varying, 'dispute'::character varying]::text[]))`
 
 Indexes (including those backing primary/unique keys):
 

@@ -193,88 +193,113 @@ export class ReportService extends LotSetupBase {
   async report(who: AuthIdentity, report: unknown, input: unknown) {
     const id = parseInput(z.enum(reportIds), report);
     const q = parseInput(reportQuerySchema, input);
-    const now = new Date();
+    return this.db.$transaction(
+      async (tx) =>
+        this.build(tx, await this.open(tx, who, id), id, q, new Date()),
+      { isolationLevel: 'RepeatableRead' },
+    );
+  }
+
+  /**
+   * The report as this staff member would see it now, for background
+   * exports: their current permissions decide, not the ones they had when
+   * they asked. Refuses if they can no longer open it.
+   */
+  async reportFor(userId: string, id: ReportId, q: ReportQuery) {
     return this.db.$transaction(
       async (tx) => {
-        const permissions = await this.open(tx, who, id);
-        const metricsAt = await this.metricsAt(tx);
-        const tree = await this.categoryTree(tx);
-        const locations = await this.locations(tx);
-        const use = reportFilters[id];
-        const scoped: ReportQuery = {
-          ...q,
-          location: use.location ? q.location : 'all',
-          category: use.category ? q.category : 'all',
-        };
-        const chosen =
-          scoped.category === 'all'
-            ? null
-            : (tree.find((c) => c.id === scoped.category) ?? null);
-        if (scoped.category !== 'all' && !chosen)
-          throw new NotFoundException('That category no longer exists.');
-        const location =
-          scoped.location === 'all'
-            ? null
-            : (locations.find((l) => l.id === scoped.location) ?? null);
-        if (scoped.location !== 'all' && !location)
-          throw new NotFoundException('That location no longer exists.');
-        const today = watDay(now);
-        const resolved = resolveReportRange(scoped, now);
-        const range =
-          id === 'finance' ? wholeMonths(resolved, today) : resolved;
-        const c: ReportContext = {
-          tx,
-          q: scoped,
-          range,
-          earliest:
-            range.previous && range.previous.from < range.from
-              ? range.previous.from
-              : range.from,
-          metricsAt,
-          now,
-          today,
-          permissions,
-          categories: tree,
-          locations,
-          members: chosen?.members ?? null,
-          filter: this.filterSql(scoped, chosen?.members ?? null),
-        };
-        const body = await this.builders[id](c);
-        return reportResponseSchema.parse({
-          report: id,
-          status: metricsAt ? 'ready' : 'preparing',
-          updatedAt: metricsAt?.toISOString() ?? null,
-          range: {
-            from: range.from,
-            to: range.to,
-            previousFrom: range.previous?.from ?? null,
-            previousTo: range.previous?.to ?? null,
-            group: range.group,
-            groups: range.groups,
-          },
-          description: describeReport(
-            range,
-            scoped.compare,
-            {
-              location: use.location ? (location?.name ?? null) : undefined,
-              category: chosen?.name ?? null,
-            },
-            body.rule,
-          ),
-          filters: {
-            locations: use.location ? locations : [],
-            categories: use.category
-              ? tree.map((t) => ({ id: t.id, name: t.name }))
-              : [],
-          },
-          kpis: body.kpis,
-          chart: body.chart,
-          tables: body.tables,
-          heatmap: body.heatmap,
-        });
+        const { permissions } = await staffAccess(tx, userId);
+        if (!canOpenReport(id, permissions))
+          throw new ForbiddenException(
+            'You no longer have permission to open this report.',
+          );
+        return this.build(tx, permissions as string[], id, q, new Date());
       },
       { isolationLevel: 'RepeatableRead' },
     );
+  }
+
+  private async build(
+    tx: Tx,
+    permissions: string[],
+    id: ReportId,
+    q: ReportQuery,
+    now: Date,
+  ) {
+    const metricsAt = await this.metricsAt(tx);
+    const tree = await this.categoryTree(tx);
+    const locations = await this.locations(tx);
+    const use = reportFilters[id];
+    const scoped: ReportQuery = {
+      ...q,
+      location: use.location ? q.location : 'all',
+      category: use.category ? q.category : 'all',
+    };
+    const chosen =
+      scoped.category === 'all'
+        ? null
+        : (tree.find((c) => c.id === scoped.category) ?? null);
+    if (scoped.category !== 'all' && !chosen)
+      throw new NotFoundException('That category no longer exists.');
+    const location =
+      scoped.location === 'all'
+        ? null
+        : (locations.find((l) => l.id === scoped.location) ?? null);
+    if (scoped.location !== 'all' && !location)
+      throw new NotFoundException('That location no longer exists.');
+    const today = watDay(now);
+    const resolved = resolveReportRange(scoped, now);
+    const range = id === 'finance' ? wholeMonths(resolved, today) : resolved;
+    const c: ReportContext = {
+      tx,
+      q: scoped,
+      range,
+      earliest:
+        range.previous && range.previous.from < range.from
+          ? range.previous.from
+          : range.from,
+      metricsAt,
+      now,
+      today,
+      permissions,
+      categories: tree,
+      locations,
+      members: chosen?.members ?? null,
+      filter: this.filterSql(scoped, chosen?.members ?? null),
+    };
+    const body = await this.builders[id](c);
+    return reportResponseSchema.parse({
+      report: id,
+      status: metricsAt ? 'ready' : 'preparing',
+      updatedAt: metricsAt?.toISOString() ?? null,
+      range: {
+        from: range.from,
+        to: range.to,
+        previousFrom: range.previous?.from ?? null,
+        previousTo: range.previous?.to ?? null,
+        group: range.group,
+        groups: range.groups,
+      },
+      description: describeReport(
+        range,
+        scoped.compare,
+        {
+          location: use.location ? (location?.name ?? null) : undefined,
+          category: chosen?.name ?? null,
+        },
+        body.rule,
+      ),
+      filters: {
+        locations: use.location ? locations : [],
+        categories: use.category
+          ? tree.map((t) => ({ id: t.id, name: t.name }))
+          : [],
+      },
+      kpis: body.kpis,
+      chart: body.chart,
+      tables: body.tables,
+      heatmap: body.heatmap,
+    });
   }
 
   private readonly builders: Record<

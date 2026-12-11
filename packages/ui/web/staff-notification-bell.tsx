@@ -139,24 +139,26 @@ export function StaffNotificationBell({
                       })}{' '}
                       WAT
                     </time>
-                    <span
-                      className={'lv-staff-email-state is-' + row.emailStatus}
-                    >
-                      <Mail size={13} />
-                      {row.emailMode === 'off'
-                        ? 'Email not configured'
-                        : row.emailMode === 'preview'
-                          ? row.emailStatus === 'sent'
-                            ? 'Email preview saved'
-                            : row.emailStatus === 'failed'
-                              ? 'Email preview unavailable'
-                              : 'Email preview queued'
-                          : row.emailStatus === 'sent'
-                            ? 'Email sent'
-                            : row.emailStatus === 'failed'
-                              ? 'Email not delivered'
-                              : 'Email queued'}
-                    </span>
+                    {!row.inApp && (
+                      <span
+                        className={'lv-staff-email-state is-' + row.emailStatus}
+                      >
+                        <Mail size={13} />
+                        {row.emailMode === 'off'
+                          ? 'Email not configured'
+                          : row.emailMode === 'preview'
+                            ? row.emailStatus === 'sent'
+                              ? 'Email preview saved'
+                              : row.emailStatus === 'failed'
+                                ? 'Email preview unavailable'
+                                : 'Email preview queued'
+                            : row.emailStatus === 'sent'
+                              ? 'Email sent'
+                              : row.emailStatus === 'failed'
+                                ? 'Email not delivered'
+                                : 'Email queued'}
+                      </span>
+                    )}
                   </div>
                   <Button
                     size="small"

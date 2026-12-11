@@ -26,7 +26,7 @@ const PAGE = { width: 595.28, height: 841.89, margin: 42 };
 const RIGHT = PAGE.width - PAGE.margin;
 const INNER = RIGHT - PAGE.margin;
 
-function font(name: 'regular' | 'bold') {
+export function font(name: 'regular' | 'bold') {
   const file = `packages/ui/fonts/invoice-${name}.ttf`;
   for (const base of [process.cwd(), resolve(process.cwd(), '../..')]) {
     const path = resolve(base, file);

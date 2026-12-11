@@ -66,6 +66,8 @@ export const staffInboxItemSchema = z
     readAt: z.iso.datetime().nullable(),
     emailStatus: z.enum(['pending', 'sent', 'failed']),
     emailMode: z.enum(['smtp', 'preview', 'off']).default('preview'),
+    /** Shown in the portal only, never emailed (e.g. "Your export is ready"). */
+    inApp: z.boolean().default(false),
   })
   .strict();
 export const staffInboxQuerySchema = z

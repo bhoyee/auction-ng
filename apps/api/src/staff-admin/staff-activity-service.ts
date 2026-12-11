@@ -126,6 +126,7 @@ export class StaffActivityService {
           readAt: r.readAt?.toISOString() ?? null,
           emailStatus: r.status,
           emailMode: payload.deliveryMode ?? staffEmailMode(),
+          inApp: r.channel === 'in_app',
         };
       });
       const last = rows.slice(0, v.limit).at(-1);
