@@ -168,7 +168,15 @@ const groups: { label: string; items: Entry[] }[] = [
   },
   {
     label: 'Insights',
-    items: [{ label: 'Reports', permission: 'finance.read', icon: BarChart3 }],
+    items: [
+      {
+        label: 'Reports',
+        section: 'reports',
+        permission: 'reports.view',
+        alsoPermission: ['finance.read', 'support.lead'],
+        icon: BarChart3,
+      },
+    ],
   },
   {
     label: 'Settings',

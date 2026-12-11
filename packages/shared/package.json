@@ -81,6 +81,7 @@
     "./email-groups": "./src/email-groups.ts",
     "./expenses": "./src/expenses.ts",
     "./finance-overview": "./src/finance-overview.ts",
+    "./reports": "./src/reports.ts",
     "./reconciliation": "./src/reconciliation.ts",
     "./ledger-explorer": "./src/ledger-explorer.ts"
   },

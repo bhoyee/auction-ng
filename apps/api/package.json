@@ -17,6 +17,7 @@
     "db:seed:lot-setup": "node --env-file-if-exists=../../.env --import tsx prisma/seed-lot-setup.ts",
     "db:seed:batches": "node --env-file-if-exists=../../.env --import tsx prisma/seed-batches.ts",
     "db:seed:wallet-demo": "node --env-file-if-exists=../../.env --import tsx prisma/seed-wallet-demo.ts",
+    "db:seed:reports": "node --env-file-if-exists=../../.env --import tsx prisma/seed-report-history.ts",
     "welcome:send": "node --env-file-if-exists=../../.env --import tsx prisma/send-welcome.ts",
     "db:docs": "tsx prisma/document-schema.ts"
   },
