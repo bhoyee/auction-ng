@@ -17,6 +17,7 @@ type Row = Prisma.PayoutRulesGetPayload<{
 const view = (row: Row) =>
   payoutRulesSchema.parse({
     approvalAboveKobo: fromLedgerKobo(row.approvalAboveKobo),
+    dailyLimitKobo: fromLedgerKobo(row.dailyLimitKobo),
     revision: row.revision,
     updatedAt: row.updatedAt.toISOString(),
     updatedBy: row.updatedBy?.name ?? null,
@@ -25,7 +26,8 @@ const view = (row: Row) =>
 /**
  * The withdrawal approval amount (owner 2026-12-04): above it a withdrawal
  * waits for one finance approval. Admins (wallet.manage) can set any amount;
- * a change applies to withdrawals confirmed after it.
+ * a change applies to withdrawals confirmed after it. The daily withdrawal
+ * limit per buyer (owner 2026-12-12) lives in the same row and works the same.
  */
 export class PayoutRulesService {
   constructor(private readonly ledger: LedgerService) {}
@@ -66,13 +68,18 @@ export class PayoutRulesService {
       });
       if (before.revision !== value.expectedRevision)
         throw new ConflictException(
-          'Someone else changed the approval amount. Reload before saving.',
+          'Someone else changed these rules. Reload before saving.',
         );
       const result = view(
         await tx.payoutRules.update({
           where: { id: 1 },
           data: {
-            approvalAboveKobo: BigInt(value.approvalAboveKobo),
+            ...(value.approvalAboveKobo !== undefined && {
+              approvalAboveKobo: BigInt(value.approvalAboveKobo),
+            }),
+            ...(value.dailyLimitKobo !== undefined && {
+              dailyLimitKobo: BigInt(value.dailyLimitKobo),
+            }),
             revision: { increment: 1 },
             updatedAt: new Date(),
             updatedById: actorId,
@@ -89,6 +96,7 @@ export class PayoutRulesService {
           beforeCiphertext: encryptPii(
             JSON.stringify({
               approvalAboveKobo: fromLedgerKobo(before.approvalAboveKobo),
+              dailyLimitKobo: fromLedgerKobo(before.dailyLimitKobo),
               revision: before.revision,
             }),
             'audit',
@@ -96,6 +104,7 @@ export class PayoutRulesService {
           afterCiphertext: encryptPii(
             JSON.stringify({
               approvalAboveKobo: result.approvalAboveKobo,
+              dailyLimitKobo: result.dailyLimitKobo,
               revision: result.revision,
               reason: value.reason,
             }),
