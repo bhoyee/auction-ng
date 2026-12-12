@@ -49,6 +49,33 @@ describe('withdrawal approval amount (owner 2026-12-04)', () => {
   });
 });
 
+describe('daily withdrawal limit in Fees and rules (owner 2026-12-12)', () => {
+  const base = {
+    expectedRevision: 1,
+    reason: 'Owner changed the limit',
+    idempotencyKey: crypto.randomUUID(),
+  };
+  it.each([
+    [100_000, true], // ₦1,000, the withdrawal minimum
+    [50_000_000, true], // ₦500,000, the default
+    [10_000_000_000, true], // ₦100m cap
+    [99_999, false],
+    [10_000_000_001, false],
+    [50_000_000.5, false],
+  ])('limit %i kobo accepted: %s', (dailyLimitKobo, ok) =>
+    expect(
+      payoutRulesUpdateSchema.safeParse({ ...base, dailyLimitKobo }).success,
+    ).toBe(ok),
+  );
+  it('saves either value on its own, but not neither', () => {
+    expect(
+      payoutRulesUpdateSchema.safeParse({ ...base, approvalAboveKobo: 1 })
+        .success,
+    ).toBe(true);
+    expect(payoutRulesUpdateSchema.safeParse(base).success).toBe(false);
+  });
+});
+
 describe('refund calculation shown to the approver', () => {
   // Mockup: Lot L-19970, hammer ₦33,000 → premium ₦4,950 → ₦37,950.
   const line = calculateInvoiceLine(3_300_000);

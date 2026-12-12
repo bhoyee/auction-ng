@@ -2866,6 +2866,7 @@ model LedgerIntegrityRun {
 model PayoutRules {
   id Int @id @db.SmallInt
   approvalAboveKobo BigInt @map("approval_above_kobo")
+  dailyLimitKobo BigInt @default(50000000) @map("daily_limit_kobo")
   revision Int @default(1)
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
   updatedById String? @map("updated_by_id") @db.Uuid
