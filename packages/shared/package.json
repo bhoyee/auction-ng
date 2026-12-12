@@ -86,7 +86,8 @@
     "./report-schedules": "./src/report-schedules.ts",
     "./reconciliation": "./src/reconciliation.ts",
     "./ledger-explorer": "./src/ledger-explorer.ts",
-    "./two-factor-reminder": "./src/two-factor-reminder.ts"
+    "./two-factor-reminder": "./src/two-factor-reminder.ts",
+    "./staff-member-schemas": "./src/staff-member-schemas.ts"
   },
   "scripts": {
     "build": "tsc --outDir dist",

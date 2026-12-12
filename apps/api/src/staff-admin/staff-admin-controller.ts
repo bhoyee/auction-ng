@@ -404,6 +404,60 @@ export class StaffAdminController {
       parse(shapes.staffRenameSchema, b),
     );
   }
+  @Get('members/:id')
+  @Capabilities('staff.manage')
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiOperation({
+    summary:
+      'One staff member: role, account security, live sign-ins, recent activity and work that would go back to the queue.',
+  })
+  @ApiOkResponse({ schema: schema(shapes.staffMemberSchema) })
+  async member(
+    @Param('id') id: string,
+    @Req() r: AuthRequest,
+    @Res({ passthrough: true }) s: ServerResponse,
+  ) {
+    s.setHeader('Cache-Control', 'no-store');
+    return this.staff.member(await this.who(r, s), id);
+  }
+  @Get('sessions')
+  @Capabilities('staff.manage')
+  @ApiQuery({ name: 'cursor', required: false })
+  @ApiOperation({
+    summary:
+      'Every staff sign-in that is live now, with device name and masked address.',
+  })
+  @ApiOkResponse({ schema: schema(shapes.staffSessionPageSchema) })
+  async sessions(
+    @Query() q: unknown,
+    @Req() r: AuthRequest,
+    @Res({ passthrough: true }) s: ServerResponse,
+  ) {
+    s.setHeader('Cache-Control', 'no-store');
+    return this.staff.staffSessions(
+      await this.who(r, s),
+      parse(shapes.staffSessionQuerySchema, q),
+    );
+  }
+  @Post('member-action')
+  @HttpCode(200)
+  @Capabilities('staff.manage')
+  @ApiOperation({
+    summary:
+      'Sign a staff member out (one device or everywhere), unlock them, or email them a password reset link. Audited with a reason.',
+  })
+  @ApiBody({ schema: schema(shapes.staffMemberActionSchema) })
+  @ApiOkResponse({ schema: schema(shapes.staffMutationResultSchema) })
+  async memberAction(
+    @Body() b: unknown,
+    @Req() r: AuthRequest,
+    @Res({ passthrough: true }) s: ServerResponse,
+  ) {
+    return this.staff.memberAction(
+      await this.who(r, s, true),
+      parse(shapes.staffMemberActionSchema, b),
+    );
+  }
   @Post('archive')
   @HttpCode(200)
   @Capabilities('records.archive')

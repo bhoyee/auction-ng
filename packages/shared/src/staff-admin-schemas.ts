@@ -166,8 +166,11 @@ export const staffRowSchema = z
     condition: z.string().optional(),
     // Lots only: the bin code, or null when the lot has no bin yet.
     bin: z.string().nullable().optional(),
-    // Invited staff only: the address the setup link goes to.
+    // Staff: their sign-in address (also where an invite goes).
     email: z.string().max(254).optional(),
+    // Staff only: two-step sign-in on, and the latest sign-in time.
+    twoFactor: z.boolean().optional(),
+    lastSignInAt: z.iso.datetime().nullable().optional(),
   })
   .strict();
 export const staffRecordPageSchema = z

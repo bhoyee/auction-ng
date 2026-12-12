@@ -43,6 +43,17 @@ export function createStaffAdminClient(
     return postResponse(path, shape, input, s.staffMutationResultSchema);
   }
   return {
+    /** The staff member page (2026-12-12). */
+    staffMember: (id: string) =>
+      get('members/' + encodeURIComponent(id), s.staffMemberSchema),
+    /** Every live staff sign-in, for the Active sessions tab. */
+    staffSessions: (cursor?: string) =>
+      get(
+        'sessions' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''),
+        s.staffSessionPageSchema,
+      ),
+    staffMemberAction: (input: s.StaffMemberAction) =>
+      post('member-action', s.staffMemberActionSchema, input),
     liveLotDetails: (id: string, cursor?: string) =>
       get(
         'live-monitor/lots/' +
