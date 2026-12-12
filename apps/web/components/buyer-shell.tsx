@@ -51,6 +51,10 @@ const IdRequestBanner = dynamic(
   () => import('./signed-in-extras').then((m) => m.IdRequestBanner),
   { ssr: false },
 );
+const BuyerTwoFactorReminder = dynamic(
+  () => import('./signed-in-extras').then((m) => m.BuyerTwoFactorReminder),
+  { ssr: false },
+);
 // The account menu frame: only signed-in account pages show it.
 const loadBuyerPortal = () =>
   import('@auction-ng/ui/web/buyer-portal').then((m) => m.BuyerPortal);
@@ -384,6 +388,9 @@ export function BuyerShell({
         </div>
       )}
       {tokens?.user.role === 'buyer' && <IdRequestBanner />}
+      {tokens?.user.role === 'buyer' && (
+        <BuyerTwoFactorReminder pathname={pathname} />
+      )}
       {portalPage && tokens ? (
         <BuyerPortal
           key={tokens.user.id}

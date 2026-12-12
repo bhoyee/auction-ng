@@ -11,6 +11,7 @@ import { Gavel, Package, ScanLine } from '@auction-ng/ui/web/icons';
 import { Toast } from '@auction-ng/ui/web/toast';
 import { StaffAccountSecurity } from './staff-account-security';
 import { StaffInactivity } from './staff-inactivity';
+import { StaffTwoFactorReminder } from './staff-two-factor-reminder';
 import { Dialog } from '@auction-ng/ui/web/dialog';
 import { StaffMessage } from '@auction-ng/ui/web/staff-dashboard-view';
 import { StaffRecovery } from './staff-recovery';
@@ -399,6 +400,16 @@ function Workspace({ pickupOnly }: { pickupOnly: boolean }) {
           }}
           onSignOut={() => void signOut()}
           onSecurity={() => setSecurity(true)}
+          notice={
+            <StaffTwoFactorReminder
+              apiUrl={apiUrl}
+              accessToken={session.accessToken}
+              deviceId={device}
+              userId={session.user.id}
+              securityOpen={security}
+              onSetUp={() => setSecurity(true)}
+            />
+          }
         />
       )}
       <StaffInactivity
