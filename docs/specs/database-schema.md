@@ -2569,10 +2569,12 @@ Indexes (including those backing primary/unique keys):
 | revision            | integer                     | No       | 1                 |
 | updated_at          | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
 | updated_by_id       | uuid                        | Yes      | —                 |
+| daily_limit_kobo    | bigint                      | No       | 50000000          |
 
 Relations and constraints:
 
 - `payout_rules_approval_above_kobo_check`: `CHECK (approval_above_kobo >= 0 AND approval_above_kobo <= '9007199254740991'::bigint)`
+- `payout_rules_daily_limit_range`: `CHECK (daily_limit_kobo >= 100000 AND daily_limit_kobo <= '10000000000'::bigint)`
 - `payout_rules_id_check`: `CHECK (id = 1)`
 - `payout_rules_pkey`: `PRIMARY KEY (id)`
 - `payout_rules_revision_check`: `CHECK (revision > 0)`

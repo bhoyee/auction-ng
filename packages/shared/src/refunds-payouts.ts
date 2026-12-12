@@ -10,6 +10,14 @@ import { refundReasons } from './invoices';
 /** ₦50,000: withdrawals above this wait for a finance approval. */
 export const DEFAULT_PAYOUT_APPROVAL_ABOVE_KOBO = 5_000_000;
 
+/**
+ * Daily withdrawal limit per buyer (owner 2026-12-12): admins set it in
+ * Fees and rules. ₦1,000 (the withdrawal minimum) to ₦100m, the cap only
+ * catching typos. Matches the payout_rules_daily_limit_range check.
+ */
+export const DAILY_WITHDRAWAL_LIMIT_MIN_KOBO = 100_000;
+export const DAILY_WITHDRAWAL_LIMIT_MAX_KOBO = 10_000_000_000;
+
 /** Strictly above the amount: exactly ₦50,000 still pays automatically. */
 export function payoutNeedsApproval(
   amountKobo: number,
@@ -24,19 +32,35 @@ export function payoutNeedsApproval(
 export const payoutRulesSchema = z
   .object({
     approvalAboveKobo: koboSchema,
+    dailyLimitKobo: koboSchema,
     revision: z.number().int().positive(),
     updatedAt: z.iso.datetime(),
     updatedBy: z.string().nullable(),
   })
   .strict();
+// Either value can be saved on its own; at least one must be given.
 export const payoutRulesUpdateSchema = z
   .object({
-    approvalAboveKobo: koboSchema,
+    approvalAboveKobo: koboSchema.optional(),
+    dailyLimitKobo: koboSchema
+      .min(
+        DAILY_WITHDRAWAL_LIMIT_MIN_KOBO,
+        'The daily limit must be at least ₦1,000.',
+      )
+      .max(
+        DAILY_WITHDRAWAL_LIMIT_MAX_KOBO,
+        'The daily limit can’t be more than ₦100,000,000.',
+      )
+      .optional(),
     expectedRevision: z.number().int().positive(),
     reason: z.string().trim().min(5, 'Say why you’re changing it.').max(240),
     idempotencyKey: z.uuid(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (v) => v.approvalAboveKobo !== undefined || v.dailyLimitKobo !== undefined,
+    { message: 'Enter a new amount.', path: ['approvalAboveKobo'] },
+  );
 export type PayoutRules = z.infer<typeof payoutRulesSchema>;
 export type PayoutRulesUpdate = z.input<typeof payoutRulesUpdateSchema>;
 

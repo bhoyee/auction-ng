@@ -246,7 +246,7 @@ export const helpTopics: HelpTopic[] = [
             kind: 'list',
             items: [
               `The minimum withdrawal is ${naira(DEFAULT_WITHDRAWAL_RULES.minimumKobo)}.`,
-              `You can withdraw up to ${naira(DEFAULT_WITHDRAWAL_RULES.dailyLimitKobo)} a day.`,
+              'There is a daily withdrawal limit. The Withdraw funds screen shows it.',
               'A small transfer fee is shown before you confirm.',
               'Changing your payout bank account needs the same checks, for your protection.',
             ],

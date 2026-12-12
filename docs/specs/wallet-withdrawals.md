@@ -11,7 +11,7 @@ real-provider KYC acceptance and stamp-duty reversal reconciliation remain open.
 - The buyer pays disclosed transfer fees and applicable levy. Show bank credit,
   fee/levy lines and total wallet deduction before confirmation.
 - Configurable minimum bank credit: 100,000 kobo (NGN 1,000).
-- Configurable daily withdrawal limit: 50,000,000 kobo (NGN 500,000).
+- Daily withdrawal limit per buyer: 50,000,000 kobo (NGN 500,000) by default. Since 2026-12-12 admins change it in Fees and rules › Withdrawal approval (`payout_rules.daily_limit_kobo`, ₦1,000 to ₦100m); it applies to withdrawals confirmed after the change.
 - Bank-funded money is eligible for automatic processing; card-funded money needs
   review. Unknown funding provenance must not be treated as bank-funded.
 - Start processing automatically, but do not promise instant bank credit.
@@ -127,7 +127,7 @@ and verification availability again when implementing and before production.
 ## Configuration
 
 WITHDRAWALS_ENABLED gates sending and verification. WITHDRAWAL_MINIMUM_KOBO defaults
-to 100000 and WITHDRAWAL_DAILY_LIMIT_KOBO to 50000000. Docker passes these to the API
+to 100000. Docker passes these to the API
 and the enable flag to the worker. The existing Paystack webhook URL remains
 /payments/webhook: no separate withdrawal webhook URL is needed. Subscribe/allow
 transfer.success, transfer.failed, transfer.reversed and customeridentification

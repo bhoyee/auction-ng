@@ -2,6 +2,7 @@
 import { randomUUID, randomBytes } from 'node:crypto';
 import { LedgerService } from '../src/ledger/ledger-service';
 import { WithdrawalService } from '../src/withdrawals/withdrawal-service';
+import { PayoutRulesService } from '../src/refunds-payouts/payout-rules-service';
 import { AuthService } from '../src/auth/auth-service';
 import { decryptPii, encryptPii, hashPii } from '../src/security/pii';
 import { hashStaffPassword } from '../src/auth/staff-crypto';
@@ -2486,6 +2487,143 @@ describe('Refunds and payouts: withdrawal approval (owner 2026-12-04)', () => {
         code: await codeFor(extra.id),
       }),
     ).rejects.toThrow('daily withdrawal limit');
+  });
+
+  // Daily withdrawal limit in Fees and rules (owner 2026-12-12).
+  const setDaily = (kobo: number) =>
+    ledger.db.payoutRules.update({
+      where: { id: 1 },
+      data: { dailyLimitKobo: BigInt(kobo) },
+    });
+  it('uses the admin-set daily limit at confirmation, read on every request', async () => {
+    try {
+      await setDaily(150_000);
+      const f = await fixture();
+      expect((await service.overview(f.user.id)).dailyLimitKobo).toBe(150_000);
+      const first = await confirmed(f);
+      await settle(first.id);
+      const second = await start(f);
+      const code = await codeFor(second.id);
+      // ₦1,000 already paid today + ₦1,000 is over ₦1,500.
+      await expect(
+        service.confirm(f.user.id, f.session.id, { id: second.id, code }),
+      ).rejects.toThrow('daily withdrawal limit');
+      // Raised: the same withdrawal now goes through, with no restart.
+      await setDaily(300_000);
+      await service.confirm(f.user.id, f.session.id, { id: second.id, code });
+      expect(
+        (
+          await ledger.db.withdrawal.findUniqueOrThrow({
+            where: { id: second.id },
+          })
+        ).status,
+      ).toBe('queued');
+    } finally {
+      await setDaily(50_000_000);
+    }
+  });
+  it('checks the admin-set daily limit when finance retries a failed transfer', async () => {
+    const f = await fixture();
+    const row = await confirmed(f);
+    await service.process(row.id);
+    const transfer = transfers.get(row.reference);
+    if (!transfer) throw Error('Missing transfer');
+    transfer.status = 'failed';
+    transfer.feeKobo = 0;
+    await service.process(row.id);
+    // A new ₦1,000 withdrawal paid today counts towards the limit.
+    const other = await confirmed(f);
+    expect(other.status).toBe('queued');
+    await settle(other.id);
+    const finance = await financeUser();
+    try {
+      await setDaily(150_000);
+      await expect(
+        service.retry(finance.id, row.id, 'Bank was down'),
+      ).rejects.toThrow('daily withdrawal limit');
+      expect(
+        await ledger.db.withdrawal.count({ where: { retryOfId: row.id } }),
+      ).toBe(0);
+    } finally {
+      await setDaily(50_000_000);
+    }
+  });
+  it('saves the daily limit with a reason, once per key, audited and range-checked', async () => {
+    const rules = new PayoutRulesService(ledger);
+    const email = randomUUID() + '@example.test';
+    const admin = await ledger.db.user.create({
+      data: {
+        name: 'Synthetic admin',
+        role: 'admin',
+        emailHash: hashPii(email, 'email'),
+        emailCiphertext: encryptPii(email, 'email'),
+      },
+    });
+    const before = await rules.read();
+    const approval = before.approvalAboveKobo;
+    try {
+      const key = randomUUID();
+      const input = {
+        dailyLimitKobo: 100_000_000,
+        expectedRevision: before.revision,
+        reason: 'Owner raised the limit',
+        idempotencyKey: key,
+      };
+      const saved = await rules.update(admin.id, input);
+      expect(saved).toMatchObject({
+        dailyLimitKobo: 100_000_000,
+        approvalAboveKobo: approval,
+        revision: before.revision + 1,
+      });
+      // The same request again returns the same result and changes nothing.
+      await expect(rules.update(admin.id, input)).resolves.toEqual(saved);
+      expect((await rules.read()).revision).toBe(before.revision + 1);
+      expect(
+        await ledger.db.auditLog.count({
+          where: { actorId: admin.id, action: 'payouts.rules_updated' },
+        }),
+      ).toBe(1);
+      // A stale revision, a value out of range and an empty change are refused.
+      await expect(
+        rules.update(admin.id, { ...input, idempotencyKey: randomUUID() }),
+      ).rejects.toThrow('Reload');
+      for (const dailyLimitKobo of [99_999, 10_000_000_001])
+        await expect(
+          rules.update(admin.id, {
+            ...input,
+            dailyLimitKobo,
+            expectedRevision: saved.revision,
+            idempotencyKey: randomUUID(),
+          }),
+        ).rejects.toThrow();
+      await expect(
+        rules.update(admin.id, {
+          expectedRevision: saved.revision,
+          reason: 'Nothing to change',
+          idempotencyKey: randomUUID(),
+        }),
+      ).rejects.toThrow();
+      // Staff without wallet.manage can't change it.
+      const supportEmail = randomUUID() + '@example.test';
+      const support = await ledger.db.user.create({
+        data: {
+          name: 'Synthetic support',
+          role: 'support',
+          emailHash: hashPii(supportEmail, 'email'),
+          emailCiphertext: encryptPii(supportEmail, 'email'),
+        },
+      });
+      await expect(
+        rules.update(support.id, {
+          ...input,
+          expectedRevision: saved.revision,
+          idempotencyKey: randomUUID(),
+        }),
+      ).rejects.toThrow();
+      expect((await rules.read()).dailyLimitKobo).toBe(100_000_000);
+    } finally {
+      await setDaily(50_000_000);
+    }
   });
 });
 
