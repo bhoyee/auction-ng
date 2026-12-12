@@ -86,6 +86,7 @@ import { AuctionFeeSettings } from './auction-fees';
 import { LotSetupWorkspace } from './lot-setup/workspace';
 import { lotSetupTabs, type LotSetupTab } from '@auction-ng/shared';
 import { StaffPersonalSettings } from './staff-personal-settings';
+import { StaffHubPicker } from './staff/staff-hub-picker';
 import { StaffLiveStatus } from './staff-live-status';
 import { askStaffVersionCheck } from './staff-version';
 function errorText(cause: unknown) {
@@ -358,6 +359,7 @@ export function AdminDashboard({
     [name, setName] = useState(''),
     [email, setEmail] = useState(''),
     [roleId, setRoleId] = useState(''),
+    [hubIds, setHubIds] = useState<string[]>([]),
     [permissions, setPermissions] = useState<StaffPermission[]>([]),
     [reason, setReason] = useState(''),
     [confirmWord, setConfirmWord] = useState(''),
@@ -835,6 +837,13 @@ export function AdminDashboard({
         (!!action && ['invite', 'assign'].includes(action.kind))),
     owner + ':role-options',
   );
+  // Hubs for the invite form (staff part 4).
+  const hubOptions = useStaffRead(
+    () => client.staffHubOptions(),
+    can('staff.manage') && action?.kind === 'invite',
+    owner + ':hub-options',
+    60_000,
+  );
   function resetPages() {
     setCursor(undefined);
     setPages([]);
@@ -855,6 +864,7 @@ export function AdminDashboard({
     setReason('');
     setConfirmWord('');
     setInvitation('');
+    setHubIds([]);
     setCopied(false);
     actionKey.current = crypto.randomUUID();
     pending.current = undefined;
@@ -878,7 +888,13 @@ export function AdminDashboard({
             });
         else if (action.kind === 'invite')
           pending.current = () =>
-            client.invite({ ...common, name, email, roleId });
+            client.invite({
+              ...common,
+              name,
+              email,
+              roleId,
+              ...(hubIds.length ? { locationIds: hubIds } : {}),
+            });
         else if (action.kind === 'rename' && row)
           pending.current = () =>
             client.rename({
@@ -1768,6 +1784,10 @@ export function AdminDashboard({
                               {row.detail}
                               {row.status !== 'invited' && (
                                 <small className="lv-staff-member-sub">
+                                  {row.hubs?.length
+                                    ? row.hubs.join(', ')
+                                    : 'All hubs'}
+                                  {' · '}
                                   {row.twoFactor
                                     ? 'Two-step on'
                                     : 'Two-step not set up'}
@@ -2337,6 +2357,18 @@ export function AdminDashboard({
                       </select>
                     </label>
                   )}
+                  {action?.kind === 'invite' &&
+                    (roleOptions.data?.items.find((r) => r.id === roleId)
+                      ?.reference === 'admin' ? (
+                      <p>Admins always work across all hubs.</p>
+                    ) : (
+                      <StaffHubPicker
+                        options={hubOptions.data}
+                        value={hubIds}
+                        onChange={setHubIds}
+                        disabled={busy}
+                      />
+                    ))}
                   {action?.kind === 'archive' &&
                     action.operation === 'purge' && (
                       <>

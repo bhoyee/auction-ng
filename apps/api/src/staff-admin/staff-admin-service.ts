@@ -52,6 +52,8 @@ import {
 import {
   staffMemberSchema,
   staffMemberActionSchema,
+  staffMemberHubsSchema,
+  staffHubOptionsSchema,
   staffSessionPageSchema,
   staffSessionQuerySchema,
 } from '@auction-ng/shared';
@@ -59,7 +61,11 @@ import { createStaffReset } from '../auth/staff-password-reset';
 import type { Prisma } from '../generated/prisma/client';
 import type { AuthIdentity, AuthService } from '../auth/auth-service';
 import type { LedgerService } from '../ledger/ledger-service';
-import { requireStaffPermission, staffAccess } from '../auth/staff-access';
+import {
+  hubsOf,
+  requireStaffPermission,
+  staffAccess,
+} from '../auth/staff-access';
 import { encryptPii, decryptPii, hashPii } from '../security/pii';
 import { newTotpSecret, hashStaffPassword } from '../auth/staff-crypto';
 import { STAFF_INVITE_TEMPLATE } from './staff-invite-email';
@@ -617,6 +623,10 @@ export class StaffAdminService {
             data: { usedAt: new Date() },
           });
         }
+        if (role.key === 'admin' && v.locationIds?.length)
+          throw refuse('Admins always work across all hubs.');
+        if (role.key !== 'admin')
+          await this.setHubs(tx, user.id, v.locationIds ?? []);
         const token = await this.issueInvitation(tx, who, {
           userId: user.id,
           name: v.name,
@@ -1504,6 +1514,7 @@ export class StaffAdminService {
         })),
         handback: { supportChats, storageJobs },
         canManage,
+        hubs: user.role === 'admin' ? [] : await this.hubsOfUser(tx, user.id),
       });
     });
   }
@@ -1586,6 +1597,151 @@ export class StaffAdminService {
           },
         }),
     );
+  }
+  /** A person's hubs, sorted by name; empty means every hub. */
+  private async hubsOfUser(tx: Tx, userId: string) {
+    const rows = await tx.locationStaff.findMany({
+      where: { userId },
+      include: {
+        location: {
+          select: {
+            id: true,
+            name: true,
+            code: true,
+            status: true,
+            archivedAt: true,
+          },
+        },
+      },
+    });
+    return rows
+      .map(({ location: l }) => ({
+        id: l.id,
+        name: l.name,
+        code: l.code,
+        closed: l.status !== 'open' || l.archivedAt !== null,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'en-NG'));
+  }
+  /**
+   * Replaces someone's hubs (staff part 4). Hub-limited managers can only give
+   * hubs they have themselves and can't leave the list empty, because empty
+   * means every hub. Returns whether anything changed.
+   */
+  private async setHubs(
+    tx: Tx,
+    userId: string,
+    locationIds: readonly string[],
+  ) {
+    const ids = [...new Set(locationIds)].sort();
+    const mine = hubsOf(tx);
+    if (mine) {
+      if (!ids.length)
+        throw new ForbiddenException(
+          'Pick at least one hub. Only staff who work across all hubs can give access to every hub.',
+        );
+      if (ids.some((id) => !mine.includes(id)))
+        throw new ForbiddenException(
+          'You can only give hubs you’re assigned to yourself.',
+        );
+    }
+    if (ids.length) {
+      const found = await tx.location.count({
+        where: { id: { in: ids }, archivedAt: null },
+      });
+      if (found !== ids.length)
+        throw new ConflictException(
+          'One of those hubs was deleted. Reload and pick again.',
+        );
+    }
+    const before = (
+      await tx.locationStaff.findMany({
+        where: { userId },
+        select: { locationId: true },
+      })
+    )
+      .map((r) => r.locationId)
+      .sort();
+    if (before.join() === ids.join()) return false;
+    await tx.locationStaff.deleteMany({ where: { userId } });
+    if (ids.length)
+      await tx.locationStaff.createMany({
+        data: ids.map((locationId) => ({ locationId, userId })),
+      });
+    return true;
+  }
+  /** Hubs the viewer may give on the invite form and member page. */
+  async hubOptions(who: AuthIdentity) {
+    return this.ledger.db.$transaction(async (tx) => {
+      await this.actor(tx, who, 'staff.manage');
+      const mine = hubsOf(tx);
+      const rows = await tx.location.findMany({
+        where: { archivedAt: null, ...(mine ? { id: { in: [...mine] } } : {}) },
+        orderBy: { name: 'asc' },
+        take: 50,
+        select: { id: true, name: true, code: true, status: true },
+      });
+      return staffHubOptionsSchema.parse({
+        items: rows.map((r) => ({
+          id: r.id,
+          name: r.name,
+          code: r.code,
+          closed: r.status !== 'open',
+        })),
+        canGiveAllHubs: mine === null,
+      });
+    });
+  }
+  /** Change someone's hubs; signs them out so the new limit applies now. */
+  async memberHubs(who: AuthIdentity, input: unknown) {
+    const v = staffMemberHubsSchema.parse(input);
+    return this.mutation(
+      who,
+      v,
+      'staff.manage',
+      'staff_member_hubs',
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM users WHERE id=${v.id}::uuid FOR UPDATE`;
+        const target = await tx.user.findFirst({
+          where: { id: v.id, role: { in: [...staffRoles] } },
+        });
+        if (!target) throw new NotFoundException('Staff member not found.');
+        await this.guardTarget(tx, who, target);
+        if (target.role === 'admin')
+          throw new ConflictException(
+            'Admins always work across all hubs, so their hubs can’t be set.',
+          );
+        const changed = await this.setHubs(tx, target.id, v.locationIds);
+        if (!changed) return { id: target.id, message: 'No change to hubs.' };
+        const ended = await this.revokeAll(tx, target.id);
+        const first = target.name.split(/\s+/)[0] ?? target.name;
+        return {
+          id: target.id,
+          message: ended
+            ? `Hubs saved. ${first} has been signed out so the change applies now.`
+            : 'Hubs saved. The change applies when they next sign in.',
+        };
+      },
+      async (tx, id) => ({
+        id,
+        hubs: (await this.hubsOfUser(tx, id)).map((h) => h.name),
+      }),
+    );
+  }
+  /** Ends every session of a person, locking rows in a fixed order. */
+  async revokeAll(tx: Tx, userId: string) {
+    const live = await tx.authSession.findMany({
+      where: { userId, revokedAt: null },
+      orderBy: { id: 'asc' },
+      select: { id: true },
+    });
+    for (const row of live)
+      await tx.$queryRaw`SELECT id FROM auth_sessions WHERE id=${row.id}::uuid FOR UPDATE`;
+    const ended = await tx.authSession.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    return ended.count;
   }
   /**
    * Deactivating hands a person's open work back: their active support chats
@@ -1754,6 +1910,17 @@ export class StaffAdminService {
                 ).map((g) => [g.userId, g._max.createdAt]),
               )
             : undefined;
+        const hubNames = new Map<string, string[]>();
+        if (v.kind === 'staff' && rows.length)
+          for (const h of await tx.locationStaff.findMany({
+            where: { userId: { in: rows.map((r) => r.id) } },
+            select: { userId: true, location: { select: { name: true } } },
+            orderBy: { location: { name: 'asc' } },
+          }))
+            hubNames.set(h.userId, [
+              ...(hubNames.get(h.userId) ?? []),
+              h.location.name,
+            ]);
         items = rows.map((r) => ({
           ...base(r),
           title: r.name,
@@ -1762,6 +1929,7 @@ export class StaffAdminService {
             ? {
                 twoFactor: r.authenticatorEnabled,
                 lastSignInAt: lastSignIns.get(r.id)?.toISOString() ?? null,
+                hubs: r.role === 'admin' ? [] : (hubNames.get(r.id) ?? []),
               }
             : {}),
           // Invited staff who haven't set a password yet.

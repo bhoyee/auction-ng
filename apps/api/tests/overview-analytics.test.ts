@@ -113,7 +113,12 @@ describe('Overview source boundary', () => {
     vi.spyOn(instance, 'actor').mockImplementation(
       async (_tx, _who, permission) => {
         if (!permissions.includes(permission)) throw new ForbiddenException();
-        return { user: {} as never, permissions, roleName: 'Admin' };
+        return {
+          user: {} as never,
+          permissions,
+          roleName: 'Admin',
+          hubs: null,
+        };
       },
     );
     return instance;

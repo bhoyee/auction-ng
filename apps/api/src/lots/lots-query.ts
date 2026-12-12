@@ -8,6 +8,7 @@ import {
   type LotTab,
 } from '@auction-ng/shared';
 import { Prisma } from '../generated/prisma/client';
+import { hubSql, type StaffHubs } from '../auth/staff-access';
 
 type Tx = Prisma.TransactionClient;
 const sql = Prisma.sql;
@@ -46,6 +47,20 @@ const tabSql: Record<LotTab, Prisma.Sql> = {
   archived: sql`l.deleted_at IS NULL AND l.archived_at IS NOT NULL`,
   deleted: sql`l.deleted_at IS NOT NULL`,
 };
+
+// Matches nothing: a hub-limited person filtering only by hubs they don't have.
+const NO_HUB = '00000000-0000-0000-0000-000000000000';
+/** Narrows the location filter to the person's hubs (staff part 4). */
+export function scopeLocations<T extends LotListFilters>(
+  f: T,
+  hubs: StaffHubs,
+): T {
+  if (!hubs) return f;
+  const wanted = f.locationIds?.length
+    ? f.locationIds.filter((id) => hubs.includes(id))
+    : [...hubs];
+  return { ...f, locationIds: wanted.length ? wanted : [NO_HUB] };
+}
 
 /** WAT calendar date → the UTC instant its day starts. */
 const watDayStart = (date: string) => new Date(`${date}T00:00:00+01:00`);
@@ -124,16 +139,31 @@ let cached: {
   value: Awaited<ReturnType<typeof readSummary>>;
 } | null = null;
 const SUMMARY_TTL_MS = 15_000;
-export async function summary(tx: Tx) {
+// Hub-limited staff get their own short cache, keyed by their hub set.
+const hubCache = new Map<
+  string,
+  { at: number; value: Awaited<ReturnType<typeof readSummary>> }
+>();
+export async function summary(tx: Tx, hubs: StaffHubs = null) {
+  if (hubs) {
+    const key = hubs.join(',');
+    const hit = hubCache.get(key);
+    if (hit && Date.now() - hit.at < SUMMARY_TTL_MS) return hit.value;
+    const value = await readSummary(tx, hubs);
+    if (hubCache.size > 200) hubCache.clear();
+    hubCache.set(key, { at: Date.now(), value });
+    return value;
+  }
   if (cached && Date.now() - cached.at < SUMMARY_TTL_MS) return cached.value;
-  const value = await readSummary(tx);
+  const value = await readSummary(tx, null);
   cached = { at: Date.now(), value };
   return value;
 }
 export function clearSummaryCache() {
   cached = null;
+  hubCache.clear();
 }
-async function readSummary(tx: Tx) {
+async function readSummary(tx: Tx, hubs: StaffHubs) {
   const [stock] = await tx.$queryRaw<
     {
       active: bigint;
@@ -151,7 +181,8 @@ async function readSummary(tx: Tx) {
       count(*) FILTER (WHERE status IN ('open','closing') AND end_at <= now() + interval '24 hours') AS ending,
       count(*) FILTER (WHERE status = 'draft') AS drafts,
       min(created_at) FILTER (WHERE status = 'draft') AS oldest_draft
-    FROM lots WHERE deleted_at IS NULL AND archived_at IS NULL`;
+    FROM lots WHERE deleted_at IS NULL AND archived_at IS NULL
+      AND ${hubSql(hubs, sql`location_id`)}`;
   const [ended] = await tx.$queryRaw<
     {
       waiting: bigint;
@@ -181,7 +212,8 @@ async function readSummary(tx: Tx) {
       s.status IN ('paid','frozen','payment_due') AS sold,
       s.closed_at >= now() - interval '30 days' AS recent,
       (s.status = 'unsold' AND s.relist_lot_id IS NULL AND r.lot_id IS NULL
-        AND l.deleted_at IS NULL AND l.archived_at IS NULL) AS waiting) f`;
+        AND l.deleted_at IS NULL AND l.archived_at IS NULL) AS waiting) f
+    WHERE ${hubSql(hubs, sql`l.location_id`)}`;
   const n = (v: bigint | null | undefined) => Number(v ?? 0);
   return {
     // In stock: everything not yet ended, plus unsold items not relisted yet.

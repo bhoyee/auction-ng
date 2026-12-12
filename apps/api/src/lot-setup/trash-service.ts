@@ -10,6 +10,7 @@ import {
   type LotSetupDeletedKind,
 } from '@auction-ng/shared';
 import type { AuthIdentity } from '../auth/auth-service';
+import { assertAllHubs, assertHub, hubsOf } from '../auth/staff-access';
 import {
   LotSetupBase,
   blocked,
@@ -102,6 +103,10 @@ export class TrashService extends LotSetupBase {
     const v = parseInput(lotSetupTrashActionSchema, input);
     return this.change(who, v, v.kind, 'restored', async (tx) => {
       const { name, before } = await this.deletedItem(tx, v.kind, v.id);
+      // Hubs themselves need all-hub access; bins need their hub.
+      if (v.kind === 'location') assertAllHubs(hubsOf(tx));
+      if (v.kind === 'bin')
+        assertHub(hubsOf(tx), (before as { locationId: string }).locationId);
       const now = { updatedAt: nextUpdatedAt(before.updatedAt) };
       let after: unknown;
       if (v.kind === 'category') {
@@ -167,6 +172,10 @@ export class TrashService extends LotSetupBase {
     const v = parseInput(lotSetupTrashActionSchema, input);
     return this.change(who, v, v.kind, 'purged', async (tx) => {
       const { name, before } = await this.deletedItem(tx, v.kind, v.id);
+      // Hubs themselves need all-hub access; bins need their hub.
+      if (v.kind === 'location') assertAllHubs(hubsOf(tx));
+      if (v.kind === 'bin')
+        assertHub(hubsOf(tx), (before as { locationId: string }).locationId);
       // Check every link first: a failed delete would abort the transaction.
       if (v.kind === 'category') {
         const check = canDeleteCategory({
@@ -187,6 +196,11 @@ export class TrashService extends LotSetupBase {
         if (history.some(Boolean))
           throw blocked(
             'This location has lots or pickup history, so it can’t be deleted permanently.',
+          );
+        // Deleting would drop its staff links and give those people every hub.
+        if (await tx.locationStaff.count({ where }))
+          throw blocked(
+            'Staff are still assigned to this location. Remove them first.',
           );
         await tx.bin.deleteMany({ where });
         await tx.pickupStorageCentre.deleteMany({ where });

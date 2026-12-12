@@ -43,7 +43,13 @@ import {
 } from '@auction-ng/shared';
 import { Prisma } from '../generated/prisma/client';
 import type { AuthIdentity } from '../auth/auth-service';
-import { staffAccess } from '../auth/staff-access';
+import {
+  assertHub,
+  assertTargetHub,
+  hubSql,
+  hubsOf,
+  staffAccess,
+} from '../auth/staff-access';
 import {
   assertFresh,
   blocked,
@@ -267,8 +273,9 @@ export class BatchService extends LotSetupBase {
     };
   }
 
-  private where(f: BatchListFilters) {
-    const parts: Prisma.Sql[] = [];
+  private where(tx: Tx, f: BatchListFilters) {
+    // Hub-limited staff see only their hubs' batches (staff part 4).
+    const parts: Prisma.Sql[] = [hubSql(hubsOf(tx), sql`b.location_id`)];
     if (f.search) {
       const like = `%${f.search.replace(/[\\%_]/g, '\\$&')}%`;
       parts.push(
@@ -294,7 +301,7 @@ export class BatchService extends LotSetupBase {
     const after = cursor.read(f.cursor);
     const rows = await tx.$queryRaw<Row[]>`
       SELECT ${ROW_COLUMNS} ${ROW_FROM}
-      WHERE ${tabSql[f.tab]} ${this.where(f)}
+      WHERE ${tabSql[f.tab]} ${this.where(tx, f)}
         AND ${after ? sql`(b.created_at, b.id) < (${after.at}, ${after.id}::uuid)` : sql`true`}
       ORDER BY b.created_at DESC, b.id DESC LIMIT ${limit + 1}`;
     const page = rows.slice(0, limit);
@@ -323,7 +330,7 @@ export class BatchService extends LotSetupBase {
           count(*) FILTER (WHERE ${tabSql.closed}) AS closed,
           count(*) FILTER (WHERE ${tabSql.all}) AS "all",
           count(*) FILTER (WHERE ${tabSql.deleted}) AS deleted
-        ${ROW_FROM} WHERE true ${this.where(f)}`;
+        ${ROW_FROM} WHERE true ${this.where(tx, f)}`;
       const today = watToday();
       const [cards] = await tx.$queryRaw<
         {
@@ -345,7 +352,8 @@ export class BatchService extends LotSetupBase {
             AND date_trunc('week', ${today}::date)::date + 6) AS arriving,
           sum(${COST_SQL}) FILTER (WHERE b.status = 'closed')::bigint AS closed_cost,
           sum(st.money_back_kobo) FILTER (WHERE b.status = 'closed')::bigint AS closed_back
-        FROM batches b LEFT JOIN batch_stats st ON st.batch_id = b.id WHERE b.deleted_at IS NULL`;
+        FROM batches b LEFT JOIN batch_stats st ON st.batch_id = b.id WHERE b.deleted_at IS NULL
+          AND ${hubSql(hubsOf(tx), sql`b.location_id`)}`;
       const [oldest] = await tx.$queryRaw<
         { at: Date; code: string; location: string }[]
       >`
@@ -353,6 +361,7 @@ export class BatchService extends LotSetupBase {
         FROM batch_stats st JOIN batches b ON b.id = st.batch_id
         JOIN locations loc ON loc.id = b.location_id
         WHERE st.oldest_unsold_at IS NOT NULL AND b.deleted_at IS NULL
+          AND ${hubSql(hubsOf(tx), sql`b.location_id`)}
         ORDER BY st.oldest_unsold_at LIMIT 1`;
       return batchPageSchema.parse({
         items: page.map((r) => dto(r, costs)),
@@ -461,7 +470,8 @@ export class BatchService extends LotSetupBase {
 
   private async one(tx: Tx, id: string, deleted = false) {
     const [row] = await tx.$queryRaw<Row[]>`
-      SELECT ${ROW_COLUMNS} ${ROW_FROM} WHERE b.id = ${id}::uuid AND (${deleted} OR b.deleted_at IS NULL)`;
+      SELECT ${ROW_COLUMNS} ${ROW_FROM} WHERE b.id = ${id}::uuid AND (${deleted} OR b.deleted_at IS NULL)
+        AND ${hubSql(hubsOf(tx), sql`b.location_id`)}`;
     if (!row) throw new NotFoundException('Batch not found.');
     return row;
   }
@@ -622,8 +632,9 @@ export class BatchService extends LotSetupBase {
         take: 500,
         select: { id: true, name: true },
       });
+      const hubs = hubsOf(tx);
       const locations = await tx.location.findMany({
-        where: { archivedAt: null },
+        where: { archivedAt: null, ...(hubs ? { id: { in: [...hubs] } } : {}) },
         orderBy: { name: 'asc' },
         take: 50,
         select: { id: true, name: true, code: true },
@@ -653,11 +664,22 @@ export class BatchService extends LotSetupBase {
     const after = cursor.read(q.cursor);
     return this.db.$transaction(async (tx) => {
       const { can } = await this.access(tx, who);
+      const hubs = hubsOf(tx);
       const rows = await tx.batch.findMany({
         where: {
           deletedAt: null,
           ...(q.id ? { id: q.id } : { status: { not: 'closed' } }),
-          ...(q.locationId ? { locationId: q.locationId } : {}),
+          ...(hubs
+            ? {
+                locationId: {
+                  in: q.locationId
+                    ? hubs.filter((h) => h === q.locationId)
+                    : [...hubs],
+                },
+              }
+            : q.locationId
+              ? { locationId: q.locationId }
+              : {}),
           ...(q.search
             ? {
                 OR: [
@@ -690,6 +712,7 @@ export class BatchService extends LotSetupBase {
       const [used] = await tx.$queryRaw<{ batch_id: string }[]>`
         SELECT l.batch_id::text FROM lots l JOIN batches b ON b.id = l.batch_id
         WHERE l.created_by_id = ${who.user.id}::uuid AND b.status <> 'closed' AND b.deleted_at IS NULL
+          AND ${hubSql(hubsOf(tx), sql`b.location_id`)}
           AND (${q.locationId ?? null}::uuid IS NULL OR b.location_id = ${q.locationId ?? null}::uuid)
         ORDER BY l.created_at DESC LIMIT 1`;
       return batchPickerSchema.parse({
@@ -749,6 +772,7 @@ export class BatchService extends LotSetupBase {
       include: { categories: true },
     });
     if (!batch) throw new NotFoundException('Batch not found.');
+    assertHub(hubsOf(tx), batch.locationId, 'Batch not found.');
     if (batch.deletedAt && !deleted)
       throw blocked('This batch is deleted. Restore it before making changes.');
     return batch;
@@ -821,6 +845,7 @@ export class BatchService extends LotSetupBase {
               'This supplier is paused. Make it active to buy from it again.',
             );
         }
+        assertTargetHub(hubsOf(tx), v.locationId);
         if (
           v.locationId !== before?.locationId &&
           !(await tx.location.findFirst({

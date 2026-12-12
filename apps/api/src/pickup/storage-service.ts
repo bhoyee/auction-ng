@@ -47,6 +47,7 @@ import {
   PICKUP_PREPARE_WARN_HOURS,
   PICKUP_PREPARE_ALERT_HOURS,
 } from '@auction-ng/shared';
+import { assertHub, hubSql, hubWhere, hubsOf } from '../auth/staff-access';
 type Tx = Prisma.TransactionClient;
 const money = fromLedgerKobo;
 const itemInclude = {
@@ -124,8 +125,19 @@ export class PickupStorageService {
   async centres(who: AuthIdentity, cursor?: string) {
     return this.ledger.db.$transaction(async (tx) => {
       await this.staff.actor(tx, who, 'pickup.manage');
+      const hubs = hubsOf(tx);
       const rows = await tx.location.findMany({
-        where: { archivedAt: null, ...(cursor ? { id: { gt: cursor } } : {}) },
+        where: {
+          archivedAt: null,
+          ...(cursor || hubs
+            ? {
+                id: {
+                  ...(cursor ? { gt: cursor } : {}),
+                  ...(hubs ? { in: [...hubs] } : {}),
+                },
+              }
+            : {}),
+        },
         include: { storageCentre: true },
         orderBy: { id: 'asc' },
         take: 21,
@@ -156,6 +168,7 @@ export class PickupStorageService {
       'storage.manage',
       'storage_configured',
       async (tx) => {
+        assertHub(hubsOf(tx), v.locationId);
         const location = await tx.location.findFirst({
           where: { id: v.locationId, archivedAt: null },
         });
@@ -267,6 +280,11 @@ export class PickupStorageService {
             include: itemInclude,
           });
           const f = line.invoice.fulfilment;
+          assertHub(
+            hubsOf(tx),
+            f?.locationId,
+            'One or more items are unavailable.',
+          );
           if (
             !f ||
             f.type !== 'pickup' ||
@@ -355,6 +373,7 @@ export class PickupStorageService {
       const like = '%' + v.search.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
       const cursor = v.cursor ? parsePickupPrepareCursor(v.cursor) : null;
       const filters = [
+        hubSql(hubsOf(tx), Prisma.sql`f.location_id`),
         v.locationId ? Prisma.sql`f.location_id=${v.locationId}::uuid` : null,
         v.reference
           ? Prisma.sql`(upper(l.lot_number)=${normalisePickupReference(v.reference)} OR upper(regexp_replace(l.supplier_label, '[^A-Za-z0-9-]', '', 'g'))=${normalisePickupReference(v.reference)})`
@@ -458,7 +477,7 @@ export class PickupStorageService {
   async staffList(who: AuthIdentity, input: unknown) {
     return this.ledger.db.$transaction(async (tx) => {
       await this.staff.actor(tx, who, 'pickup.manage');
-      return this.list(undefined, input, tx, who.user.id);
+      return this.list(undefined, input, tx, who.user.id, hubsOf(tx));
     });
   }
   private async list(
@@ -466,6 +485,7 @@ export class PickupStorageService {
     input: unknown,
     tx: Tx | LedgerService['db'] = this.ledger.db,
     staffId?: string,
+    hubs: readonly string[] | null = null,
   ) {
     const v = storagePageQuerySchema.parse(input),
       at = this.now();
@@ -506,6 +526,7 @@ export class PickupStorageService {
               ...(!['all', 'collected'].includes(v.view)
                 ? { collectedAt: null }
                 : {}),
+              ...hubWhere(hubs),
             },
           },
         },
@@ -521,6 +542,7 @@ export class PickupStorageService {
                     type: 'pickup',
                     collectedAt: null,
                     status: { in: [...awaitingPickupStatuses] },
+                    ...hubWhere(hubs),
                   },
                 },
               },
@@ -609,6 +631,7 @@ export class PickupStorageService {
       'storage_' + v.action,
       async (tx) => {
         const row = await this.lock(tx, v.caseId);
+        assertHub(hubsOf(tx), row.locationId, 'Storage case not found.');
         if (row.collectedAt || row.revision !== v.expectedRevision)
           throw new ConflictException(
             'This item changed or was collected. Reload before changing it.',
@@ -1233,8 +1256,12 @@ export class PickupStorageService {
   async exceptions(who: AuthIdentity, cursor?: string) {
     return this.ledger.db.$transaction(async (tx) => {
       await this.staff.actor(tx, who, 'pickup.manage');
+      const hubs = hubsOf(tx);
       const rows = await tx.pickupStorageException.findMany({
-        where: { ...(cursor ? { id: { gt: cursor } } : {}) },
+        where: {
+          ...(cursor ? { id: { gt: cursor } } : {}),
+          ...(hubs ? { storageCase: { locationId: { in: [...hubs] } } } : {}),
+        },
         include: {
           storageCase: {
             include: {

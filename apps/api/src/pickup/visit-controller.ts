@@ -130,10 +130,10 @@ export class VisitController {
   @ApiQuery({ name: 'cursor', required: false, type: String })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiOkResponse({ schema: schema(pickupVisitPageSchema) })
-  async queue(@Query() q: unknown) {
+  async queue(@Query() q: unknown, @Req() r: AuthRequest) {
     const p = parse(visitPageInputSchema, q);
     return pickupVisitPageSchema.parse(
-      await this.visits.queue(p.limit, p.cursor),
+      await this.visits.queue(owner(r), p.limit, p.cursor),
     );
   }
   @Get('desk-counts')
