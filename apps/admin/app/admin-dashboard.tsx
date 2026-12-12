@@ -82,6 +82,7 @@ import { StaffNotificationBell } from '@auction-ng/ui/web/staff-notification-bel
 import { connectStaffActivity } from '@auction-ng/api-client/staff-admin';
 import { WalletControlsSettings } from './wallet-controls';
 import { PayoutRulesSettings } from './finance/payout-rules-settings';
+import { RecordRetentionCard } from './records/record-retention';
 import { AuctionFeeSettings } from './auction-fees';
 import { LotSetupWorkspace } from './lot-setup/workspace';
 import { lotSetupTabs, type LotSetupTab } from '@auction-ng/shared';
@@ -1611,6 +1612,14 @@ export function AdminDashboard({
             />
           )}
         </>
+      )}
+      {section === 'trash' && can('records.purge') && (
+        <RecordRetentionCard
+          apiUrl={apiUrl}
+          accessToken={session.accessToken}
+          deviceId={deviceId}
+          online={online}
+        />
       )}
       {section === 'trash' && (
         <div

@@ -155,6 +155,7 @@ model User {
   withdrawalsIdReceived Withdrawal[] @relation("WithdrawalIdReceiver")
   withdrawalsLevyDecided Withdrawal[] @relation("WithdrawalLevyDecider")
   payoutRulesUpdated PayoutRules[] @relation("PayoutRulesUpdater")
+  recordRetentionUpdated RecordRetention[] @relation("RecordRetentionUpdater")
   buyerPasswordHash String? @map("buyer_password_hash") @db.Text
   addressCiphertext Bytes? @map("address_ciphertext")
   purchases Purchase[]
@@ -3026,4 +3027,17 @@ model ReportRunDelivery {
   @@id([runId, recipientId])
   @@index([recipientId], map: "report_run_deliveries_recipient_idx")
   @@map("report_run_deliveries")
+}
+
+/// Deleted items are removed permanently after this many days (owner 2026-12-12).
+model RecordRetention {
+  id             Int      @id @db.SmallInt
+  purgeAfterDays Int      @default(30) @map("purge_after_days") @db.SmallInt
+  revision       Int      @default(1)
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  updatedById    String?  @map("updated_by_id") @db.Uuid
+  updatedBy      User?    @relation("RecordRetentionUpdater", fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([updatedById], map: "record_retention_updated_by_idx")
+  @@map("record_retention")
 }

@@ -34,10 +34,9 @@ export const paidFromLabels: Record<(typeof paidFromAccounts)[number], string> =
 export const BATCH_PAGE_SIZE = 50;
 export const BATCH_RESTORE_DAYS = 30;
 export const BATCH_PURGE_INTERVAL_MS = 60 * 60_000;
-export const batchPurgeAt = (deletedAt: string) =>
-  new Date(
-    Date.parse(deletedAt) + BATCH_RESTORE_DAYS * 86400_000,
-  ).toISOString();
+/** The admin-set retention (30 or 60 days, owner 2026-12-12) wins. */
+export const batchPurgeAt = (deletedAt: string, days = BATCH_RESTORE_DAYS) =>
+  new Date(Date.parse(deletedAt) + days * 86400_000).toISOString();
 export const BATCH_EXPORT_MAX_ROWS = 5_000;
 export const BATCH_MAX_FILES = 10;
 export const BATCH_FILE_MAX_BYTES = 5 * 1024 * 1024;

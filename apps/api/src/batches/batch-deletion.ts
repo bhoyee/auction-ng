@@ -1,12 +1,14 @@
-import { BATCH_RESTORE_DAYS } from '@auction-ng/shared';
 import type { createDatabase } from '../database/client';
 import { encryptPii } from '../security/pii';
 import { lockRecalculation } from './batch-recalc';
+import { retentionDays } from '../records/retention-days';
 
 type Db = ReturnType<typeof createDatabase>;
 /** Internal scheduled maintenance only; audit history is never removed. */
 export async function purgeDeletedBatches(db: Db, limit = 25) {
-  const cutoff = new Date(Date.now() - BATCH_RESTORE_DAYS * 86400_000);
+  // The admin-set retention, 30 or 60 days (owner 2026-12-12).
+  const days = await retentionDays(db);
+  const cutoff = new Date(Date.now() - days * 86400_000);
   const candidates = await db.batch.findMany({
     where: { deletedAt: { lte: cutoff } },
     orderBy: [{ deletedAt: 'asc' }, { id: 'asc' }],
@@ -54,7 +56,7 @@ export async function purgeDeletedBatches(db: Db, limit = 25) {
           afterCiphertext: encryptPii(
             JSON.stringify({
               reason: 'Unused deleted batch retention expired',
-              retentionDays: BATCH_RESTORE_DAYS,
+              retentionDays: days,
             }),
             'audit',
           ),

@@ -204,6 +204,15 @@ function fake() {
       return json({ items: [], nextCursor: null, unreadCount: 0 });
     if (path === '/staff/activity')
       return json({ id: randomUUID(), message: 'Ok' });
+    // Deleted items are removed for good after 30 days (2026-12-12).
+    if (path === '/staff/record-retention')
+      return json({
+        days: 30,
+        revision: 1,
+        updatedAt: now(),
+        updatedBy: null,
+        dueAt30: 0,
+      });
     const setup = '/admin/lot-setup/';
     if (!path.startsWith(setup)) return json({ items: [], nextCursor: null });
     const rest = path.slice(setup.length);
@@ -643,6 +652,7 @@ test('deletes a category only after typing DELETE and lists who deleted it and w
   await expect(row).toContainText('Category');
   await expect(row).toContainText('Adaeze Okafor');
   await expect(row).toContainText('WAT');
+  await expect(row).toContainText('Removed permanently on');
   for (const width of [360, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await page.screenshot({

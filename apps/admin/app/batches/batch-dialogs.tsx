@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { BATCH_RESTORE_DAYS, type BatchRow } from '@auction-ng/shared';
+import { type BatchRow } from '@auction-ng/shared';
 import type { BatchesClient } from '@auction-ng/api-client/batches';
 import { Button } from '@auction-ng/ui/web/button';
 import { Dialog } from '@auction-ng/ui/web/dialog';
@@ -215,7 +215,7 @@ export function BatchDeletionDialog({
       >
         <p>
           {deleting
-            ? `Only unused batches can be deleted. You can restore this batch for ${BATCH_RESTORE_DAYS} days. After that, the batch and its attachments are permanently removed; its audit history stays.`
+            ? 'Only unused batches can be deleted. You can restore this batch from Deleted for 30 or 60 days, as set by an admin. After that, the batch and its attachments are permanently removed; its audit history stays.'
             : 'Restore this unused batch to Arriving. Its details and attachments will be available again.'}
         </p>
         {change.errors.form && (

@@ -1,4 +1,5 @@
 'use client';
+import { useRetentionDays } from '../records/record-retention';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { LotSetupOptions } from '@auction-ng/shared';
 import { createCatalogueClient } from '@auction-ng/api-client';
@@ -52,6 +53,7 @@ export function LotsArea({
     () => createLotsClient(apiUrl, credentials),
     [apiUrl, credentials],
   );
+  const retentionDays = useRetentionDays({ apiUrl, accessToken, deviceId });
   const batches = useMemo(
     () =>
       permissions.includes('batches.read')
@@ -182,6 +184,7 @@ export function LotsArea({
       permissions={permissions}
       online={online}
       go={go}
+      retentionDays={retentionDays}
     />
   );
 }
