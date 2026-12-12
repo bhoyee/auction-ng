@@ -3819,9 +3819,13 @@ END), created_at, id) WHERE (processed_at IS NULL)`
 | totp_secret_ciphertext | bytea                       | Yes      | —                 |
 | last_counter           | bigint                      | Yes      | —                 |
 | created_at             | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
+| failed_attempts        | integer                     | No       | 0                 |
+| locked_until           | timestamp(3) with time zone | Yes      | —                 |
+| password_changed_at    | timestamp(3) with time zone | Yes      | —                 |
 
 Relations and constraints:
 
+- `staff_credentials_failed_attempts_range`: `CHECK (failed_attempts >= 0 AND failed_attempts <= 5)`
 - `staff_credentials_last_counter_check`: `CHECK (last_counter >= 0)`
 - `staff_credentials_pkey`: `PRIMARY KEY (user_id)`
 - `staff_credentials_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
@@ -3895,6 +3899,33 @@ Indexes (including those backing primary/unique keys):
 - `staff_memberships_pkey`: `CREATE UNIQUE INDEX staff_memberships_pkey ON public.staff_memberships USING btree (user_id)`
 - `staff_memberships_role_id_user_id_idx`: `CREATE INDEX staff_memberships_role_id_user_id_idx ON public.staff_memberships USING btree (role_id, user_id)`
 
+## staff_password_resets
+
+| Column          | PostgreSQL type             | Nullable | Default           |
+| --------------- | --------------------------- | -------- | ----------------- |
+| id              | uuid                        | No       | gen_random_uuid() |
+| user_id         | uuid                        | No       | —                 |
+| token_hash      | character varying(64)       | No       | —                 |
+| requested_by_id | uuid                        | Yes      | —                 |
+| expires_at      | timestamp(3) with time zone | No       | —                 |
+| used_at         | timestamp(3) with time zone | Yes      | —                 |
+| attempts        | integer                     | No       | 0                 |
+| created_at      | timestamp(3) with time zone | No       | now()             |
+
+Relations and constraints:
+
+- `staff_password_resets_attempts_range`: `CHECK (attempts >= 0 AND attempts <= 5)`
+- `staff_password_resets_pkey`: `PRIMARY KEY (id)`
+- `staff_password_resets_requested_by_id_fkey`: `FOREIGN KEY (requested_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+- `staff_password_resets_token_hash_key`: `UNIQUE (token_hash)`
+- `staff_password_resets_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `staff_password_resets_pkey`: `CREATE UNIQUE INDEX staff_password_resets_pkey ON public.staff_password_resets USING btree (id)`
+- `staff_password_resets_token_hash_key`: `CREATE UNIQUE INDEX staff_password_resets_token_hash_key ON public.staff_password_resets USING btree (token_hash)`
+- `staff_password_resets_user_idx`: `CREATE INDEX staff_password_resets_user_idx ON public.staff_password_resets USING btree (user_id, expires_at, id)`
+
 ## staff_refunds
 
 | Column            | PostgreSQL type             | Nullable | Default           |
@@ -3952,6 +3983,32 @@ Indexes (including those backing primary/unique keys):
 - `staff_roles_archived_at_created_at_id_idx`: `CREATE INDEX staff_roles_archived_at_created_at_id_idx ON public.staff_roles USING btree (archived_at, created_at, id)`
 - `staff_roles_key_key`: `CREATE UNIQUE INDEX staff_roles_key_key ON public.staff_roles USING btree (key)`
 - `staff_roles_pkey`: `CREATE UNIQUE INDEX staff_roles_pkey ON public.staff_roles USING btree (id)`
+
+## staff_sign_ins
+
+| Column       | PostgreSQL type             | Nullable | Default |
+| ------------ | --------------------------- | -------- | ------- |
+| family_id    | uuid                        | No       | —       |
+| user_id      | uuid                        | No       | —       |
+| device_hash  | character varying(64)       | No       | —       |
+| device_label | character varying(80)       | No       | —       |
+| ip_masked    | character varying(48)       | No       | —       |
+| method       | character varying(16)       | No       | —       |
+| new_device   | boolean                     | No       | false   |
+| created_at   | timestamp(3) with time zone | No       | now()   |
+
+Relations and constraints:
+
+- `staff_sign_ins_device_hash_format`: `CHECK (device_hash::text ~ '^[a-f0-9]{64}$'::text)`
+- `staff_sign_ins_method`: `CHECK (method::text = ANY (ARRAY['password'::character varying, 'password_totp'::character varying, 'recovery'::character varying]::text[]))`
+- `staff_sign_ins_pkey`: `PRIMARY KEY (family_id)`
+- `staff_sign_ins_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `staff_sign_ins_device_idx`: `CREATE INDEX staff_sign_ins_device_idx ON public.staff_sign_ins USING btree (user_id, device_hash, created_at)`
+- `staff_sign_ins_pkey`: `CREATE UNIQUE INDEX staff_sign_ins_pkey ON public.staff_sign_ins USING btree (family_id)`
+- `staff_sign_ins_user_idx`: `CREATE INDEX staff_sign_ins_user_idx ON public.staff_sign_ins USING btree (user_id, created_at DESC, family_id)`
 
 ## strike_reasons
 

@@ -8,6 +8,11 @@ import {
   staffPasswordChangeSchema,
   staffSessionStateSchema,
   type StaffPasswordChange,
+  staffResetRequestSchema,
+  staffResetCheckSchema,
+  staffResetCheckResultSchema,
+  staffResetFinishSchema,
+  type StaffResetFinish,
 } from '@auction-ng/shared';
 import { apiErrorFromResponse } from './auth';
 export function createStaffAuthClient(baseUrl: string, deviceId: string) {
@@ -95,6 +100,27 @@ export function createStaffAuthClient(baseUrl: string, deviceId: string) {
             client: 'web',
           }),
         ),
+      );
+    },
+    /** "Forgot password?": always resolves the same way for any address. */
+    async requestPasswordReset(email: string) {
+      await request(
+        'password-reset/request',
+        staffResetRequestSchema.parse({ email, client: 'web' }),
+      );
+    },
+    async checkPasswordReset(token: string) {
+      return staffResetCheckResultSchema.parse(
+        await request(
+          'password-reset/check',
+          staffResetCheckSchema.parse({ token }),
+        ),
+      );
+    },
+    async finishPasswordReset(value: StaffResetFinish) {
+      await request(
+        'password-reset/finish',
+        staffResetFinishSchema.parse(value),
       );
     },
     async signIn(email: string, password: string, code = '') {

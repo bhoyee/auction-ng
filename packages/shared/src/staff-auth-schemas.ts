@@ -48,3 +48,22 @@ export const staffPasswordChangeSchema = z
   })
   .strict();
 export type StaffPasswordChange = z.infer<typeof staffPasswordChangeSchema>;
+// Staff password reset by email (2026-12-12): a single-use 30-minute link.
+export const staffResetTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+export const staffResetRequestSchema = z
+  .object({ email: emailSchema, client: z.literal('web') })
+  .strict();
+export const staffResetCheckSchema = z
+  .object({ token: staffResetTokenSchema })
+  .strict();
+export const staffResetCheckResultSchema = z
+  .object({ twoFactor: z.boolean(), expiresAt: z.iso.datetime() })
+  .strict();
+export const staffResetFinishSchema = z
+  .object({
+    token: staffResetTokenSchema,
+    newPassword: staffPasswordSchema,
+    factor: twoFactorProofSchema.optional(),
+  })
+  .strict();
+export type StaffResetFinish = z.infer<typeof staffResetFinishSchema>;
