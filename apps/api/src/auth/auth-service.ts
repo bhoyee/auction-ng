@@ -90,6 +90,8 @@ export interface AuthOptions {
 export type AuthIdentity = {
   user: Profile;
   sessionId: string;
+  /** 'web' or 'mobile': where the session was signed in. */
+  client?: string;
   permissions?: StaffPermission[];
 };
 export type SessionTokens = {
@@ -1420,6 +1422,7 @@ export class AuthService {
     return {
       user: this.profile(session.user),
       sessionId: session.id,
+      client: session.client,
       ...(session.staffAuthenticated || session.staffMfa
         ? {
             permissions: (await staffAccess(this.db, session.userId))

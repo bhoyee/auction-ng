@@ -2,6 +2,7 @@ import { z } from 'zod';
 export function paymentReturnUrl(
   kind: 'wallet' | 'wallet_transfer' | 'purchase',
   id: string,
+  flags: { app?: boolean; cancelled?: boolean } = {},
 ) {
   z.uuid().parse(id);
   const origin = new URL(
@@ -22,6 +23,10 @@ export function paymentReturnUrl(
   const url = new URL('/payments/return', origin);
   url.searchParams.set('kind', kind);
   url.searchParams.set('id', id);
+  // Paystack's Cancel button lands here too; the app flag sends the phone
+  // back into the GiddyDeal app instead of the website.
+  if (flags.cancelled) url.searchParams.set('cancelled', '1');
+  if (flags.app) url.searchParams.set('app', '1');
   return url.href;
 }
 

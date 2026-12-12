@@ -313,6 +313,7 @@ export class PaystackProvider implements PaymentProvider {
   }
   async initializeCard(input: {
     callbackUrl?: string;
+    cancelUrl?: string;
     channel?: 'card' | 'bank_transfer';
     email: string;
     reference: string;
@@ -328,6 +329,9 @@ export class PaystackProvider implements PaymentProvider {
           reference: input.reference,
           channels: [input.channel ?? 'card'],
           ...(input.callbackUrl ? { callback_url: input.callbackUrl } : {}),
+          ...(input.cancelUrl
+            ? { metadata: { cancel_action: input.cancelUrl } }
+            : {}),
         }),
       );
     const url = new URL(result.authorization_url);
@@ -407,9 +411,11 @@ export class PaystackProvider implements PaymentProvider {
           customer_code: code,
           email: z.email().optional(),
         }),
+        // A cancelled or abandoned checkout comes back with an empty
+        // authorization ({}), so channel is optional here.
         authorization: z
           .object({
-            channel: z.string(),
+            channel: z.string().optional(),
             country_code: z
               .string()
               .regex(/^[A-Z]{2}$/)

@@ -78,24 +78,37 @@ export class PaymentService {
       await provider.listBanks(pageInputSchema.parse(input)),
     );
   }
-  async initializeCard(userId: string, input: CardFundingInput) {
+  /**
+   * `app` (2026-12-12): the buyer started checkout in the mobile app, so
+   * Paystack's return and Cancel send the phone back into the app.
+   */
+  async initializeCard(
+    userId: string,
+    input: CardFundingInput,
+    options: { app?: boolean } = {},
+  ) {
     const parsed = cardFundingInputSchema.safeParse(input);
     if (!parsed.success) throw new BadRequestException();
     return cardCheckoutSchema.parse(
-      await this.initializeHosted(userId, parsed.data),
+      await this.initializeHosted(userId, parsed.data, false, options),
     );
   }
-  async initializeTransfer(userId: string, input: TransferFundingInput) {
+  async initializeTransfer(
+    userId: string,
+    input: TransferFundingInput,
+    options: { app?: boolean } = {},
+  ) {
     const parsed = transferFundingInputSchema.safeParse(input);
     if (!parsed.success) throw new BadRequestException();
     return transferCheckoutSchema.parse(
-      await this.initializeHosted(userId, parsed.data, true),
+      await this.initializeHosted(userId, parsed.data, true, options),
     );
   }
   private async initializeHosted(
     userId: string,
     request: CardFundingInput | TransferFundingInput,
     transfer = false,
+    options: { app?: boolean } = {},
   ) {
     const cardType = 'cardType' in request ? request.cardType : null;
     const fundingMethod = transfer ? 'checkout_transfer' : 'card';
@@ -195,10 +208,13 @@ export class PaymentService {
           throw new ConflictException(
             'Checkout status is uncertain. Check payment status before starting another payment.',
           );
-        const callbackUrl = paymentReturnUrl(
-          transfer ? 'wallet_transfer' : 'wallet',
-          payment.id,
-        );
+        const kind = transfer ? 'wallet_transfer' : 'wallet';
+        const app = options.app === true;
+        const callbackUrl = paymentReturnUrl(kind, payment.id, { app });
+        const cancelUrl = paymentReturnUrl(kind, payment.id, {
+          app,
+          cancelled: true,
+        });
         await tx.payment.update({
           where: { id: payment.id },
           data: { initializationAttemptedAt: new Date() },
@@ -208,6 +224,7 @@ export class PaymentService {
           checkout = await provider.initializeCard({
             ...(transfer ? { channel: 'bank_transfer' as const } : {}),
             callbackUrl,
+            cancelUrl,
             email,
             reference,
             amountKobo: quote.amountKobo,
@@ -304,7 +321,11 @@ export class PaymentService {
       transfer.currency !== 'NGN'
     )
       throw new BadRequestException();
-    if (['failed', 'abandoned'].includes(transfer.status)) {
+    // Paystack also calls a checkout "abandoned" while a bank transfer is
+    // still on its way (2026-12-12), so only a real failure closes the row.
+    // An abandoned checkout stays pending (Check status keeps working)
+    // unless the buyer cancelled it.
+    if (transfer.status === 'failed') {
       await this.ledger.db.payment.updateMany({
         where: { id: paymentId, status: { not: 'credited' } },
         data: { status: 'failed' },

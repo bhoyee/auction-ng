@@ -144,7 +144,9 @@ export class PaymentController {
     const userId = await this.buyer(request, response);
     const parsed = transferFundingInputSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException();
-    return this.payments.initializeTransfer(userId, parsed.data);
+    return this.payments.initializeTransfer(userId, parsed.data, {
+      app: request.identity?.client === 'mobile',
+    });
   }
   @Post('checkout/cancel')
   @HttpCode(200)
@@ -225,7 +227,9 @@ export class PaymentController {
     const userId = await this.buyer(request, response);
     const parsed = cardFundingInputSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException();
-    return this.payments.initializeCard(userId, parsed.data);
+    return this.payments.initializeCard(userId, parsed.data, {
+      app: request.identity?.client === 'mobile',
+    });
   }
   @Post('card/confirm')
   @HttpCode(200)

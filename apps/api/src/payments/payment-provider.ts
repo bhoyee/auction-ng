@@ -77,6 +77,8 @@ export interface PaymentProvider {
   listBanks?(input: PageInput): Promise<PaymentBankPage>;
   initializeCard(input: {
     callbackUrl?: string;
+    /** Where Paystack's Cancel button sends the buyer. */
+    cancelUrl?: string;
     channel?: 'card' | 'bank_transfer';
     email: string;
     reference: string;

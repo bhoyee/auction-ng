@@ -425,6 +425,54 @@ it('sends the server supplied callback URL with hosted checkout initialization',
     callback_url: callbackUrl,
   });
 });
+it('sends a cancel address so Paystack’s Cancel button returns the buyer', async () => {
+  const reference = 'auction-transfer-cancel';
+  const callbackUrl =
+    'http://localhost:3300/payments/return?kind=wallet_transfer&id=befb5e30-e497-47ec-ad8d-7258be80eadb';
+  const cancelUrl = callbackUrl + '&cancelled=1';
+  const fetcher = vi.fn<typeof fetch>(async () =>
+    response({
+      reference,
+      authorization_url: 'https://checkout.paystack.com/cancel-test',
+    }),
+  );
+  await new PaystackProvider(key, fetcher).initializeCard({
+    channel: 'bank_transfer',
+    email: 'ada@example.test',
+    reference,
+    amountKobo: 1000000,
+    callbackUrl,
+    cancelUrl,
+  });
+  expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toMatchObject({
+    callback_url: callbackUrl,
+    metadata: { cancel_action: cancelUrl },
+  });
+});
+it('reads an abandoned checkout whose authorization is empty', async () => {
+  // Paystack's real answer for a cancelled transfer checkout (seen 2026-12-12).
+  const result = {
+    reference: 'auction-transfer-abandoned',
+    amount: 50000,
+    fees: null,
+    currency: 'NGN',
+    domain: 'test',
+    status: 'abandoned',
+    customer: { customer_code: 'CUS_synthetic', email: 'ada@example.test' },
+    authorization: {},
+    channel: 'bank_transfer',
+  };
+  expect(
+    await new PaystackProvider(key, async () =>
+      response(result),
+    ).verifyTransfer(result.reference),
+  ).toMatchObject({
+    status: 'abandoned',
+    channel: 'bank_transfer',
+    feeKobo: null,
+    cardCountry: undefined,
+  });
+});
 it('rejects foreign checkout hosts and changed initialization references', async () => {
   const reference = 'auction-card-synthetic123';
   for (const result of [

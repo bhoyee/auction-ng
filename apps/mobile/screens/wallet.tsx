@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
 import {
@@ -35,6 +35,14 @@ import { WALLET_ON_HOLD_NOTICE } from '@auction-ng/shared/wallet-status';
 import { useLiveRead } from '../lib/live-read';
 import { useCommand } from '../lib/command';
 import { apiUrl } from '../lib/config';
+import {
+  CHECKOUT_CANCEL_FAILED,
+  CHECKOUT_CHECK_FAILED,
+  CHECKOUT_RETURN_URL,
+  checkoutResult,
+  checkoutWasCancelled,
+  type CheckoutResult,
+} from '../lib/checkout-result';
 type Quote = {
   amountKobo: number;
   feeKobo: number;
@@ -44,6 +52,12 @@ type Quote = {
 export default function WalletScreen() {
   const { manager, session, online } = useSession();
   const router = useRouter();
+  // Paystack hands the phone back as giddydeal://wallet?payment=… (2026-12-12).
+  const returned = useLocalSearchParams<{
+    payment?: string;
+    kind?: string;
+    cancelled?: string;
+  }>();
   const frozen = useWalletFrozen();
   const [amount, setAmount] = useState(''),
     [method, setMethod] = useState('local_card'),
@@ -51,10 +65,14 @@ export default function WalletScreen() {
     [open, setOpen] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
-    [notice, setNotice] = useState(''),
     [tab, setTab] = useState('Funding history'),
     [cursor, setCursor] = useState<string>(),
-    [history, setHistory] = useState<(string | undefined)[]>([]);
+    [history, setHistory] = useState<(string | undefined)[]>([]),
+    [result, setResult] = useState<CheckoutResult>(),
+    [checking, setChecking] = useState('');
+  // Checkouts this screen is already checking, so the app link Paystack
+  // returns doesn't trigger a second check of the same payment.
+  const handled = useRef(new Set<string>());
   const balance = useLiveRead(
     () => manager.run((c) => createWalletClient(apiUrl, c).getBalance()),
     [session?.user.id],
@@ -108,12 +126,63 @@ export default function WalletScreen() {
       setBusy(false);
     }
   }
+  /**
+   * Asks the API (which asks Paystack) how a top-up went and says so in a
+   * pop-up. `cancel` first closes a checkout the buyer cancelled on Paystack.
+   */
+  async function check(
+    paymentId: string,
+    transferCheckout: boolean,
+    creditKobo: number | undefined,
+    cancel = false,
+  ) {
+    if (cancel)
+      await manager
+        .run((c) => createPaymentClient(apiUrl, c).cancelCheckout(paymentId))
+        .catch(() => undefined);
+    try {
+      const status = await manager.run((c) =>
+        transferCheckout
+          ? createPaymentClient(apiUrl, c).confirmTransfer(paymentId)
+          : createPaymentClient(apiUrl, c).confirmCard(paymentId),
+      );
+      setResult(checkoutResult(status.status, creditKobo));
+    } catch {
+      setResult(CHECKOUT_CHECK_FAILED);
+    } finally {
+      funding.refresh();
+      balance.refresh();
+    }
+  }
+  useEffect(() => {
+    const id = returned.payment;
+    if (!id || !session || handled.current.has(id)) return;
+    handled.current.add(id);
+    const item = funding.data?.items.find((row) => row.id === id);
+    void check(
+      id,
+      returned.kind === 'wallet_transfer',
+      item?.creditKobo,
+      returned.cancelled === '1',
+    ).finally(() =>
+      router.setParams({
+        payment: undefined,
+        kind: undefined,
+        cancelled: undefined,
+      }),
+    );
+    // Runs once per returned payment; check reads the latest state itself.
+  }, [returned.payment, session?.user.id]);
   async function fund() {
     if (busy || !quote) return;
     setBusy(true);
     setError('');
+    let checkout: {
+      authorizationUrl: string;
+      paymentId: string;
+      creditKobo: number;
+    };
     try {
-      let checkout: { authorizationUrl: string; paymentId: string };
       if (method === 'bank_transfer') {
         const input = await transfer.begin({
           amountKobo: quote.amountKobo,
@@ -145,25 +214,23 @@ export default function WalletScreen() {
       const url = new URL(checkout.authorizationUrl);
       if (url.protocol !== 'https:' || url.hostname !== 'checkout.paystack.com')
         throw Error('Invalid checkout address');
+      handled.current.add(checkout.paymentId);
       setOpen(false);
-      await WebBrowser.openBrowserAsync(url.href);
-      const status = await manager.run((c) =>
-        method === 'bank_transfer'
-          ? createPaymentClient(apiUrl, c).confirmTransfer(checkout.paymentId)
-          : createPaymentClient(apiUrl, c).confirmCard(checkout.paymentId),
+      // An auth session closes by itself when Paystack's return or Cancel
+      // opens giddydeal://wallet, and also comes back if the buyer closes it.
+      const back = await WebBrowser.openAuthSessionAsync(
+        url.href,
+        CHECKOUT_RETURN_URL,
       );
-      setNotice(
-        status.status === 'credited'
-          ? 'Payment confirmed. Your wallet is funded.'
-          : 'Payment ' +
-              status.status +
-              '. Funding history will update automatically.',
+      await check(
+        checkout.paymentId,
+        method === 'bank_transfer',
+        checkout.creditKobo,
+        back.type === 'success' && checkoutWasCancelled(back.url),
       );
-      funding.refresh();
-      balance.refresh();
     } catch {
       setError(
-        'Checkout could not be confirmed. Retry the saved request or check Funding history.',
+        'Checkout could not be started. Retry the saved request or check Funding history.',
       );
     } finally {
       setBusy(false);
@@ -180,7 +247,6 @@ export default function WalletScreen() {
             balance.refresh();
           }}
         />
-        <Notice message={notice} tone="success" onClose={() => setNotice('')} />
         {frozen && <WalletHoldNotice message={WALLET_ON_HOLD_NOTICE} />}
         <View style={[n.surface, n.shade]}>
           <View style={n.between}>
@@ -310,26 +376,15 @@ export default function WalletScreen() {
                   <View style={n.row}>
                     <Button
                       size="small"
+                      busy={checking === item.id}
+                      disabled={!!checking}
                       onPress={() => {
-                        void manager
-                          .run((c) =>
-                            item.fundingMethod === 'checkout_transfer'
-                              ? createPaymentClient(apiUrl, c).confirmTransfer(
-                                  item.id,
-                                )
-                              : createPaymentClient(apiUrl, c).confirmCard(
-                                  item.id,
-                                ),
-                          )
-                          .then(() => {
-                            funding.refresh();
-                            balance.refresh();
-                          })
-                          .catch(() =>
-                            setError(
-                              'Payment status could not be checked. Retry.',
-                            ),
-                          );
+                        setChecking(item.id);
+                        void check(
+                          item.id,
+                          item.fundingMethod === 'checkout_transfer',
+                          item.creditKobo,
+                        ).finally(() => setChecking(''));
                       }}
                     >
                       Check status
@@ -337,18 +392,26 @@ export default function WalletScreen() {
                     <Button
                       size="small"
                       variant="danger"
-                      onPress={() =>
+                      disabled={!!checking}
+                      onPress={() => {
+                        setChecking(item.id);
                         void manager
                           .run((c) =>
                             createPaymentClient(apiUrl, c).cancelCheckout(
                               item.id,
                             ),
                           )
-                          .then(() => funding.refresh())
-                          .catch(() =>
-                            setError('Could not close checkout. Retry.'),
+                          .then(() =>
+                            setResult(
+                              checkoutResult('cancelled', item.creditKobo),
+                            ),
                           )
-                      }
+                          .catch(() => setResult(CHECKOUT_CANCEL_FAILED))
+                          .finally(() => {
+                            setChecking('');
+                            funding.refresh();
+                          });
+                      }}
                     >
                       Cancel checkout
                     </Button>
@@ -393,6 +456,18 @@ export default function WalletScreen() {
               : undefined
           }
         />
+        <Dialog
+          open={!!result}
+          title={result?.title ?? ''}
+          onClose={() => setResult(undefined)}
+          footer={
+            <Button fullWidth onPress={() => setResult(undefined)}>
+              OK
+            </Button>
+          }
+        >
+          <Body>{result?.message ?? ''}</Body>
+        </Dialog>
         <Dialog
           open={open}
           title="Review wallet funding"
