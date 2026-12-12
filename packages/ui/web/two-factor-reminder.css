@@ -1,0 +1,74 @@
+@layer components {
+  /* Two-step sign-in reminder (2026-12-11): calm brand tint, never red. */
+  .agn-two-factor-reminder {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin: 12px 16px;
+    padding: 12px 8px 12px 16px;
+    border: 1px solid var(--color-line);
+    border-left: 4px solid var(--color-indigo-900);
+    background: var(--color-indigo-50);
+    border-radius: var(--radius-control);
+    color: var(--color-ink);
+  }
+  .agn-two-factor-reminder > svg {
+    flex-shrink: 0;
+    margin-top: 2px;
+    color: var(--color-indigo-900);
+  }
+  .agn-two-factor-reminder > div {
+    flex: 1;
+    min-width: 0;
+  }
+  .agn-two-factor-reminder strong {
+    display: block;
+    font-size: var(--text-secondary);
+    line-height: 20px;
+  }
+  .agn-two-factor-reminder p {
+    margin: 2px 0 0;
+    font-size: var(--text-secondary);
+    line-height: 20px;
+    color: var(--color-slate-600);
+  }
+  .agn-two-factor-reminder-action {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-indigo-900);
+    font: inherit;
+    font-size: var(--text-secondary);
+    font-weight: 600;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .agn-two-factor-reminder-close {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    min-width: 44px;
+    min-height: 44px;
+    margin-top: -8px;
+    border: 0;
+    background: none;
+    color: var(--color-slate-600);
+    cursor: pointer;
+    border-radius: var(--radius-control);
+  }
+  .agn-two-factor-reminder-close:hover {
+    background: var(--color-surface);
+  }
+  .agn-two-factor-reminder button:focus-visible,
+  .agn-two-factor-reminder a:focus-visible {
+    outline: 2px solid var(--color-indigo-900);
+    outline-offset: 2px;
+  }
+  /* The reminder links here; keep the heading clear of the sticky header. */
+  #two-factor {
+    scroll-margin-top: 100px;
+  }
+}

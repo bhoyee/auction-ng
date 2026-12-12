@@ -92,6 +92,7 @@ export function TwoFactorSettings({
   };
   return (
     <ProfileSection
+      id="two-factor"
       title="Two-factor authentication"
       description="An extra check from your authenticator app protects your account and wallet."
       security

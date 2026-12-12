@@ -33,6 +33,7 @@ import { HomeShortcuts } from '../components/ui/home-shortcuts';
 import { HomeCards } from '../components/ui/home-cards';
 import { Body, Button } from '../components/ui/controls';
 import { Notice } from '../components/ui/page';
+import { TwoFactorReminder } from '../components/ui/two-factor-reminder';
 import { h, homeGridItem } from '../components/ui/home-styles';
 import { colors } from '../components/ui/styles';
 import { useSession } from '../lib/session';
@@ -443,6 +444,7 @@ export default function HomeScreen() {
           {session?.user.status === 'suspended' && (
             <Notice tone="warning" message={ACCOUNT_REVIEW_MESSAGE} />
           )}
+          <TwoFactorReminder />
           {!!read.error && (
             <View style={h.state}>
               <Notice message={read.error} />

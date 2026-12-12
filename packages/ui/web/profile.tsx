@@ -43,8 +43,10 @@ export function ProfileSection({
   title,
   description,
   security = false,
+  id,
   children,
 }: {
+  id?: string;
   title: string;
   description: string;
   security?: boolean;
@@ -52,7 +54,7 @@ export function ProfileSection({
 }) {
   const Icon = security ? LockKeyhole : UserRound;
   return (
-    <section className="agn-profile-section" aria-label={title}>
+    <section id={id} className="agn-profile-section" aria-label={title}>
       <header>
         <span className="agn-profile-section-icon">
           <Icon size={22} aria-hidden="true" />

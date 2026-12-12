@@ -1,5 +1,12 @@
 'use client';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { createStaffAdminClient } from '@auction-ng/api-client/staff-admin';
 import { createWithdrawalClient } from '@auction-ng/api-client/withdrawals';
 import { ApiError } from '@auction-ng/api-client/auth';
@@ -216,6 +223,8 @@ type Props = {
   onUnauthorized: (token: string) => void;
   onSignOut: () => void;
   onSecurity: () => void;
+  /** Account-level notice shown above the page, such as the 2FA reminder. */
+  notice?: ReactNode;
 };
 const descriptions: Record<StaffSection, string> = {
   reports: 'Reports with filters, comparisons and exports.',
@@ -254,6 +263,7 @@ export function AdminDashboard({
   onSignOut,
   onSecurity,
   onUnauthorized,
+  notice,
 }: Props) {
   const client = useMemo(
     () =>
@@ -1254,6 +1264,7 @@ export function AdminDashboard({
           <p role="status">Loading activity…</p>
         )}
       </Dialog>
+      {notice}
       {!online && (
         <StaffMessage tone="warning">
           You are offline. Last confirmed records are shown; reconnect before
