@@ -45,12 +45,19 @@ export function PaymentReturn() {
       return;
     }
     const credentials = { accessToken: tokens.accessToken, deviceId };
-    const request =
-      kind === 'wallet_transfer'
-        ? createPaymentClient(apiUrl, credentials).confirmTransfer(id.data)
-        : kind === 'wallet'
-          ? createPaymentClient(apiUrl, credentials).confirmCard(id.data)
-          : createPurchaseClient(apiUrl, credentials).confirm(id.data);
+    const payments = createPaymentClient(apiUrl, credentials);
+    // Paystack's Cancel button lands here with cancelled=1 (2026-12-12):
+    // close the checkout first, then check it. A payment Paystack confirms
+    // later is still credited, so this can't lose money.
+    const closeFirst =
+      params.get('cancelled') === '1' && kind !== 'purchase' && version === 0;
+    const request = (async () => {
+      if (closeFirst)
+        await payments.cancelCheckout(id.data).catch(() => undefined);
+      if (kind === 'wallet_transfer') return payments.confirmTransfer(id.data);
+      if (kind === 'wallet') return payments.confirmCard(id.data);
+      return createPurchaseClient(apiUrl, credentials).confirm(id.data);
+    })();
     void request
       .then((value) => {
         if (!active) return;

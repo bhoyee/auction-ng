@@ -253,6 +253,78 @@ it('initializes one hosted checkout per accepted retry key without crediting bef
     service.initializeCard(b.user.id, { ...input(), acceptedFeeKobo: 0 }),
   ).rejects.toThrow();
 });
+it('gives Paystack a cancel address, and app addresses only for checkouts started in the app', async () => {
+  const web = await buyer();
+  const fromWeb = await service.initializeCard(web.user.id, input());
+  const webCall = initialize.mock.calls.at(-1)?.[0];
+  expect(webCall?.callbackUrl).toBe(
+    `http://localhost:3300/payments/return?kind=wallet&id=${fromWeb.paymentId}`,
+  );
+  expect(webCall?.cancelUrl).toBe(
+    `http://localhost:3300/payments/return?kind=wallet&id=${fromWeb.paymentId}&cancelled=1`,
+  );
+  const phone = await buyer();
+  const fromApp = await service.initializeTransfer(
+    phone.user.id,
+    {
+      amountKobo: 1000000,
+      feePolicy: 'paystack-transfer-v1',
+      acceptedFeeKobo: 25000,
+      acceptedCreditKobo: 975000,
+      consent: true,
+      idempotencyKey: randomUUID(),
+    },
+    { app: true },
+  );
+  const appCall = initialize.mock.calls.at(-1)?.[0];
+  expect(appCall?.channel).toBe('bank_transfer');
+  expect(appCall?.callbackUrl).toBe(
+    `http://localhost:3300/payments/return?kind=wallet_transfer&id=${fromApp.paymentId}&app=1`,
+  );
+  expect(appCall?.cancelUrl).toBe(
+    `http://localhost:3300/payments/return?kind=wallet_transfer&id=${fromApp.paymentId}&cancelled=1&app=1`,
+  );
+});
+it('reports a cancelled abandoned checkout as cancelled without moving money', async () => {
+  const b = await checkout();
+  const original = verified.get(b.payment.providerRef);
+  if (!original) throw new Error('Missing fixture');
+  verified.set(b.payment.providerRef, {
+    ...original,
+    status: 'abandoned',
+    feeKobo: null,
+    cardCountry: undefined,
+    channel: 'card',
+  });
+  // Not cancelled yet: a transfer may still be on its way, so it stays
+  // pending and the buyer can check again.
+  expect(await service.confirmCard(b.user.id, b.payment.id)).toEqual({
+    paymentId: b.payment.id,
+    status: 'pending',
+  });
+  expect(
+    (await ledger.db.payment.findUniqueOrThrow({ where: { id: b.payment.id } }))
+      .status,
+  ).toBe('pending');
+  expect(await service.cancelDeposit(b.user.id, b.payment.id)).toEqual({
+    paymentId: b.payment.id,
+    status: 'cancelled',
+  });
+  for (let i = 0; i < 2; i++)
+    expect(await service.confirmCard(b.user.id, b.payment.id)).toEqual({
+      paymentId: b.payment.id,
+      status: 'cancelled',
+    });
+  expect(await ledger.balances(b.wallet.id)).toMatchObject({
+    availableKobo: 0n,
+    heldKobo: 0n,
+  });
+  expect(
+    await ledger.db.ledgerTransaction.count({
+      where: { walletId: b.wallet.id },
+    }),
+  ).toBe(0);
+});
 it('credits a card payment once under ten signed webhook deliveries and releases outbid funds to the wallet', async () => {
   const b = await checkout();
   const e = event(b.payment.providerRef);
