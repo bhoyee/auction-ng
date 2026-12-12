@@ -28,13 +28,11 @@ const fixture = {
   visitB: '',
 };
 const unique = () => randomBytes(4).toString('hex');
+// Eight letters A-Z, so two test hubs never share a code by chance.
 const code = () =>
-  randomBytes(3)
-    .toString('hex')
-    .replace(/[^a-z]/g, 'q')
-    .slice(0, 3)
-    .toUpperCase()
-    .padEnd(3, 'Q');
+  Array.from(randomBytes(8), (b) => String.fromCharCode(65 + (b % 26))).join(
+    '',
+  );
 const PERMISSIONS = [
   'inventory.read',
   'inventory.write',

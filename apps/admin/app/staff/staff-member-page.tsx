@@ -570,13 +570,24 @@ export function StaffMemberPage({
           <section className="lv-setup-card lv-setup-card--flush lv-buyer-panel">
             <div className="lv-buyer-panel-head">
               <h2>Recent activity</h2>
+              {m.activity.length > 0 && (
+                <span className="lv-buyer-hint">
+                  Last {m.activity.length}{' '}
+                  {m.activity.length === 1 ? 'action' : 'actions'}
+                </span>
+              )}
             </div>
             {m.activity.length === 0 ? (
               <p className="lv-buyer-pad lv-buyer-hint">
                 Nothing recorded yet.
               </p>
             ) : (
-              <ul className="lv-staff-activity">
+              // Fixed height with its own scroll so 50 rows don't push the page down.
+              <ul
+                className="lv-staff-activity"
+                tabIndex={0}
+                aria-label="Recent activity"
+              >
                 {m.activity.map((a) => (
                   <li key={a.id}>
                     <span>{when.format(new Date(a.at))}</span>
