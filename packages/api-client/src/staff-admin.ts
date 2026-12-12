@@ -56,6 +56,15 @@ export function createStaffAdminClient(
       post('member-action', s.staffMemberActionSchema, input),
     /** Hubs the viewer may give (staff part 4). */
     staffHubOptions: () => get('hub-options', s.staffHubOptionsSchema),
+    /** Deleted items removed after 30 or 60 days (owner 2026-12-12). */
+    recordRetention: () => get('record-retention', s.recordRetentionSchema),
+    saveRecordRetention: (input: s.RecordRetentionUpdate) =>
+      postResponse(
+        'record-retention',
+        s.recordRetentionUpdateSchema,
+        input,
+        s.recordRetentionSchema,
+      ),
     /** Replace someone's hubs; signs them out. */
     staffMemberHubs: (input: s.StaffMemberHubs) =>
       post('member-hubs', s.staffMemberHubsSchema, input),

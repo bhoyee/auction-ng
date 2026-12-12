@@ -176,64 +176,93 @@ export class TrashService extends LotSetupBase {
       if (v.kind === 'location') assertAllHubs(hubsOf(tx));
       if (v.kind === 'bin')
         assertHub(hubsOf(tx), (before as { locationId: string }).locationId);
-      // Check every link first: a failed delete would abort the transaction.
-      if (v.kind === 'category') {
-        const check = canDeleteCategory({
-          lots: await tx.lot.count({ where: { categoryId: v.id } }),
-          children: await tx.category.count({ where: { parentId: v.id } }),
-        });
-        if (!check.allowed) throw blocked(check.reason);
-        await tx.category.delete({ where: { id: v.id } });
-      } else if (v.kind === 'location') {
-        const where = { locationId: v.id };
-        const history = await Promise.all([
-          tx.lot.count({ where }),
-          tx.fulfilment.count({ where }),
-          tx.pickupStorageCase.count({ where }),
-          tx.pickupVisit.count({ where }),
-          tx.pickupVisitPass.count({ where }),
-        ]);
-        if (history.some(Boolean))
-          throw blocked(
-            'This location has lots or pickup history, so it can’t be deleted permanently.',
-          );
-        // Deleting would drop its staff links and give those people every hub.
-        if (await tx.locationStaff.count({ where }))
-          throw blocked(
-            'Staff are still assigned to this location. Remove them first.',
-          );
-        await tx.bin.deleteMany({ where });
-        await tx.pickupStorageCentre.deleteMany({ where });
-        await tx.location.delete({ where: { id: v.id } });
-      } else if (v.kind === 'bin') {
-        if (await tx.lot.count({ where: { binId: v.id } }))
-          throw blocked(
-            'This bin has item history, so it stays in Deleted items.',
-          );
-        await tx.bin.delete({ where: { id: v.id } });
-      } else if (v.kind === 'supplier') {
-        if (await tx.batch.count({ where: { supplierId: v.id } }))
-          throw blocked(
-            'This supplier has inventory batches, so it stays in Deleted items.',
-          );
-        if (await tx.lot.count({ where: { supplierId: v.id } }))
-          throw blocked(
-            'Lots came from this supplier, so it stays in Deleted items.',
-          );
-        await tx.supplier.delete({ where: { id: v.id } });
-      } else {
-        const check = canDeleteBrand({
-          lots: await tx.lot.count({ where: { brandId: v.id } }),
-        });
-        if (!check.allowed) throw blocked(check.reason);
-        await tx.brand.delete({ where: { id: v.id } });
-      }
+      await this.removeDeleted(tx, v.kind, v.id);
       return {
         result: { id: v.id, message: `${name} deleted permanently.` },
         before,
         after: null,
       };
     });
+  }
+
+  /**
+   * Removes a deleted item for good, after checking every link first (a
+   * failed delete would abort the transaction). Items with history throw
+   * and stay in Deleted items. The caller has locked the row and checked
+   * hubs; the nightly clean-up (owner 2026-12-12) uses this as the system.
+   */
+  async removeDeleted(tx: Tx, kind: LotSetupDeletedKind, id: string) {
+    // Check every link first: a failed delete would abort the transaction.
+    if (kind === 'category') {
+      const check = canDeleteCategory({
+        lots: await tx.lot.count({ where: { categoryId: id } }),
+        children: await tx.category.count({ where: { parentId: id } }),
+      });
+      if (!check.allowed) throw blocked(check.reason);
+      await tx.category.delete({ where: { id: id } });
+    } else if (kind === 'location') {
+      const where = { locationId: id };
+      const history = await Promise.all([
+        tx.lot.count({ where }),
+        tx.fulfilment.count({ where }),
+        tx.pickupStorageCase.count({ where }),
+        tx.pickupVisit.count({ where }),
+        tx.pickupVisitPass.count({ where }),
+      ]);
+      if (history.some(Boolean))
+        throw blocked(
+          'This location has lots or pickup history, so it can’t be deleted permanently.',
+        );
+      // Deleting would drop its staff links and give those people every hub.
+      if (await tx.locationStaff.count({ where }))
+        throw blocked(
+          'Staff are still assigned to this location. Remove them first.',
+        );
+      await tx.bin.deleteMany({ where });
+      await tx.pickupStorageCentre.deleteMany({ where });
+      await tx.location.delete({ where: { id: id } });
+    } else if (kind === 'bin') {
+      if (await tx.lot.count({ where: { binId: id } }))
+        throw blocked(
+          'This bin has item history, so it stays in Deleted items.',
+        );
+      await tx.bin.delete({ where: { id: id } });
+    } else if (kind === 'supplier') {
+      if (await tx.batch.count({ where: { supplierId: id } }))
+        throw blocked(
+          'This supplier has inventory batches, so it stays in Deleted items.',
+        );
+      if (await tx.lot.count({ where: { supplierId: id } }))
+        throw blocked(
+          'Lots came from this supplier, so it stays in Deleted items.',
+        );
+      await tx.supplier.delete({ where: { id: id } });
+    } else {
+      const check = canDeleteBrand({
+        lots: await tx.lot.count({ where: { brandId: id } }),
+      });
+      if (!check.allowed) throw blocked(check.reason);
+      await tx.brand.delete({ where: { id: id } });
+    }
+  }
+
+  /** The nightly clean-up: removes one item deleted on or before `cutoff`. */
+  async removeExpired(
+    tx: Tx,
+    kind: LotSetupDeletedKind,
+    id: string,
+    cutoff: Date,
+  ) {
+    const { name, before } = await this.deletedItem(tx, kind, id);
+    const at =
+      'archivedAt' in before && before.archivedAt
+        ? before.archivedAt
+        : 'deletedAt' in before
+          ? before.deletedAt
+          : null;
+    if (!at || at > cutoff) return null;
+    await this.removeDeleted(tx, kind, id);
+    return { name, before };
   }
 
   // Locks the item and confirms it is in Deleted items.

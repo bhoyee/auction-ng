@@ -138,6 +138,7 @@ export function LotsList({
   permissions,
   online,
   go,
+  retentionDays = null,
 }: {
   client: LotsClient;
   batches?: BatchesClient;
@@ -146,6 +147,8 @@ export function LotsList({
   permissions: readonly string[];
   online: boolean;
   go: (path: string) => void;
+  /** Deleted lots are removed for good after this many days (2026-12-12). */
+  retentionDays?: number | null;
 }) {
   const [filters, setFilters] = useState<Filters>(() => readUrl());
   const [searchText, setSearchText] = useState(filters.search ?? '');
@@ -1004,7 +1007,7 @@ export function LotsList({
                   {row.categoryName}
                 </span>
                 <StatusBadge row={row} />
-                <TimeCell row={row} now={now} />
+                <TimeCell row={row} now={now} retentionDays={retentionDays} />
                 <PriceCell row={row} />
               </article>
             ))}
@@ -1110,7 +1113,11 @@ export function LotsList({
                     )}
                     {show('time') && (
                       <td>
-                        <TimeCell row={row} now={now} />
+                        <TimeCell
+                          row={row}
+                          now={now}
+                          retentionDays={retentionDays}
+                        />
                       </td>
                     )}
                     {show('price') && (

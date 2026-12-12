@@ -14,6 +14,7 @@ import {
   type SetupContext,
 } from './setup-data';
 import { SETUP_PAGE_SIZE, SetupPager, useKeysetPager } from './pager';
+import { RemovalNote, useRetentionDays } from '../records/record-retention';
 
 const kindLabel: Record<LotSetupDeletion['kind'], string> = {
   category: 'Category',
@@ -37,6 +38,7 @@ const when = (iso: string) =>
 // restore them or delete them permanently (type DELETE).
 export function DeletionsTab({ ctx }: { ctx: SetupContext }) {
   const client = useSetupClient(ctx);
+  const retentionDays = useRetentionDays(ctx);
   const { confirm, dialog } = useConfirm();
   const pager = useKeysetPager();
   const [search, setSearch] = useState('');
@@ -195,6 +197,10 @@ export function DeletionsTab({ ctx }: { ctx: SetupContext }) {
                         <time dateTime={row.deletedAt}>
                           {when(row.deletedAt)}
                         </time>
+                        <RemovalNote
+                          deletedAt={row.deletedAt}
+                          days={retentionDays}
+                        />
                       </td>
                       {canManage && (
                         <td className="lv-setup-trash-actions">

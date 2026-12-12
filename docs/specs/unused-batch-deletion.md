@@ -6,7 +6,7 @@ Only a batch still Arriving, with no received date/count and no stock ever linke
 
 Staff need both `batches.manage` and `batches.costs`, as well as access to Batches. Deletion asks for a reason and the exact batch code. The API checks permissions, current revision, eligibility and confirmation again. Exact retries replay the original result. Deleted batches leave active lists, intake pickers, supplier totals and CSV exports. Authorised managers can find them in Deleted; other staff cannot access their details or attachments.
 
-The restore period is exactly 30 calendar days from the server-recorded deletion timestamp. Restore requires a reason and current revision. During this window the original details and encrypted attachments remain available read-only. Expired records cannot be restored even if cleanup has not run yet.
+The restore period is 30 calendar days from the server-recorded deletion timestamp, or 60 when an admin chooses it in Archived records (see [record-retention.md](record-retention.md), 2026-12-12). Restore requires a reason and current revision. During this window the original details and encrypted attachments remain available read-only. Expired records cannot be restored even if cleanup has not run yet.
 
 The existing batch worker runs authenticated cleanup hourly, at most 25 records per invocation. It rechecks eligibility under the same batch row lock and recalculation lock, and removes only expired unused records. Attachments and derived batch/category records are removed in the same transaction. Audit history and idempotency receipts remain; cleanup writes an encrypted metadata snapshot and a `batches.purged` audit event. No ledger, bid, invoice, pickup or sale record is deleted or changed.
 

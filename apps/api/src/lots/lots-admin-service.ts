@@ -179,7 +179,7 @@ const activityLabels: Record<string, string> = {
 
 async function audit(
   tx: Tx,
-  actorId: string,
+  actorId: string | null,
   action: string,
   entityId: string,
   before: unknown,
@@ -1793,9 +1793,10 @@ export class LotsAdminService {
    */
   private async purgeOne(
     tx: Tx,
-    actorId: string,
+    actorId: string | null,
     id: string,
     expectedUpdatedAt?: string,
+    after: Record<string, unknown> = { removed: true },
   ): Promise<
     { ok: true; lot: LotRow } | { ok: false; lot: LotRow; reason: string }
   > {
@@ -1844,9 +1845,34 @@ export class LotsAdminService {
         title: lot.title,
         deleteReason: lot.deleteReason,
       },
-      { removed: true },
+      after,
     );
     return { ok: true, lot };
+  }
+
+  /**
+   * The nightly clean-up (owner 2026-12-12): removes one lot deleted on or
+   * before `cutoff`, as the system, with the same record checks as a
+   * by-hand removal. Lots with sale or money records are kept.
+   */
+  async removeExpired(tx: Tx, id: string, cutoff: Date, days: number) {
+    rememberHubs(tx, null);
+    // A lot someone is working on right now waits for the next run.
+    const locked = await tx.$queryRaw<
+      { id: string }[]
+    >`SELECT id FROM lots WHERE id = ${id}::uuid FOR UPDATE SKIP LOCKED`;
+    if (!locked.length) return 'skipped' as const;
+    const lot = await tx.lot.findUnique({
+      where: { id },
+      select: { deletedAt: true },
+    });
+    if (!lot?.deletedAt || lot.deletedAt > cutoff) return 'skipped' as const;
+    const r = await this.purgeOne(tx, null, id, undefined, {
+      removed: true,
+      automatic: true,
+      afterDays: days,
+    });
+    return r.ok ? ('removed' as const) : ('kept' as const);
   }
 
   async purge(actorId: string, id: string, input: unknown) {

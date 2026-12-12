@@ -9,7 +9,6 @@ import {
   BATCH_FILE_MAX_BYTES,
   BATCH_MAX_FILES,
   BATCH_PAGE_SIZE,
-  BATCH_RESTORE_DAYS,
   batchPurgeAt,
   batchDeleteSchema,
   batchActivitySchema,
@@ -72,6 +71,7 @@ import {
   watToday,
 } from './batch-recalc';
 import { purgeDeletedBatches } from './batch-deletion';
+import { retentionDays } from '../records/retention-days';
 
 const sql = Prisma.sql;
 const join = Prisma.join;
@@ -509,6 +509,7 @@ export class BatchService extends LotSetupBase {
           cost,
         );
       }
+      const keepDays = await retentionDays(tx);
       return batchDetailSchema.parse({
         canDelete:
           flags.canManage &&
@@ -520,10 +521,11 @@ export class BatchService extends LotSetupBase {
         canRestore:
           flags.canManage &&
           !!full.deletedAt &&
-          Date.parse(batchPurgeAt(full.deletedAt.toISOString())) > Date.now(),
+          Date.parse(batchPurgeAt(full.deletedAt.toISOString(), keepDays)) >
+            Date.now(),
         deleteReason: full.deleteReason,
         purgeAt: full.deletedAt
-          ? batchPurgeAt(full.deletedAt.toISOString())
+          ? batchPurgeAt(full.deletedAt.toISOString(), keepDays)
           : null,
         batch: dto(row, costs),
         supplierRef: costs ? full.supplierRef : null,
@@ -1245,7 +1247,7 @@ export class BatchService extends LotSetupBase {
       return {
         result: {
           id: v.id,
-          message: `${before.code} moved to Deleted. You can restore it for ${BATCH_RESTORE_DAYS} days.`,
+          message: `${before.code} moved to Deleted. You can restore it for ${await retentionDays(tx)} days.`,
         },
         before,
         after,
@@ -1260,12 +1262,14 @@ export class BatchService extends LotSetupBase {
       await lockRecalculation(tx);
       const before = await this.locked(tx, v.id, true);
       assertFresh(before.updatedAt, v.expectedUpdatedAt, 'batch');
+      const keepDays = await retentionDays(tx);
       if (
         !before.deletedAt ||
-        Date.parse(batchPurgeAt(before.deletedAt.toISOString())) <= Date.now()
+        Date.parse(batchPurgeAt(before.deletedAt.toISOString(), keepDays)) <=
+          Date.now()
       )
         throw blocked(
-          `This batch cannot be restored. Restoration is available for ${BATCH_RESTORE_DAYS} days after deletion.`,
+          `This batch cannot be restored. Restoration is available for ${keepDays} days after deletion.`,
         );
       const after = await tx.batch.update({
         where: { id: v.id },

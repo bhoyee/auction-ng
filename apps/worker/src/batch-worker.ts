@@ -3,6 +3,7 @@ import {
   checkInvoices,
   recalculateBatches,
   purgeDeletedBatches,
+  purgeExpiredRecords,
 } from '@auction-ng/api-client/analytics';
 import { BATCH_PURGE_INTERVAL_MS } from '@auction-ng/shared';
 
@@ -54,11 +55,28 @@ export async function startBatchWorker(
         },
       },
     );
+    // Deleted items past the admin-set 30 or 60 days (owner 2026-12-12).
+    await queue.upsertJobScheduler(
+      'nightly-record-purge',
+      { pattern: '0 2 * * *', tz: 'Africa/Lagos' },
+      {
+        name: 'purge-expired-records',
+        data: {},
+        opts: {
+          attempts: 3,
+          backoff: { type: 'exponential', delay: 60_000 },
+          removeOnComplete: 5,
+          removeOnFail: 20,
+        },
+      },
+    );
     worker = new Worker(
       queue.name,
       (job) => {
         if (job.name === 'purge-unused-batches')
           return purgeDeletedBatches(options.apiUrl, options.token);
+        if (job.name === 'purge-expired-records')
+          return purgeExpiredRecords(options.apiUrl, options.token);
         if (job.name === 'check-invoices')
           return checkInvoices(options.apiUrl, options.token);
         if (job.name !== 'recalculate') throw Error('Unknown batch job.');

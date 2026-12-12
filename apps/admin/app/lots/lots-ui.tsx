@@ -1,4 +1,5 @@
 'use client';
+import { RemovalNote } from '../records/record-retention';
 import { useEffect, useState } from 'react';
 import {
   conditionDefaults,
@@ -135,7 +136,15 @@ export function LotThumb({
 }
 
 /** Live: countdown + run-time bar (yellow under 1 h); others: plain words. */
-export function TimeCell({ row, now }: { row: LotListRow; now: number }) {
+export function TimeCell({
+  row,
+  now,
+  retentionDays = null,
+}: {
+  row: LotListRow;
+  now: number;
+  retentionDays?: number | null;
+}) {
   const end = Date.parse(row.endsAt);
   const start = Date.parse(row.startsAt);
   if (row.deleted)
@@ -143,6 +152,9 @@ export function TimeCell({ row, now }: { row: LotListRow; now: number }) {
       <div className="lv-lots-time">
         <strong>Deleted {row.deletedAt ? wat.date(row.deletedAt) : ''}</strong>
         <small>{row.deleteReason}</small>
+        {row.deletedAt && (
+          <RemovalNote deletedAt={row.deletedAt} days={retentionDays} />
+        )}
       </div>
     );
   if (row.stage === 'live') {

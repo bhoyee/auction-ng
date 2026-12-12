@@ -165,6 +165,11 @@ import { BatchMaintenanceController } from './batches/batch-maintenance-controll
 import { BatchService } from './batches/batch-service';
 import { LotsAdminController } from './lots/lots-admin-controller';
 import { LotsAdminService } from './lots/lots-admin-service';
+import { RecordRetentionService } from './records/retention-service';
+import {
+  RecordMaintenanceController,
+  RecordRetentionController,
+} from './records/retention-controller';
 import { RelistService } from './closing/relist-service';
 import { RelistSettingsService } from './closing/relist-settings-service';
 import { ClosingController } from './closing/closing-controller';
@@ -349,6 +354,8 @@ export async function createApi(
       LotsAdminController,
       BatchController,
       BatchMaintenanceController,
+      RecordRetentionController,
+      RecordMaintenanceController,
       InvoiceController,
       BuyerInvoiceController,
       RefundsPayoutsController,
@@ -565,6 +572,13 @@ export async function createApi(
       { provide: CatalogueService, useValue: catalogue },
       { provide: RelistService, useValue: new RelistService(ledger, bids) },
       { provide: LotsAdminService, useValue: new LotsAdminService(ledger) },
+      {
+        // Deleted items removed after 30 or 60 days (owner 2026-12-12).
+        provide: RecordRetentionService,
+        useFactory: (lots: LotsAdminService, trash: TrashService) =>
+          new RecordRetentionService(staffAdmin, lots, trash),
+        inject: [LotsAdminService, TrashService],
+      },
       {
         provide: RelistSettingsService,
         useValue: new RelistSettingsService(ledger),

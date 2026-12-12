@@ -1118,6 +1118,50 @@ export class StaffAdminService {
     }
     return { reactivated, reactivationFailed: failed };
   }
+  /**
+   * The nightly clean-up (owner 2026-12-12): removes one role archived on or
+   * before `cutoff`, as the system. Built-in roles and roles someone still
+   * holds are never removed.
+   */
+  async removeExpiredRole(
+    tx: Prisma.TransactionClient,
+    id: string,
+    cutoff: Date,
+    days: number,
+  ) {
+    const locked = await tx.$queryRaw<
+      { id: string }[]
+    >`SELECT id FROM staff_roles WHERE id = ${id}::uuid FOR UPDATE SKIP LOCKED`;
+    if (!locked.length) return 'skipped' as const;
+    const role = await tx.staffRole.findUnique({ where: { id } });
+    if (!role?.archivedAt || role.archivedAt > cutoff || role.builtIn)
+      return 'skipped' as const;
+    if (await tx.staffMembership.count({ where: { roleId: id } }))
+      return 'kept' as const;
+    await tx.staffRole.delete({ where: { id } });
+    await tx.auditLog.create({
+      data: {
+        actorId: null,
+        action: 'staff.record_purge',
+        entityType: 'staff-role',
+        entityId: id,
+        beforeCiphertext: encryptPii(
+          JSON.stringify({
+            name: role.name,
+            permissions: role.permissions,
+            archivedAt: role.archivedAt.toISOString(),
+          }),
+          'audit',
+        ),
+        afterCiphertext: encryptPii(
+          JSON.stringify({ removed: true, automatic: true, afterDays: days }),
+          'audit',
+        ),
+      },
+    });
+    return 'removed' as const;
+  }
+
   async archive(who: AuthIdentity, input: unknown) {
     const v = staffArchiveSchema.parse(input);
     return this.mutation(

@@ -59,6 +59,7 @@
     "./withdrawal-review": "./src/withdrawal-review.ts",
     "./invoices": "./src/invoices.ts",
     "./batches": "./src/batches.ts",
+    "./record-retention": "./src/record-retention.ts",
     "./lots-admin": "./src/lots-admin.ts",
     "./lots-csv": "./src/lots-csv.ts",
     "./realtime": "./src/realtime.ts",

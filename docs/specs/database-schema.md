@@ -2569,10 +2569,12 @@ Indexes (including those backing primary/unique keys):
 | revision            | integer                     | No       | 1                 |
 | updated_at          | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
 | updated_by_id       | uuid                        | Yes      | —                 |
+| daily_limit_kobo    | bigint                      | No       | 50000000          |
 
 Relations and constraints:
 
 - `payout_rules_approval_above_kobo_check`: `CHECK (approval_above_kobo >= 0 AND approval_above_kobo <= '9007199254740991'::bigint)`
+- `payout_rules_daily_limit_range`: `CHECK (daily_limit_kobo >= 100000 AND daily_limit_kobo <= '10000000000'::bigint)`
 - `payout_rules_id_check`: `CHECK (id = 1)`
 - `payout_rules_pkey`: `PRIMARY KEY (id)`
 - `payout_rules_revision_check`: `CHECK (revision > 0)`
@@ -3234,6 +3236,28 @@ Indexes (including those backing primary/unique keys):
 - `reconciliation_paystack_items_day_kind_reference_payload_ha_key`: `CREATE UNIQUE INDEX reconciliation_paystack_items_day_kind_reference_payload_ha_key ON public.reconciliation_paystack_items USING btree (day, kind, reference, payload_hash)`
 - `reconciliation_paystack_items_pkey`: `CREATE UNIQUE INDEX reconciliation_paystack_items_pkey ON public.reconciliation_paystack_items USING btree (id)`
 - `reconciliation_paystack_items_reference_idx`: `CREATE INDEX reconciliation_paystack_items_reference_idx ON public.reconciliation_paystack_items USING btree (reference, fetched_at)`
+
+## record_retention
+
+| Column           | PostgreSQL type             | Nullable | Default |
+| ---------------- | --------------------------- | -------- | ------- |
+| id               | smallint                    | No       | —       |
+| purge_after_days | smallint                    | No       | 30      |
+| revision         | integer                     | No       | 1       |
+| updated_at       | timestamp(3) with time zone | No       | now()   |
+| updated_by_id    | uuid                        | Yes      | —       |
+
+Relations and constraints:
+
+- `record_retention_days`: `CHECK (purge_after_days = ANY (ARRAY[30, 60]))`
+- `record_retention_id_check`: `CHECK (id = 1)`
+- `record_retention_pkey`: `PRIMARY KEY (id)`
+- `record_retention_updated_by_id_fkey`: `FOREIGN KEY (updated_by_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `record_retention_pkey`: `CREATE UNIQUE INDEX record_retention_pkey ON public.record_retention USING btree (id)`
+- `record_retention_updated_by_idx`: `CREATE INDEX record_retention_updated_by_idx ON public.record_retention USING btree (updated_by_id)`
 
 ## refund_request_lines
 
