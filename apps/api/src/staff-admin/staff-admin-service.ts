@@ -53,6 +53,7 @@ import {
   staffMemberSchema,
   staffMemberActionSchema,
   staffMemberHubsSchema,
+  STAFF_ACTIVITY_SHOWN,
   staffHubOptionsSchema,
   staffSessionPageSchema,
   staffSessionQuerySchema,
@@ -1430,7 +1431,7 @@ export class StaffAdminService {
           tx.auditLog.findMany({
             where: { actorId: user.id },
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-            take: 10,
+            take: STAFF_ACTIVITY_SHOWN,
             select: { id: true, action: true, createdAt: true },
           }),
           tx.auditLog.findFirst({

@@ -1753,7 +1753,19 @@ export function AdminDashboard({
                               />
                             )}
                             <div>
-                              <strong>{row.title}</strong>
+                              {kind === 'staff' ? (
+                                // The name opens the staff member page.
+                                <button
+                                  type="button"
+                                  className="lv-buyer-link lv-buyer-strong"
+                                  aria-label={`Open ${row.title}`}
+                                  onClick={() => setMemberId(row.id)}
+                                >
+                                  {row.title}
+                                </button>
+                              ) : (
+                                <strong>{row.title}</strong>
+                              )}
                               <small>{row.reference}</small>
                             </div>
                           </div>
@@ -1945,15 +1957,6 @@ export function AdminDashboard({
                                       Archive
                                     </Button>
                                   )}
-                                {kind === 'staff' && (
-                                  <Button
-                                    size="small"
-                                    variant="secondary"
-                                    onClick={() => setMemberId(row.id)}
-                                  >
-                                    Manage
-                                  </Button>
-                                )}
                                 {kind === 'staff' && (
                                   <span className="lv-icon-actions">
                                     <IconAction

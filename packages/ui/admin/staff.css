@@ -88,9 +88,16 @@
 }
 .lv-staff-activity {
   display: grid;
+  max-height: 380px;
   margin: 0;
   padding: 0 16px 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   list-style: none;
+}
+.lv-staff-activity:focus-visible {
+  outline: 2px solid var(--color-indigo-900);
+  outline-offset: -2px;
 }
 .lv-staff-activity li {
   display: grid;

@@ -5,6 +5,8 @@ import { knownStaffPermissionsSchema } from './staff-admin-schemas';
 
 const iso = z.iso.datetime();
 const reason = z.string().trim().min(5).max(1000);
+/** Recent actions on the member page; older ones are in the audit log. */
+export const STAFF_ACTIVITY_SHOWN = 50;
 
 export const staffSessionRowSchema = z
   .object({
@@ -67,7 +69,7 @@ export const staffMemberSchema = z
     sessions: z.array(staffSessionRowSchema).max(50),
     activity: z
       .array(z.object({ id: z.uuid(), action: z.string().max(80), at: iso }))
-      .max(10),
+      .max(STAFF_ACTIVITY_SHOWN),
     /** Work that goes back to the queue if this person is deactivated. */
     handback: z
       .object({

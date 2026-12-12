@@ -184,14 +184,21 @@ for (const width of [360, 768, 1280])
     await page.setViewportSize({ width, height: 960 });
     await fixture(page);
     await page.goto(url + '/?section=staff');
+    // The name is the way in; the old Manage button is gone.
     await page
-      .getByRole('button', { name: 'Manage', exact: true })
+      .getByRole('table')
+      .getByRole('button', { name: /^Open / })
       .first()
       .click({ timeout: 60_000 });
     await expect(
       page.getByRole('heading', { level: 1, name: 'Halima Bello' }),
     ).toBeVisible();
     await expect(page.getByText('On · authenticator app')).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Manage', exact: true }),
+    ).toHaveCount(0);
+    const activity = page.getByRole('list', { name: 'Recent activity' });
+    await expect(activity).toHaveCSS('overflow-y', 'auto');
     await expect(page.getByText(/Locked after 5 wrong attempts/)).toBeVisible();
     await expect(page.getByText('Safari on iPhone').first()).toBeVisible();
     await expect(page.getByText('Locked after wrong attempts')).toBeVisible();
@@ -213,7 +220,8 @@ test('unlocking asks for a reason and sends it with the action', async ({
   const calls = await fixture(page);
   await page.goto(url + '/?section=staff');
   await page
-    .getByRole('button', { name: 'Manage', exact: true })
+    .getByRole('table')
+    .getByRole('button', { name: /^Open / })
     .first()
     .click({ timeout: 60_000 });
   await page.getByRole('button', { name: 'Unlock now' }).click();
@@ -274,7 +282,8 @@ const hubShots = 'docs/design/admin-staff-hubs';
 async function openMember(page: Page) {
   await page.goto(url + '/?section=staff');
   await page
-    .getByRole('button', { name: 'Manage', exact: true })
+    .getByRole('table')
+    .getByRole('button', { name: /^Open / })
     .first()
     .click({ timeout: 60_000 });
 }
