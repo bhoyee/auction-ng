@@ -211,10 +211,6 @@ export class WithdrawalService {
         'WITHDRAWAL_MINIMUM_KOBO',
         DEFAULT_WITHDRAWAL_RULES.minimumKobo,
       ),
-      dailyLimitKobo: number(
-        'WITHDRAWAL_DAILY_LIMIT_KOBO',
-        DEFAULT_WITHDRAWAL_RULES.dailyLimitKobo,
-      ),
     };
     this.bankChanges = new BankChangeService(ledger, auth, () =>
       this.available(),
@@ -228,6 +224,18 @@ export class WithdrawalService {
   }
   getBankChange(...args: Parameters<BankChangeService['get']>) {
     return this.bankChanges.get(...args);
+  }
+  /**
+   * Daily limit per buyer (owner 2026-12-12): set by admins in Fees and
+   * rules, read inside the caller's transaction so a change applies to the
+   * next confirmation.
+   */
+  private async dailyLimit(tx: Prisma.TransactionClient = this.ledger.db) {
+    const rules = await tx.payoutRules.findUniqueOrThrow({
+      where: { id: 1 },
+      select: { dailyLimitKobo: true },
+    });
+    return rules.dailyLimitKobo;
   }
   private available() {
     if (!this.enabled || !this.provider)
@@ -280,7 +288,7 @@ export class WithdrawalService {
       automaticAvailableKobo: fromLedgerKobo(automatic),
       reviewAvailableKobo: fromLedgerKobo(review),
       minimumKobo: this.rules.minimumKobo,
-      dailyLimitKobo: this.rules.dailyLimitKobo,
+      dailyLimitKobo: fromLedgerKobo(await this.dailyLimit()),
       bank: bank ? masked(bank) : null,
     };
   }
@@ -768,10 +776,12 @@ export class WithdrawalService {
         },
         _sum: { amountKobo: true },
       });
-      if (
-        (used._sum.amountKobo ?? 0n) + row.amountKobo >
-        BigInt(this.rules.dailyLimitKobo)
-      )
+      // Refunds and payouts (owner 2026-12-04): the approval amount and the
+      // daily limit (owner 2026-12-12) are both admin-set in Fees and rules.
+      const rules = await tx.payoutRules.findUniqueOrThrow({
+        where: { id: 1 },
+      });
+      if ((used._sum.amountKobo ?? 0n) + row.amountKobo > rules.dailyLimitKobo)
         throw new ConflictException(
           'Your daily withdrawal limit would be exceeded. Try a smaller amount or tomorrow.',
         );
@@ -795,12 +805,8 @@ export class WithdrawalService {
         });
         risk = { hold: true, signOut: false, reasons: [] };
       }
-      // Refunds and payouts (owner 2026-12-04): above the admin-set amount a
-      // withdrawal always waits for one finance approval, on top of the
-      // existing checks.
-      const rules = await tx.payoutRules.findUniqueOrThrow({
-        where: { id: 1 },
-      });
+      // Above the admin-set amount a withdrawal always waits for one finance
+      // approval, on top of the existing checks.
       const reasons: WithdrawalReviewReason[] = [];
       if (
         payoutNeedsApproval(
@@ -1675,7 +1681,7 @@ export class WithdrawalService {
       });
       if (
         (used._sum.amountKobo ?? 0n) + row.amountKobo >
-        BigInt(this.rules.dailyLimitKobo)
+        (await this.dailyLimit(tx))
       )
         throw new ConflictException(
           'This would pass the buyer’s daily withdrawal limit. Retry tomorrow.',

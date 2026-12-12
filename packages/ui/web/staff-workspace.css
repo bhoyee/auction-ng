@@ -59,6 +59,22 @@
   .agn-wallet-controls-panel > button {
     justify-self: start;
   }
+  /* Second rule in the Withdrawal approval card: the daily limit. */
+  .agn-payout-rule-head {
+    display: grid;
+    gap: 4px;
+    padding-top: 16px;
+    border-top: 1px solid var(--color-line);
+  }
+  .agn-payout-rule-head h3 {
+    margin: 0;
+    font-size: var(--text-body);
+    font-weight: 700;
+  }
+  .agn-payout-rule-head p {
+    margin: 0;
+    color: var(--color-slate-600);
+  }
   .agn-wallet-controls-options {
     display: grid;
     gap: 12px;
