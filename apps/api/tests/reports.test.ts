@@ -397,6 +397,12 @@ describe('the other six reports', () => {
       },
     });
     const now = Date.now();
+    // Handed over an hour ago, but never before today's start in Lagos
+    // (UTC+1): just after midnight an hour ago is yesterday, and "today"
+    // would be empty. Replies may then land minutes ahead; that's fine.
+    const dayStart =
+      Math.floor((now + 3_600_000) / 86_400_000) * 86_400_000 - 3_600_000;
+    const handedOver = Math.max(now - 60 * 60_000, dayStart + 1_000);
     for (const [i, minutes] of [4, 10, 30].entries())
       await ledger.db.supportConversation.create({
         data: {
@@ -410,8 +416,8 @@ describe('the other six reports', () => {
           topic: 'pickup',
           mode: 'human',
           channel: 'live_chat',
-          handedOverAt: new Date(now - 60 * 60_000),
-          firstRepliedAt: new Date(now - (60 - minutes) * 60_000),
+          handedOverAt: new Date(handedOver),
+          firstRepliedAt: new Date(handedOver + minutes * 60_000),
         },
       });
     const kpis = (await (await get(admin, '/admin/support/kpis')).json()) as {

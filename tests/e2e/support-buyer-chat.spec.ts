@@ -314,7 +314,18 @@ test('a staff reply shows a red count on Need help until it is read', async ({
   const launcher = page.locator('.agn-support-launcher');
   const count = launcher.locator('.agn-notification-count');
   await expect(launcher).toBeVisible();
-  const before = Number((await count.count()) ? await count.textContent() : 0);
+  // The real unread total, then wait for the badge to show it: reading the
+  // badge straight away could see 0 before its first refresh landed.
+  const unread = await fetch(api + '/support/unread', {
+    headers: {
+      authorization: `Bearer ${sessions.buyer.token}`,
+      'x-device-id': sessions.buyer.device,
+    },
+  });
+  expect(unread.status).toBe(200);
+  const before = ((await unread.json()) as { total: number }).total;
+  if (before > 0) await expect(count).toHaveText(String(before));
+  else await expect(count).toHaveCount(0);
   const list = (await staff('/support/conversations?status=all&limit=50')) as {
     items: { id: string; subject: string }[];
   };
