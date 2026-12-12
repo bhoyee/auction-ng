@@ -15,6 +15,7 @@ import { StaffTwoFactorReminder } from './staff-two-factor-reminder';
 import { Dialog } from '@auction-ng/ui/web/dialog';
 import { StaffMessage } from '@auction-ng/ui/web/staff-dashboard-view';
 import { StaffRecovery } from './staff-recovery';
+import { StaffForgotPassword } from './staff-forgot-password';
 import { PickupWorkspace } from './pickup/pickup-workspace';
 import {
   STAFF_VERSION_CHECK,
@@ -369,6 +370,7 @@ function Workspace({ pickupOnly }: { pickupOnly: boolean }) {
               }
             }}
           />
+          <StaffForgotPassword baseUrl={apiUrl} deviceId={device} />
           <StaffRecovery
             baseUrl={apiUrl}
             deviceId={device}

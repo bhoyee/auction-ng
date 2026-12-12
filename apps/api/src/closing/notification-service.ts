@@ -78,6 +78,13 @@ import {
   staffInviteStillValid,
 } from '../staff-admin/staff-invite-email';
 import {
+  STAFF_SECURITY_TEMPLATE,
+  staffResetStillValid,
+  staffSecurityEmail,
+  staffSecurityKept,
+  staffSecurityMailSchema,
+} from '../auth/staff-security-email';
+import {
   SAVED_SEARCH_DIGEST_TEMPLATE,
   SAVED_SEARCH_INSTANT_TEMPLATE,
   savedSearchEmail,
@@ -181,7 +188,7 @@ export class NotificationService {
             >`SELECT id FROM notifications WHERE template IN ('support-v1','staff-activity-v1') AND status='pending' ORDER BY created_at,id LIMIT ${batchSize} FOR UPDATE SKIP LOCKED`
           : await tx.$queryRaw<
               { id: string }[]
-            >`SELECT id FROM notifications WHERE template IN ('auction-result-v1','watch-lost-v1','watch-launch-v1','outbid-v1','lot-message-v1','withdrawal-v1','support-v1','prebid-v1','bid-cancellation-v1','staff-refund-v1','invoice-v1','pickup-storage-v1','welcome-v1','bid-placed-v1','wallet-funded-v1','saved-search-instant-v1','saved-search-digest-v1','staff-invite-v1','watch-ending-v1') AND status='pending' ORDER BY created_at,id LIMIT ${batchSize} FOR UPDATE SKIP LOCKED`;
+            >`SELECT id FROM notifications WHERE template IN ('auction-result-v1','watch-lost-v1','watch-launch-v1','outbid-v1','lot-message-v1','withdrawal-v1','support-v1','prebid-v1','bid-cancellation-v1','staff-refund-v1','invoice-v1','pickup-storage-v1','welcome-v1','bid-placed-v1','wallet-funded-v1','saved-search-instant-v1','saved-search-digest-v1','staff-invite-v1','staff-security-v1','watch-ending-v1') AND status='pending' ORDER BY created_at,id LIMIT ${batchSize} FOR UPDATE SKIP LOCKED`;
         for (const { id } of rows) {
           const row = await tx.notification.findUniqueOrThrow({
             where: { id },
@@ -297,6 +304,36 @@ export class NotificationService {
             await tx.notification.update({
               where: { id },
               data: { status: 'sent', sentAt: new Date() },
+            });
+            continue;
+          }
+          if (row.template === STAFF_SECURITY_TEMPLATE) {
+            // Reset links go only while they work and are dropped once sent.
+            const mail = staffSecurityMailSchema.safeParse(payload.message);
+            if (
+              !mail.success ||
+              !(await staffResetStillValid(tx, mail.data)) ||
+              !(await send(staffSecurityEmail(mail.data)))
+            ) {
+              await tx.notification.update({
+                where: { id },
+                data: { status: 'failed' },
+              });
+              continue;
+            }
+            await tx.notification.update({
+              where: { id },
+              data: {
+                status: 'sent',
+                sentAt: new Date(),
+                payloadCiphertext: encryptPii(
+                  JSON.stringify({
+                    emailCiphertext: null,
+                    message: staffSecurityKept(mail.data),
+                  }),
+                  'notification',
+                ),
+              },
             });
             continue;
           }

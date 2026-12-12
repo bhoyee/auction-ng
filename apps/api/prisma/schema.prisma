@@ -122,6 +122,9 @@ model User {
   archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
   staffMembership StaffMembership?
   staffInvitations StaffInvitation[]
+  staffSignIns StaffSignIn[]
+  staffPasswordResets StaffPasswordReset[] @relation("StaffPasswordResetFor")
+  staffPasswordResetsSent StaffPasswordReset[] @relation("StaffPasswordResetBy")
   staffActions StaffAction[]
   staffRolesCreated StaffRole[]
   staffRefunds StaffRefund[]
@@ -490,9 +493,42 @@ model StaffCredential {
   passwordHash String @map("password_hash") @db.Text
   totpSecretCiphertext Bytes? @map("totp_secret_ciphertext")
   lastCounter BigInt? @map("last_counter")
+  failedAttempts Int @default(0) @map("failed_attempts")
+  lockedUntil DateTime? @map("locked_until") @db.Timestamptz(3)
+  passwordChangedAt DateTime? @map("password_changed_at") @db.Timestamptz(3)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   @@map("staff_credentials")
+}
+
+model StaffSignIn {
+  familyId String @id @map("family_id") @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  deviceHash String @map("device_hash") @db.VarChar(64)
+  deviceLabel String @map("device_label") @db.VarChar(80)
+  ipMasked String @map("ip_masked") @db.VarChar(48)
+  method String @db.VarChar(16)
+  newDevice Boolean @default(false) @map("new_device")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([userId, createdAt(sort: Desc), familyId], map: "staff_sign_ins_user_idx")
+  @@index([userId, deviceHash, createdAt], map: "staff_sign_ins_device_idx")
+  @@map("staff_sign_ins")
+}
+
+model StaffPasswordReset {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  tokenHash String @unique @map("token_hash") @db.VarChar(64)
+  requestedById String? @map("requested_by_id") @db.Uuid
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  usedAt DateTime? @map("used_at") @db.Timestamptz(3)
+  attempts Int @default(0)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  user User @relation("StaffPasswordResetFor", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  requestedBy User? @relation("StaffPasswordResetBy", fields: [requestedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([userId, expiresAt, id], map: "staff_password_resets_user_idx")
+  @@map("staff_password_resets")
 }
 
 model BuyerAuthenticator {

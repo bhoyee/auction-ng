@@ -30,6 +30,7 @@ import {
   staffPasswordChangeSchema,
   staffRoles,
   staffSessionRules,
+  staffSignInRules,
   staffSessionStateSchema,
   buyerSessionRules,
   sessionRefreshLimits,
@@ -37,6 +38,10 @@ import {
   type staffSignInSchema,
   type staffRecoveryStartSchema,
   type staffRecoveryVerifySchema,
+  type staffResetRequestSchema,
+  type staffResetCheckSchema,
+  staffResetFinishSchema,
+  type StaffResetFinish,
 } from '@auction-ng/shared';
 import { createDatabase } from '../database/client';
 import type { Prisma } from '../generated/prisma/client';
@@ -56,11 +61,23 @@ import { normalizeNigerianPhone, supportRules } from '@auction-ng/shared';
 import { staffAccess } from './staff-access';
 import type { StaffPermission } from '@auction-ng/shared';
 import { TwoFactorService } from './two-factor-service';
+import { maskStaffIp, staffDeviceLabel } from './staff-sign-in-device';
+import { queueStaffSecurityEmail } from './staff-security-email';
+import { createStaffReset } from './staff-password-reset';
 
 const CODE_MS = 300000;
 const ACCESS_MS = 900000;
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 const RATE_MS = 900000;
+/** Thrown inside the sign-in transaction so the failure is counted outside it. */
+class StaffFactorFailure extends Error {}
+/** Same answer as the rate limit, so a lock doesn't reveal the account exists. */
+const staffLockedError = () =>
+  new HttpException('Too many attempts. Try again later.', 429);
+const staffResetUnavailable = () =>
+  new BadRequestException(
+    'This reset link has expired or was already used. Ask for a new one from the sign-in page.',
+  );
 type Db = ReturnType<typeof createDatabase>;
 type Tx = Prisma.TransactionClient;
 export interface AuthOptions {
@@ -816,7 +833,11 @@ export class AuthService {
       throw factorError(result.factor);
     return result;
   }
-  async staffSignIn(input: z.infer<typeof staffSignInSchema>, ip: string) {
+  async staffSignIn(
+    input: z.infer<typeof staffSignInSchema>,
+    ip: string,
+    userAgent?: string,
+  ) {
     await this.rate('staff-sign-in-ip', ip, 20);
     await this.rate('staff-sign-in-email', input.email, 5);
     await this.rate('staff-sign-in-global', 'all', 100, 60000);
@@ -832,65 +853,372 @@ export class AuthService {
       new UnauthorizedException(
         'Check your staff email, password and authenticator code.',
       );
-    if (!validPassword || !candidate?.staffCredential) throw invalid();
-    return this.db.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM users WHERE id=${candidate.id}::uuid FOR UPDATE`;
-      await tx.$queryRaw`SELECT user_id FROM staff_credentials WHERE user_id=${candidate.id}::uuid FOR UPDATE`;
-      const user = await tx.user.findUniqueOrThrow({
-        where: { id: candidate.id },
-        include: { staffCredential: true },
-      });
-      const credential = user.staffCredential;
-      if (
-        !credential ||
-        credential.passwordHash !== encoded ||
-        user.status !== 'active' ||
-        !staffRoles.some((role) => role === user.role)
-      )
-        throw invalid();
-      if (user.authenticatorEnabled) {
-        if (!input.code) throw factorError('required');
-        if (!credential.totpSecretCiphertext) throw invalid();
-        const counter = verifyTotp(
-          decryptPii(
-            Buffer.from(credential.totpSecretCiphertext),
-            'staff-totp',
-          ),
-          input.code,
-          this.now(),
-          credential.lastCounter,
-        );
-        if (counter === null) throw factorError('invalid');
-        await tx.staffCredential.update({
-          where: { userId: user.id },
-          data: { lastCounter: counter },
+    // Checked after the password so a locked account takes as long to refuse.
+    if (this.staffLocked(candidate?.staffCredential)) throw staffLockedError();
+    if (!candidate?.staffCredential) throw invalid();
+    if (!validPassword) {
+      await this.recordStaffFailure(candidate.id, ip);
+      throw invalid();
+    }
+    try {
+      return await this.db.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM users WHERE id=${candidate.id}::uuid FOR UPDATE`;
+        await tx.$queryRaw`SELECT user_id FROM staff_credentials WHERE user_id=${candidate.id}::uuid FOR UPDATE`;
+        const user = await tx.user.findUniqueOrThrow({
+          where: { id: candidate.id },
+          include: { staffCredential: true },
         });
+        const credential = user.staffCredential;
+        if (this.staffLocked(credential)) throw staffLockedError();
+        if (
+          !credential ||
+          credential.passwordHash !== encoded ||
+          user.status !== 'active' ||
+          !staffRoles.some((role) => role === user.role)
+        )
+          throw invalid();
+        if (user.authenticatorEnabled) {
+          if (!input.code) throw factorError('required');
+          if (!credential.totpSecretCiphertext) throw invalid();
+          const counter = verifyTotp(
+            decryptPii(
+              Buffer.from(credential.totpSecretCiphertext),
+              'staff-totp',
+            ),
+            input.code,
+            this.now(),
+            credential.lastCounter,
+          );
+          if (counter === null) throw new StaffFactorFailure();
+          await tx.staffCredential.update({
+            where: { userId: user.id },
+            data: { lastCounter: counter },
+          });
+        }
+        const method = user.authenticatorEnabled ? 'password_totp' : 'password';
+        await tx.auditLog.create({
+          data: {
+            actorId: user.id,
+            action: 'staff.signed_in',
+            entityType: 'user',
+            entityId: user.id,
+            afterCiphertext: encryptPii(JSON.stringify({ method }), 'audit'),
+          },
+        });
+        const familyId = randomUUID();
+        const deviceHash = this.device(input.deviceId, 'web');
+        await this.recordStaffSignIn(tx, user, {
+          familyId,
+          deviceHash,
+          method,
+          ip,
+          userAgent,
+        });
+        return this.issue(
+          tx,
+          user.id,
+          deviceHash,
+          'web',
+          familyId,
+          new Date(this.now() + staffSessionRules.maximumMs),
+          true,
+          user.authenticatorEnabled,
+        );
+      });
+    } catch (cause) {
+      // A wrong authenticator code counts towards the lock like a wrong
+      // password; it is recorded after the sign-in transaction rolls back.
+      if (cause instanceof StaffFactorFailure) {
+        await this.recordStaffFailure(candidate.id, ip);
+        throw factorError('invalid');
       }
+      throw cause;
+    }
+  }
+  private staffLocked(credential?: { lockedUntil: Date | null } | null) {
+    return (
+      !!credential?.lockedUntil && credential.lockedUntil.getTime() > this.now()
+    );
+  }
+  /**
+   * Counts a wrong password or code. The fifth in a row locks the account
+   * for 15 minutes and emails the staff member; a success resets the count.
+   */
+  async recordStaffFailure(userId: string, ip: string) {
+    await this.db.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<
+        { failed_attempts: number; locked_until: Date | null }[]
+      >`SELECT failed_attempts, locked_until FROM staff_credentials WHERE user_id=${userId}::uuid FOR UPDATE`;
+      const row = rows[0];
+      if (!row) return;
+      if (row.locked_until && row.locked_until.getTime() > this.now()) return;
+      const failures = row.failed_attempts + 1;
+      const lock = failures >= staffSignInRules.maxFailures;
+      const until = new Date(this.now() + staffSignInRules.lockMs);
+      await tx.staffCredential.update({
+        where: { userId },
+        data: lock
+          ? { failedAttempts: 0, lockedUntil: until }
+          : { failedAttempts: failures },
+      });
       await tx.auditLog.create({
         data: {
-          actorId: user.id,
-          action: 'staff.signed_in',
+          action: 'staff.sign_in_failed',
           entityType: 'user',
-          entityId: user.id,
+          entityId: userId,
           afterCiphertext: encryptPii(
-            JSON.stringify({
-              method: user.authenticatorEnabled ? 'password_totp' : 'password',
-            }),
+            JSON.stringify({ address: maskStaffIp(ip), locked: lock }),
             'audit',
           ),
         },
       });
-      return this.issue(
+      if (!lock) return;
+      const user = await tx.user.findUniqueOrThrow({ where: { id: userId } });
+      await tx.auditLog.create({
+        data: {
+          action: 'staff.locked',
+          entityType: 'user',
+          entityId: userId,
+          afterCiphertext: encryptPii(
+            JSON.stringify({ until: until.toISOString() }),
+            'audit',
+          ),
+        },
+      });
+      await queueStaffSecurityEmail(
         tx,
-        user.id,
-        this.device(input.deviceId, 'web'),
-        'web',
-        randomUUID(),
-        new Date(this.now() + staffSessionRules.maximumMs),
-        true,
-        user.authenticatorEnabled,
+        user,
+        { kind: 'locked', name: user.name, until: until.toISOString() },
+        `staff-locked:${userId}:${until.getTime()}`,
       );
     });
+  }
+  /**
+   * Remembers the device behind a staff sign-in (shown on the staff page and
+   * used for "Sign out" per device), resets the failure count, and emails the
+   * person when the device hasn't been used in the last 90 days.
+   */
+  private async recordStaffSignIn(
+    tx: Tx,
+    user: { id: string; name: string; emailCiphertext: Uint8Array | null },
+    input: {
+      familyId: string;
+      deviceHash: string;
+      method: 'password' | 'password_totp' | 'recovery';
+      ip: string;
+      userAgent?: string;
+    },
+  ) {
+    const seen = await tx.staffSignIn.findFirst({
+      where: {
+        userId: user.id,
+        deviceHash: input.deviceHash,
+        createdAt: {
+          gt: new Date(this.now() - staffSignInRules.newDeviceMs),
+        },
+      },
+      select: { familyId: true },
+    });
+    // The very first recorded sign-in (straight after setup) isn't a surprise.
+    const earlier =
+      !seen &&
+      !!(await tx.staffSignIn.findFirst({
+        where: { userId: user.id },
+        select: { familyId: true },
+      }));
+    const device = staffDeviceLabel(input.userAgent);
+    const address = maskStaffIp(input.ip);
+    const at = new Date(this.now());
+    await tx.staffSignIn.create({
+      data: {
+        familyId: input.familyId,
+        userId: user.id,
+        deviceHash: input.deviceHash,
+        deviceLabel: device,
+        ipMasked: address,
+        method: input.method,
+        newDevice: earlier,
+        createdAt: at,
+      },
+    });
+    await tx.staffCredential.updateMany({
+      where: { userId: user.id, failedAttempts: { gt: 0 } },
+      data: { failedAttempts: 0 },
+    });
+    if (earlier)
+      await queueStaffSecurityEmail(
+        tx,
+        user,
+        {
+          kind: 'new-device',
+          name: user.name,
+          device,
+          address,
+          at: at.toISOString(),
+        },
+        `staff-new-device:${input.familyId}`,
+      );
+  }
+  /**
+   * "Forgot password?" on the staff sign-in page. The answer is the same
+   * whether or not the address belongs to staff, so it can't be used to find
+   * staff accounts.
+   */
+  async requestStaffReset(
+    input: z.infer<typeof staffResetRequestSchema>,
+    ip: string,
+  ) {
+    await this.rate('staff-reset-ip', ip, 10);
+    await this.rate('staff-reset-email', input.email, 3);
+    await this.rate('staff-reset-global', 'all', 100, 60000);
+    await this.db.$transaction(async (tx) => {
+      const candidate = await tx.user.findUnique({
+        where: { emailHash: hashPii(input.email, 'email') },
+        include: { staffCredential: true },
+      });
+      if (!candidate) return;
+      await tx.$queryRaw`SELECT id FROM users WHERE id=${candidate.id}::uuid FOR UPDATE`;
+      const user = await tx.user.findUniqueOrThrow({
+        where: { id: candidate.id },
+        include: { staffCredential: true },
+      });
+      if (
+        !user.staffCredential ||
+        user.status !== 'active' ||
+        user.archivedAt ||
+        !user.emailVerifiedAt ||
+        !staffRoles.some((role) => role === user.role)
+      )
+        return;
+      await createStaffReset(tx, user, null, this.now());
+      await tx.auditLog.create({
+        data: {
+          actorId: user.id,
+          action: 'staff.password_reset_requested',
+          entityType: 'user',
+          entityId: user.id,
+        },
+      });
+    });
+    return {
+      message:
+        'If that email belongs to a staff account, we’ve sent a link to reset the password. It works for 30 minutes.',
+    };
+  }
+  private async staffResetRow(tx: Tx, token: string) {
+    const found = await tx.staffPasswordReset.findUnique({
+      where: { tokenHash: hashPii(token, 'staff-password-reset') },
+    });
+    if (!found) return null;
+    await tx.$queryRaw`SELECT id FROM users WHERE id=${found.userId}::uuid FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM staff_password_resets WHERE id=${found.id}::uuid FOR UPDATE`;
+    const row = await tx.staffPasswordReset.findUniqueOrThrow({
+      where: { id: found.id },
+      include: { user: { include: { staffCredential: true } } },
+    });
+    if (
+      row.usedAt ||
+      row.attempts >= 5 ||
+      row.expiresAt.getTime() <= this.now() ||
+      !row.user.staffCredential ||
+      row.user.status !== 'active' ||
+      row.user.archivedAt ||
+      !staffRoles.some((role) => role === row.user.role)
+    )
+      return null;
+    return row;
+  }
+  /** Tells the reset page whether to ask for an authenticator code. */
+  async checkStaffReset(
+    input: z.infer<typeof staffResetCheckSchema>,
+    ip: string,
+  ) {
+    await this.rate('staff-reset-check-ip', ip, 30);
+    const row = await this.db.$transaction((tx) =>
+      this.staffResetRow(tx, input.token),
+    );
+    if (!row) throw staffResetUnavailable();
+    return {
+      twoFactor: row.user.authenticatorEnabled,
+      expiresAt: row.expiresAt.toISOString(),
+    };
+  }
+  /**
+   * Sets the new password, ends every session and pending code, and clears a
+   * lock. Doesn't sign in: the person signs in with the new password.
+   */
+  async finishStaffReset(input: StaffResetFinish, ip: string) {
+    await this.rate('staff-reset-finish-ip', ip, 20);
+    const value = staffResetFinishSchema.parse(input);
+    const passwordHash = await hashPassword(value.newPassword);
+    const outcome = await this.db.$transaction(async (tx) => {
+      const row = await this.staffResetRow(tx, value.token);
+      if (!row) return 'unavailable' as const;
+      await tx.staffPasswordReset.update({
+        where: { id: row.id },
+        data: { attempts: { increment: 1 } },
+      });
+      if (row.user.authenticatorEnabled) {
+        const factor = await consumeTwoFactor(
+          tx,
+          row.userId,
+          value.factor,
+          this.now(),
+        );
+        // Returned, not thrown, so the attempt count above is kept.
+        if (factor !== 'valid') return factor;
+      }
+      const at = new Date(this.now());
+      await this.fenceSessions(tx, { userId: row.userId, revokedAt: null });
+      await tx.staffCredential.update({
+        where: { userId: row.userId },
+        data: {
+          passwordHash,
+          passwordChangedAt: at,
+          failedAttempts: 0,
+          lockedUntil: null,
+        },
+      });
+      await tx.authSession.updateMany({
+        where: { userId: row.userId, revokedAt: null },
+        data: { revokedAt: at },
+      });
+      if (row.user.emailHash)
+        await tx.authChallenge.updateMany({
+          where: { emailHash: row.user.emailHash, consumedAt: null },
+          data: { consumedAt: at },
+        });
+      await tx.accountSecurityChallenge.updateMany({
+        where: { userId: row.userId, consumedAt: null },
+        data: { consumedAt: at },
+      });
+      await tx.staffPasswordReset.updateMany({
+        where: { userId: row.userId, usedAt: null },
+        data: { usedAt: at },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: row.userId,
+          action: 'staff.password_reset',
+          entityType: 'user',
+          entityId: row.userId,
+          afterCiphertext: encryptPii(
+            JSON.stringify({ requestedBy: row.requestedById }),
+            'audit',
+          ),
+        },
+      });
+      // The sign-in limit for this address starts again with the new password.
+      if (row.user.emailCiphertext)
+        await tx.$executeRaw`DELETE FROM auth_rate_limits WHERE key=${hashPii(
+          `staff-sign-in-email:${decryptPii(Buffer.from(row.user.emailCiphertext), 'email')}`,
+          'auth-rate',
+        )}`;
+      return 'done' as const;
+    });
+    if (outcome === 'unavailable') throw staffResetUnavailable();
+    if (outcome !== 'done')
+      throw factorError(outcome === 'required' ? 'required' : 'invalid');
   }
   async staffRecoveryStart(
     input: z.infer<typeof staffRecoveryStartSchema>,
@@ -907,6 +1235,9 @@ export class AuthService {
       candidate?.staffCredential?.passwordHash ??
       `scrypt32768r8p3$${'0'.repeat(32)}$${'0'.repeat(64)}`;
     const passwordValid = await verifyStaffPassword(input.password, encoded);
+    if (this.staffLocked(candidate?.staffCredential)) throw staffLockedError();
+    if (candidate?.staffCredential && !passwordValid)
+      await this.recordStaffFailure(candidate.id, ip);
     if (
       !candidate?.staffCredential ||
       !candidate.authenticatorEnabled ||
@@ -941,6 +1272,7 @@ export class AuthService {
   async staffRecoveryVerify(
     input: z.infer<typeof staffRecoveryVerifySchema>,
     ip: string,
+    userAgent?: string,
   ) {
     await this.rate('staff-recovery-verify-ip', ip, 20);
     const result = await this.db.$transaction(async (tx) => {
@@ -1000,12 +1332,20 @@ export class AuthService {
         where: { id: row.id },
         data: { consumedAt: new Date(this.now()) },
       });
+      const familyId = randomUUID();
+      await this.recordStaffSignIn(tx, user, {
+        familyId,
+        deviceHash: row.deviceHash,
+        method: 'recovery',
+        ip,
+        userAgent,
+      });
       return this.issue(
         tx,
         user.id,
         row.deviceHash,
         'web',
-        randomUUID(),
+        familyId,
         new Date(this.now() + staffSessionRules.maximumMs),
         true,
         true,
@@ -1508,7 +1848,7 @@ export class AuthService {
       await this.fenceSessions(tx, { userId: current.id, revokedAt: null });
       await tx.staffCredential.update({
         where: { userId: current.id },
-        data: { passwordHash },
+        data: { passwordHash, passwordChangedAt: new Date(this.now()) },
       });
       await tx.authSession.updateMany({
         where: { userId: current.id, revokedAt: null },

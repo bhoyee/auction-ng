@@ -46,6 +46,10 @@ import {
   staffSignInSchema,
   staffRecoveryStartSchema,
   staffRecoveryVerifySchema,
+  staffResetRequestSchema,
+  staffResetCheckSchema,
+  staffResetCheckResultSchema,
+  staffResetFinishSchema,
   webRefreshSchema,
 } from '@auction-ng/shared';
 import { AuthService, type SessionTokens } from './auth-service';
@@ -126,6 +130,7 @@ export class AuthController {
       await this.auth.staffSignIn(
         this.parse(staffSignInSchema, body),
         this.ip(request),
+        request.headers['user-agent'],
       ),
     );
   }
@@ -170,7 +175,63 @@ export class AuthController {
       await this.auth.staffRecoveryVerify(
         this.parse(staffRecoveryVerifySchema, body),
         this.ip(request),
+        request.headers['user-agent'],
       ),
+    );
+  }
+  @Public()
+  @Post('staff/password-reset/request')
+  @HttpCode(202)
+  @ApiOperation({
+    summary:
+      'Staff "Forgot password?": emails a single-use 30-minute reset link. Same answer for any address.',
+  })
+  @ApiBody({ schema: responseSchema(staffResetRequestSchema) })
+  async requestStaffReset(@Body() body: unknown, @Req() request: AuthRequest) {
+    this.staffBrowser(request);
+    return this.auth.requestStaffReset(
+      this.parse(staffResetRequestSchema, body),
+      this.ip(request),
+    );
+  }
+  @Public()
+  @Post('staff/password-reset/check')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Checks a staff reset link and says whether an authenticator code is needed.',
+  })
+  @ApiBody({ schema: responseSchema(staffResetCheckSchema) })
+  @ApiOkResponse({ schema: responseSchema(staffResetCheckResultSchema) })
+  async checkStaffReset(@Body() body: unknown, @Req() request: AuthRequest) {
+    this.staffBrowser(request);
+    return this.auth.checkStaffReset(
+      this.parse(staffResetCheckSchema, body),
+      this.ip(request),
+    );
+  }
+  @Public()
+  @Post('staff/password-reset/finish')
+  @HttpCode(204)
+  @ApiOperation({
+    summary:
+      'Sets a new staff password from a reset link (plus authenticator or recovery code when enrolled); signs out every session.',
+  })
+  @ApiBody({ schema: responseSchema(staffResetFinishSchema) })
+  async finishStaffReset(
+    @Body() body: unknown,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    this.staffBrowser(request);
+    await this.auth.finishStaffReset(
+      this.parse(staffResetFinishSchema, body),
+      this.ip(request),
+    );
+    response.setHeader('Cache-Control', 'no-store');
+    response.setHeader(
+      'Set-Cookie',
+      `auction_staff_refresh=; HttpOnly; SameSite=Strict; Path=/auth/staff; Max-Age=0${this.auth.local ? '' : '; Secure'}`,
     );
   }
   @Public()

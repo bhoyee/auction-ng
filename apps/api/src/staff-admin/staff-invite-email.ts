@@ -27,7 +27,7 @@ export async function staffInviteStillValid(tx: Tx, mail: StaffInviteMail) {
   return !!row && !row.usedAt && row.expiresAt > new Date() && row.attempts < 5;
 }
 
-function staffOrigin() {
+export function staffOrigin() {
   const origin = new URL(
     (process.env.STAFF_WEB_ORIGINS ?? 'http://localhost:3301')
       .split(',')[0]
@@ -46,7 +46,7 @@ function staffOrigin() {
   return origin;
 }
 
-const escape = (s: string) =>
+export const escape = (s: string) =>
   s.replace(
     /[&<>"']/g,
     (c) =>

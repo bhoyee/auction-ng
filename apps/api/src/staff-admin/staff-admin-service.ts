@@ -668,6 +668,7 @@ export class StaffAdminService {
         data: {
           userId: row.userId,
           passwordHash,
+          passwordChangedAt: new Date(),
         },
       });
       await tx.user.update({
