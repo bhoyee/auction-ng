@@ -285,6 +285,7 @@ it('filters actual queues and denies financial reads using current staff capabil
       user: {} as never,
       permissions: permissions as never,
       roleName: 'Support',
+      hubs: null,
     };
   });
   const rows = await staff.overviewWidget({} as never, 'attention', q);
