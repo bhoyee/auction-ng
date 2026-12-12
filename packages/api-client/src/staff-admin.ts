@@ -54,6 +54,11 @@ export function createStaffAdminClient(
       ),
     staffMemberAction: (input: s.StaffMemberAction) =>
       post('member-action', s.staffMemberActionSchema, input),
+    /** Hubs the viewer may give (staff part 4). */
+    staffHubOptions: () => get('hub-options', s.staffHubOptionsSchema),
+    /** Replace someone's hubs; signs them out. */
+    staffMemberHubs: (input: s.StaffMemberHubs) =>
+      post('member-hubs', s.staffMemberHubsSchema, input),
     liveLotDetails: (id: string, cursor?: string) =>
       get(
         'live-monitor/lots/' +

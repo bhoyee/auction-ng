@@ -93,10 +93,10 @@ export class ArrivalController {
   @ApiQuery({ name: 'cursor', required: false, type: String })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   @ApiOkResponse({ schema: schema(arrivalPageSchema) })
-  async queue(@Query() query: unknown) {
+  async queue(@Query() query: unknown, @Req() request: AuthRequest) {
     const page = parse(arrivalPageInputSchema, query);
     return arrivalPageSchema.parse(
-      await this.arrivals.list(undefined, page.limit, page.cursor),
+      await this.arrivals.staffList(owner(request), page.limit, page.cursor),
     );
   }
   @Post('staff/arrivals/:id')

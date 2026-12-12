@@ -34,6 +34,16 @@ export const staffSessionQuerySchema = z
   })
   .strict();
 
+export const staffHubSchema = z
+  .object({
+    id: z.uuid(),
+    name: z.string().max(120),
+    code: z.string().max(32),
+    closed: z.boolean(),
+  })
+  .strict();
+export type StaffHub = z.infer<typeof staffHubSchema>;
+
 export const staffMemberSchema = z
   .object({
     id: z.uuid(),
@@ -67,9 +77,36 @@ export const staffMemberSchema = z
       .strict(),
     /** False when the viewer may look but not change this account. */
     canManage: z.boolean(),
+    /** Hubs they're limited to; empty means every hub (staff part 4). */
+    hubs: z.array(staffHubSchema).max(20),
   })
   .strict();
 export type StaffMember = z.infer<typeof staffMemberSchema>;
+
+/** Replace someone's hubs; an empty list means every hub. Signs them out. */
+export const staffMemberHubsSchema = z
+  .object({
+    idempotencyKey: z.uuid(),
+    reason,
+    id: z.uuid(),
+    locationIds: z
+      .array(z.uuid())
+      .max(20)
+      .refine((ids) => new Set(ids).size === ids.length, {
+        message: 'Each hub can only be picked once.',
+      }),
+  })
+  .strict();
+export type StaffMemberHubs = z.input<typeof staffMemberHubsSchema>;
+
+/** Hubs the viewer may give, and whether they may leave the list empty. */
+export const staffHubOptionsSchema = z
+  .object({
+    items: z.array(staffHubSchema).max(50),
+    canGiveAllHubs: z.boolean(),
+  })
+  .strict();
+export type StaffHubOptions = z.infer<typeof staffHubOptionsSchema>;
 
 export const staffMemberActionSchema = z
   .object({

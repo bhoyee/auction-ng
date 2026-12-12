@@ -180,3 +180,74 @@
     padding-top: 8px;
   }
 }
+
+/* Hub chips on the invite form and staff member page (staff part 4). */
+.lv-staff-hubs {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.lv-staff-hubs legend {
+  padding: 0;
+  font-weight: 700;
+}
+.lv-staff-hubs-hint {
+  margin: 0;
+  color: var(--color-slate-600);
+  font-size: 14px;
+}
+.lv-staff-hub-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.lv-staff-hub-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  cursor: pointer;
+}
+.lv-staff-hub-chip:has(input:checked) {
+  border-color: var(--color-indigo-700);
+  background: var(--color-indigo-50);
+  color: var(--color-indigo-900);
+  font-weight: 700;
+}
+.lv-staff-hub-chip input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--color-indigo-700);
+}
+.lv-staff-hub-chip small {
+  color: var(--color-slate-600);
+  font-weight: 400;
+}
+.lv-staff-hub-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+/* Forms style every label as a stacked grid; keep hub chips on one line. */
+fieldset.lv-staff-hubs label.lv-staff-hub-chip {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  width: auto;
+}
+fieldset.lv-staff-hubs label.lv-staff-hub-chip input {
+  flex: none;
+  width: 18px;
+  min-height: 0;
+}

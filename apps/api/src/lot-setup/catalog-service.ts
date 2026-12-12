@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
+import { hubsOf } from '../auth/staff-access';
 import { z } from 'zod';
 import {
   activeToggleSchema,
@@ -619,8 +620,13 @@ export class CatalogService extends LotSetupBase {
         });
       }
       const today = new Date(Date.now() + 3600000).toISOString().slice(0, 10);
+      const hubs = hubsOf(tx);
       const locations = await tx.location.findMany({
-        where: { archivedAt: null, status: 'open' },
+        where: {
+          archivedAt: null,
+          status: 'open',
+          ...(hubs ? { id: { in: [...hubs] } } : {}),
+        },
         orderBy: { name: 'asc' },
         take: 50,
         include: {

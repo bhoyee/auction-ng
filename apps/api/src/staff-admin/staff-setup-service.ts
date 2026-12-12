@@ -21,7 +21,12 @@ import type { AuthIdentity } from '../auth/auth-service';
 import { Prisma } from '../generated/prisma/client';
 import { StaffAdminService } from './staff-admin-service';
 import { decryptPii } from '../security/pii';
-import { staffAccess } from '../auth/staff-access';
+import {
+  assertAllHubs,
+  assertHub,
+  hubsOf,
+  staffAccess,
+} from '../auth/staff-access';
 type Tx = Prisma.TransactionClient;
 export class StaffSetupService {
   constructor(private readonly staff: StaffAdminService) {}
@@ -60,9 +65,18 @@ export class StaffSetupService {
           );
         }
       }
+      // Hub-limited staff see only their own pickup centres (staff part 4).
+      const hubs = v.kind === 'location' ? hubsOf(tx) : null;
       const where = {
         archivedAt: v.view === 'archived' ? { not: null } : null,
-        ...(after ? { id: { gt: after } } : {}),
+        ...(after || hubs
+          ? {
+              id: {
+                ...(after ? { gt: after } : {}),
+                ...(hubs ? { in: [...hubs] } : {}),
+              },
+            }
+          : {}),
         ...(v.search
           ? { name: { contains: v.search, mode: 'insensitive' as const } }
           : {}),
@@ -205,6 +219,11 @@ export class StaffSetupService {
         'setup.manage',
         v.kind + '_saved',
         async (tx) => {
+          if (v.kind === 'location') {
+            // A new centre needs all-hub access; editing needs that hub.
+            if (v.id) assertHub(hubsOf(tx), v.id);
+            else assertAllHubs(hubsOf(tx));
+          }
           if (v.id) {
             const rows =
               v.kind === 'category'
@@ -303,12 +322,22 @@ export class StaffSetupService {
             await tx.$queryRaw`SELECT id FROM locations WHERE id=${v.id}::uuid FOR UPDATE`;
           const r = await this.snapshot(v.kind)(tx, v.id);
           if (!r) throw new NotFoundException();
+          if (v.kind === 'location') assertAllHubs(hubsOf(tx));
           if (r.updatedAt.toISOString() !== v.expectedUpdatedAt)
             throw new ConflictException('Reload before changing this record.');
           if (v.operation === 'purge') {
             if (!r.archivedAt)
               throw new ConflictException(
                 'Archive the unused record before deleting it.',
+              );
+            // Deleting a hub would silently drop its staff links and give
+            // those people every hub, so they must be moved first.
+            if (
+              v.kind === 'location' &&
+              (await tx.locationStaff.count({ where: { locationId: r.id } }))
+            )
+              throw new ConflictException(
+                'Staff are still assigned to this pickup centre. Remove them first.',
               );
             if (v.kind === 'category')
               await tx.category.delete({ where: { id: r.id } });

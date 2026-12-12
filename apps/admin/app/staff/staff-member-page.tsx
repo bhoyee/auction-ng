@@ -5,6 +5,7 @@ import { ApiError } from '@auction-ng/api-client/auth';
 import {
   STAFF_PERMISSION_GROUPS,
   staffActivityLabel,
+  type StaffHubOptions,
   type StaffMember,
   type StaffMemberAction,
 } from '@auction-ng/shared';
@@ -13,6 +14,7 @@ import { Dialog } from '@auction-ng/ui/web/dialog';
 import { Input } from '@auction-ng/ui/web/input';
 import { StaffMessage } from '@auction-ng/ui/web/staff-dashboard-view';
 import { Check, Minus } from '@auction-ng/ui/web/icons';
+import { StaffHubPicker } from './staff-hub-picker';
 
 type Client = ReturnType<typeof createStaffAdminClient>;
 type Pending = {
@@ -114,6 +116,14 @@ export function StaffMemberPage({
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState(''),
     [actionError, setActionError] = useState('');
+  // Hubs dialog (staff part 4).
+  const [hubsOpen, setHubsOpen] = useState(false),
+    [hubIds, setHubIds] = useState<string[]>([]),
+    [hubOptions, setHubOptions] = useState<StaffHubOptions>(),
+    [hubReason, setHubReason] = useState(''),
+    [hubBusy, setHubBusy] = useState(false),
+    [hubError, setHubError] = useState(''),
+    [hubKey, setHubKey] = useState('');
   const refresh = useCallback(() => setReload((v) => v + 1), []);
   useEffect(() => {
     let active = true;
@@ -166,6 +176,57 @@ export function StaffMemberPage({
       );
     } finally {
       setBusy(false);
+    }
+  }
+
+  function openHubs(current: StaffMember) {
+    setHubIds(current.hubs.map((h) => h.id));
+    setHubReason('');
+    setHubError('');
+    setHubKey(crypto.randomUUID());
+    setHubsOpen(true);
+    setHubOptions(undefined);
+    client
+      .staffHubOptions()
+      .then(setHubOptions)
+      .catch(() =>
+        setHubError(
+          'We couldn’t load the hubs. Check your connection and try again.',
+        ),
+      );
+  }
+  async function saveHubs() {
+    if (hubBusy) return;
+    if (hubReason.trim().length < 5) {
+      setHubError('Add a short reason (at least 5 characters) for the log.');
+      return;
+    }
+    if (hubOptions && !hubOptions.canGiveAllHubs && hubIds.length === 0) {
+      setHubError('Pick at least one hub.');
+      return;
+    }
+    setHubBusy(true);
+    setHubError('');
+    try {
+      const result = await client.staffMemberHubs({
+        idempotencyKey: hubKey,
+        reason: hubReason.trim(),
+        id,
+        locationIds: hubIds,
+      });
+      setNotice(result.message);
+      setHubsOpen(false);
+      refresh();
+    } catch (cause) {
+      setHubError(
+        cause instanceof ApiError && cause.status === 403
+          ? 'You can only give hubs you’re assigned to yourself, and only staff who work across all hubs can give every hub.'
+          : cause instanceof ApiError && cause.status === 409
+            ? 'This account or one of the hubs changed. Close this and check the page.'
+            : 'That didn’t work. Check your connection and try again.',
+      );
+    } finally {
+      setHubBusy(false);
     }
   }
 
@@ -307,6 +368,49 @@ export function StaffMemberPage({
               {m.role?.name ?? m.accountRole}. One role per person; changing it
               signs them out so the new access applies straight away.
             </p>
+          </section>
+
+          <section className="lv-setup-card lv-buyer-panel">
+            <div className="lv-staff-member-head">
+              <h2>Hubs</h2>
+              {m.accountRole !== 'admin' && (
+                <div className="lv-buyer-actions">
+                  <Button
+                    size="small"
+                    variant="secondary"
+                    disabled={!manage || m.status === 'deactivated'}
+                    onClick={() => openHubs(m)}
+                  >
+                    Edit hubs
+                  </Button>
+                </div>
+              )}
+            </div>
+            {m.accountRole === 'admin' ? (
+              <p className="lv-buyer-hint">
+                Admins always work across all hubs.
+              </p>
+            ) : m.hubs.length === 0 ? (
+              <p className="lv-buyer-hint">
+                All hubs. {first} sees lots, batches, bins and pickups
+                everywhere.
+              </p>
+            ) : (
+              <>
+                <ul className="lv-staff-hub-list" aria-label="Hubs">
+                  {m.hubs.map((h) => (
+                    <li key={h.id} className="lv-staff-member-chip">
+                      {h.name}
+                      {h.closed ? ' · closed' : ''}
+                    </li>
+                  ))}
+                </ul>
+                <p className="lv-buyer-hint">
+                  {first} only sees lots, batches, bins and pickups at{' '}
+                  {m.hubs.length === 1 ? 'this hub' : 'these hubs'}.
+                </p>
+              </>
+            )}
           </section>
 
           <section className="lv-setup-card lv-buyer-panel">
@@ -559,6 +663,57 @@ export function StaffMemberPage({
             </Button>
             <Button type="submit" busy={busy} disabled={!online}>
               {copy?.button}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      <Dialog
+        open={hubsOpen}
+        title={`Hubs for ${first}`}
+        onClose={() => {
+          if (!hubBusy) setHubsOpen(false);
+        }}
+      >
+        <form
+          className="lv-staff-member-dialog"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void saveHubs();
+          }}
+        >
+          <StaffHubPicker
+            options={hubOptions}
+            value={hubIds}
+            onChange={setHubIds}
+            disabled={hubBusy}
+          />
+          <p>
+            Saving signs {first} out on every device, so the change applies
+            straight away.
+          </p>
+          <Input
+            label="Reason (saved in the activity log)"
+            value={hubReason}
+            onChange={(e) => setHubReason(e.target.value)}
+            placeholder="e.g. moved to the Lekki hub from Monday"
+            required
+          />
+          {hubError && (
+            <p className="agn-field-error" role="alert">
+              {hubError}
+            </p>
+          )}
+          <div className="lv-buyer-actions">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setHubsOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" busy={hubBusy} disabled={!online}>
+              Save hubs
             </Button>
           </div>
         </form>

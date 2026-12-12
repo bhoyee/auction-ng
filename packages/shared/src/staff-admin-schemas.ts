@@ -43,6 +43,8 @@ export const staffInviteSchema = z
     name: z.string().trim().min(2).max(120),
     email: emailSchema,
     roleId: z.uuid(),
+    /** Hubs they work at; leave out for every hub (staff part 4). */
+    locationIds: z.array(z.uuid()).max(20).optional(),
   })
   .strict();
 export const staffAssignmentSchema = z
@@ -171,6 +173,8 @@ export const staffRowSchema = z
     // Staff only: two-step sign-in on, and the latest sign-in time.
     twoFactor: z.boolean().optional(),
     lastSignInAt: z.iso.datetime().nullable().optional(),
+    // Staff only: hub names they're limited to; empty means every hub.
+    hubs: z.array(z.string().max(120)).max(20).optional(),
   })
   .strict();
 export const staffRecordPageSchema = z

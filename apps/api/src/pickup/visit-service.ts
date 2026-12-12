@@ -1,4 +1,10 @@
-import { requireStaffPermission } from '../auth/staff-access';
+import {
+  assertHub,
+  hubSql,
+  hubWhere,
+  requireStaffPermission,
+  type StaffHubs,
+} from '../auth/staff-access';
 import { confirmStorageCollection } from './storage-collection';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
@@ -64,7 +70,7 @@ export class VisitService {
     input: { limit: number; cursor?: string; q: string },
   ) {
     return this.ledger.db.$transaction(async (tx) => {
-      await this.staff(tx, actorId);
+      const hubs = await this.staff(tx, actorId);
       const [at, id] = input.cursor?.split('|') ?? [];
       const boundary =
         at && id
@@ -100,6 +106,7 @@ export class VisitService {
           FROM handovers x JOIN invoice_lines il ON il.id=x.id JOIN lots l ON l.id=il.lot_id
           JOIN invoices i ON i.id=il.invoice_id JOIN users buyer ON buyer.id=i.user_id
           JOIN locations c ON c.id=x.location_id LEFT JOIN users staff ON staff.id=x.staff_id
+          WHERE ${hubSql(hubs, Prisma.sql`x.location_id`)}
         )
         SELECT * FROM h WHERE (${input.q}='' OR position(lower(${input.q}) IN lower(concat_ws(' ',h.title,h."itemNumber",h."supplierLabel",h."invoiceNumber",h."buyerName",h.location,h."staffName")))>0)
         ${boundary} ORDER BY h.sort_at DESC,h.id DESC LIMIT ${input.limit + 1}
@@ -143,14 +150,16 @@ export class VisitService {
   /** Counts beside the pickup desk tabs (2026-12-01). */
   async deskCounts(actorId: string) {
     return this.ledger.db.$transaction(async (tx) => {
-      await this.staff(tx, actorId);
+      const hubs = await this.staff(tx, actorId);
       // Midnight in Lagos (UTC+1, no daylight saving).
       const now = this.now().getTime();
       const midnight = new Date(
         Math.floor((now + 3_600_000) / 86_400_000) * 86_400_000 - 3_600_000,
       );
       const [queue, awaitingCollection, collected] = await Promise.all([
-        tx.pickupVisit.count({ where: { status: 'waiting' } }),
+        tx.pickupVisit.count({
+          where: { status: 'waiting', ...hubWhere(hubs) },
+        }),
         tx.invoiceLine.count({
           where: {
             lot: { status: 'closed' },
@@ -162,6 +171,7 @@ export class VisitService {
                   type: 'pickup',
                   status: { in: [...awaitingPickupStatuses] },
                   collectedAt: null,
+                  ...hubWhere(hubs),
                 },
               },
             },
@@ -170,7 +180,9 @@ export class VisitService {
         tx.$queryRaw<{ n: bigint }[]>`
           SELECT count(*) AS n FROM pickup_collection_items ci
           JOIN pickup_collection_receipts r ON r.id = ci.receipt_id
-          WHERE r.created_at >= ${midnight}`,
+          JOIN pickup_visits v ON v.id = r.visit_id
+          WHERE r.created_at >= ${midnight}
+            AND ${hubSql(hubs, Prisma.sql`v.location_id`)}`,
       ]);
       return {
         queue,
@@ -179,8 +191,9 @@ export class VisitService {
       };
     });
   }
-  private async staff(tx: Tx, id: string) {
-    await requireStaffPermission(tx, id, 'pickup.manage');
+  /** Pickup staff only; returns their hub limit (null = every hub). */
+  private async staff(tx: Tx, id: string): Promise<StaffHubs> {
+    return (await requireStaffPermission(tx, id, 'pickup.manage')).hubs;
   }
   private async audit(
     tx: Tx,
@@ -302,7 +315,7 @@ export class VisitService {
   }
   async scan(actorId: string, input: string) {
     return this.ledger.db.$transaction(async (tx) => {
-      await this.staff(tx, actorId);
+      const hubs = await this.staff(tx, actorId);
       const code = input.replace(/\s+/g, ''),
         where =
           code.length === 8
@@ -315,6 +328,10 @@ export class VisitService {
       if (!candidate)
         throw new NotFoundException(
           'Pass not recognised. Ask the buyer for a fresh pass.',
+        );
+      if (hubs && !hubs.includes(candidate.locationId))
+        throw new ConflictException(
+          `This pass is for ${candidate.location.name}. Ask the buyer to collect there.`,
         );
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`visit:${candidate.userId}:${candidate.locationId}`},0))::text`;
       const pass = await tx.pickupVisitPass.findUnique({
@@ -370,7 +387,10 @@ export class VisitService {
       return visitView(visit);
     });
   }
-  async queue(limit: number, cursor?: string) {
+  async queue(actorId: string, limit: number, cursor?: string) {
+    const hubs = await this.ledger.db.$transaction((tx) =>
+      this.staff(tx, actorId),
+    );
     const anchor = cursor
       ? await this.ledger.db.pickupVisit.findUnique({ where: { id: cursor } })
       : null;
@@ -379,6 +399,7 @@ export class VisitService {
     const rows = await this.ledger.db.pickupVisit.findMany({
       where: {
         status: 'waiting',
+        ...hubWhere(hubs),
         ...(anchor
           ? {
               OR: [
@@ -404,12 +425,15 @@ export class VisitService {
     cursor?: string,
     itemNumber?: string,
   ) {
-    await this.staff(this.ledger.db, actorId);
+    const hubs = await this.ledger.db.$transaction((tx) =>
+      this.staff(tx, actorId),
+    );
     const visit = await this.ledger.db.pickupVisit.findUnique({
       where: { id },
       include: visitInclude,
     });
     if (!visit) throw new NotFoundException();
+    assertHub(hubs, visit.locationId);
     const rows = await this.ledger.db.invoiceLine.findMany({
       where: {
         collection: null,
@@ -463,7 +487,7 @@ export class VisitService {
   async collect(actorId: string, visitId: string, input: CollectionInput) {
     return this.ledger.db.$transaction(
       async (tx) => {
-        await this.staff(tx, actorId);
+        const hubs = await this.staff(tx, actorId);
         await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`pickup-receipt:${input.idempotencyKey}`},0))::text`;
         const previous = await tx.pickupCollectionReceipt.findUnique({
           where: { id: input.idempotencyKey },
@@ -487,6 +511,7 @@ export class VisitService {
         const visit = await tx.pickupVisit.findUnique({
           where: { id: visitId },
         });
+        if (visit) assertHub(hubs, visit.locationId);
         if (!visit || visit.status !== 'waiting')
           throw new ConflictException(
             'This visit is no longer open. Refresh the queue.',
@@ -581,13 +606,14 @@ export class VisitService {
   }
   async cancel(actorId: string, id: string, reason: string) {
     return this.ledger.db.$transaction(async (tx) => {
-      await this.staff(tx, actorId);
+      const hubs = await this.staff(tx, actorId);
       await tx.$queryRaw`SELECT id FROM pickup_visits WHERE id=${id}::uuid FOR UPDATE`;
       const row = await tx.pickupVisit.findUnique({
         where: { id },
         include: visitInclude,
       });
       if (!row) throw new NotFoundException();
+      assertHub(hubs, row.locationId);
       if (row.status === 'cancelled') return visitView(row);
       if (row.status !== 'waiting')
         throw new ConflictException('This visit is already complete.');

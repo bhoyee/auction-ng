@@ -64,3 +64,24 @@ Template `staff-security-v1`, with kinds `locked`, `new-device` and `password-re
   - `password-reset` emails a 30-minute link (active accounts only).
 - **Deactivation** hands back open work in the same transaction: active support chats go to the waiting queue unassigned, uncollected storage jobs lose their assignee, and the support presence goes offline. The result message says how much moved.
 - **Not included:** admins can't reset or turn off another person's two-step sign-in (AGENTS.md §9).
+
+## Hubs (part 4)
+
+- **Who is limited:** anyone with at least one hub set. Admins, and staff with no hubs, see every hub. Links to a closed or deleted hub still count, so removing a hub never widens access.
+- **What is limited:**
+  - lots: the list, counts, summary cards, export, labels, every lot page and change, and the CSV import;
+  - batches: the list, cards, export, picker, detail and every change;
+  - pickup centres and bins: the list, detail, bins and labels, and the lot form's hub list;
+  - pickup desk: queue, counts, history, scanning, items, collect and cancel;
+  - arrivals, and storage: the list, centres, prepare queue, mark ready, adjustments and exceptions.
+- **How it behaves:** records at another hub answer "not found". Creating or moving something into another hub is refused. Scanning another hub's pass says which hub it is for and nothing else.
+- **Setting hubs:**
+  - on the invite form, the staff page (`POST /staff/member-hubs`) or the pickup-centre page;
+  - every change is audited (`staff.staff_member_hubs`) and signs the person out;
+  - `GET /staff/hub-options` lists the hubs the viewer may give.
+- **Guards:**
+  - hub-limited managers only give their own hubs and can't leave anyone on every hub;
+  - creating, closing or deleting a hub, and assigning staff from the centre page, need all-hub access;
+  - a hub with staff can't be deleted for good;
+  - the centre page can't remove someone's only hub.
+- **Not limited yet:** live monitor, invoices, finance, reports and support.

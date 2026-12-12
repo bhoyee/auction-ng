@@ -1,4 +1,9 @@
-import { requireStaffPermission } from '../auth/staff-access';
+import {
+  assertHub,
+  hubWhere,
+  requireStaffPermission,
+  type StaffHubs,
+} from '../auth/staff-access';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { LedgerService } from '../ledger/ledger-service';
 import { encryptPii } from '../security/pii';
@@ -88,7 +93,19 @@ export class ArrivalService {
       );
     });
   }
-  async list(userId: string | undefined, limit: number, cursor?: string) {
+  /** The staff arrivals queue, limited to the person's hubs. */
+  async staffList(actorId: string, limit: number, cursor?: string) {
+    const access = await this.ledger.db.$transaction((tx) =>
+      requireStaffPermission(tx, actorId, 'pickup.manage'),
+    );
+    return this.list(undefined, limit, cursor, access.hubs);
+  }
+  async list(
+    userId: string | undefined,
+    limit: number,
+    cursor?: string,
+    hubs: StaffHubs = null,
+  ) {
     const scope = userId ? { userId } : {};
     const anchor = cursor
       ? await this.ledger.db.pickupArrival.findFirst({
@@ -100,7 +117,7 @@ export class ArrivalService {
       where: {
         ...scope,
         status: { in: active },
-        fulfilment: eligible,
+        fulfilment: { ...eligible, ...hubWhere(hubs) },
         ...(anchor
           ? {
               OR: [
@@ -126,10 +143,21 @@ export class ArrivalService {
     input: z.infer<typeof arrivalUpdateSchema>,
   ) {
     return this.ledger.db.$transaction(async (tx) => {
-      await requireStaffPermission(tx, actorId, 'pickup.manage');
+      const { hubs } = await requireStaffPermission(
+        tx,
+        actorId,
+        'pickup.manage',
+      );
       await tx.$queryRaw`SELECT id FROM pickup_arrivals WHERE id=${id}::uuid FOR UPDATE`;
       const row = await tx.pickupArrival.findUnique({ where: { id }, include });
       if (!row) throw new NotFoundException();
+      if (hubs) {
+        const f = await tx.fulfilment.findUnique({
+          where: { id: row.fulfilmentId },
+          select: { locationId: true },
+        });
+        assertHub(hubs, f?.locationId);
+      }
       if (row.status === input.status) return view(row);
       if (
         row.status !== input.expectedStatus ||

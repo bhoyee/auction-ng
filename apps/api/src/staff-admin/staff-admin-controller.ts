@@ -458,6 +458,39 @@ export class StaffAdminController {
       parse(shapes.staffMemberActionSchema, b),
     );
   }
+  @Get('hub-options')
+  @Capabilities('staff.manage')
+  @ApiOperation({
+    summary:
+      'Hubs this person may give on the invite form and staff member page, and whether they may leave a person on every hub.',
+  })
+  @ApiOkResponse({ schema: schema(shapes.staffHubOptionsSchema) })
+  async hubOptions(
+    @Req() r: AuthRequest,
+    @Res({ passthrough: true }) s: ServerResponse,
+  ) {
+    s.setHeader('Cache-Control', 'no-store');
+    return this.staff.hubOptions(await this.who(r, s));
+  }
+  @Post('member-hubs')
+  @HttpCode(200)
+  @Capabilities('staff.manage')
+  @ApiOperation({
+    summary:
+      'Replace the hubs a staff member works at (empty = every hub). Audited with a reason; signs them out so the new limit applies at once.',
+  })
+  @ApiBody({ schema: schema(shapes.staffMemberHubsSchema) })
+  @ApiOkResponse({ schema: schema(shapes.staffMutationResultSchema) })
+  async memberHubs(
+    @Body() b: unknown,
+    @Req() r: AuthRequest,
+    @Res({ passthrough: true }) s: ServerResponse,
+  ) {
+    return this.staff.memberHubs(
+      await this.who(r, s, true),
+      parse(shapes.staffMemberHubsSchema, b),
+    );
+  }
   @Post('archive')
   @HttpCode(200)
   @Capabilities('records.archive')

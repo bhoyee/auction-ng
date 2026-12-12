@@ -51,7 +51,15 @@ import {
   supplierLabelCheckSchema,
 } from '@auction-ng/shared';
 import type { Prisma } from '../generated/prisma/client';
-import { staffAccess } from '../auth/staff-access';
+import {
+  assertHub,
+  assertTargetHub,
+  hubsOf,
+  hubWhere,
+  rememberHubs,
+  staffAccess,
+  type StaffHubs,
+} from '../auth/staff-access';
 import { LedgerService } from '../ledger/ledger-service';
 import { effectiveCategory } from '../lot-setup/category-service';
 import { fieldError } from '../lot-setup/lot-setup-base';
@@ -66,6 +74,7 @@ import {
   STAGE_SQL,
   summary,
   tabCounts,
+  scopeLocations,
 } from './lots-query';
 
 type Tx = Prisma.TransactionClient;
@@ -305,20 +314,25 @@ export class LotsAdminService {
       throw new ForbiddenException(
         'Your account does not have permission for this action.',
       );
+    rememberHubs(tx, access.hubs);
     return access;
+  }
+  private hubs(tx: Tx): StaffHubs {
+    return hubsOf(tx);
   }
 
   /** Records of a deleted lot are for admins (records.purge) only. */
   private async visible(tx: Tx, access: Access, id: string) {
     const lot = await tx.lot.findUnique({
       where: { id },
-      select: { deletedAt: true },
+      select: { deletedAt: true, locationId: true },
     });
     if (
       !lot ||
       (lot.deletedAt && !access.permissions.includes('records.purge'))
     )
       throw new NotFoundException('Lot not found.');
+    assertHub(access.hubs, lot.locationId, 'Lot not found.');
   }
 
   private async lockLot(tx: Tx, id: string) {
@@ -328,6 +342,7 @@ export class LotsAdminService {
       include: { settlement: true, images: { orderBy: { sortOrder: 'asc' } } },
     });
     if (!lot) throw new NotFoundException('Lot not found.');
+    assertHub(this.hubs(tx), lot.locationId, 'Lot not found.');
     return lot;
   }
 
@@ -405,10 +420,11 @@ export class LotsAdminService {
       const fullNames = access.permissions.includes('buyers.names');
       if (f.tab === 'deleted' && !canSeeDeleted)
         throw new ForbiddenException('Only admins can see deleted lots.');
+      const scoped = scopeLocations(f, access.hubs);
       const [counts, cards, page] = await inOrder(
-        () => tabCounts(tx, f, canSeeDeleted),
-        () => summary(tx),
-        () => pageIds(tx, f),
+        () => tabCounts(tx, scoped, canSeeDeleted),
+        () => summary(tx, access.hubs),
+        () => pageIds(tx, scoped),
       );
       const rows = await rowDetails(tx, page.ids);
       return lotListPageSchema.parse({
@@ -608,6 +624,7 @@ export class LotsAdminService {
         },
       });
       if (!lot || lot.deletedAt) throw new NotFoundException('Lot not found.');
+      assertHub(this.hubs(tx), lot.locationId, 'Lot not found.');
       return (await this.editorOf(tx, lot)).editor;
     });
   }
@@ -632,6 +649,7 @@ export class LotsAdminService {
       if (!lot) throw new NotFoundException('Lot not found.');
       if (lot.deletedAt && !access.permissions.includes('records.purge'))
         throw new NotFoundException('Lot not found.');
+      assertHub(access.hubs, lot.locationId, 'Lot not found.');
       const { stage, hasBids, editor } = await this.editorOf(tx, lot);
       const [top, watching, activityCount, rules, scheduledAudit] =
         await inOrder(
@@ -941,6 +959,7 @@ export class LotsAdminService {
         'Pick a pickup location from Lot setup.',
         400,
       );
+    assertTargetHub(this.hubs(tx), lot.locationId);
     await lotSetupReferences(tx, {
       locationId: lot.locationId,
       binId: lot.binId,
@@ -1371,6 +1390,7 @@ export class LotsAdminService {
       });
       if (!source || source.deletedAt)
         throw new NotFoundException('Lot not found.');
+      assertHub(this.hubs(tx), source.locationId, 'Lot not found.');
       const copy = duplicateLotFields({
         ...source,
         runTimeMinutes: runMinutes(source),
@@ -2055,7 +2075,13 @@ export class LotsAdminService {
     const [locations, bins, batches, brands] = await inOrder(
       () =>
         tx.location.findMany({
-          where: { archivedAt: null },
+          // Hub-limited staff can import only into their own hubs.
+          where: {
+            archivedAt: null,
+            ...(this.hubs(tx)
+              ? { id: { in: [...(this.hubs(tx) ?? [])] } }
+              : {}),
+          },
           select: { id: true, code: true },
         }),
       () =>
@@ -2186,6 +2212,7 @@ export class LotsAdminService {
         })
         .parse(prior);
     const { good, problems } = await this.db.$transaction(async (tx) => {
+      await this.access(tx, actorId, 'inventory.write');
       const { ctx } = await this.csvContext(tx, v.categoryId);
       try {
         return validateLotCsv(v.csv, ctx);
@@ -2333,7 +2360,11 @@ export class LotsAdminService {
     return this.db.$transaction(async (tx) => {
       await this.access(tx, actorId, 'inventory.read');
       const lots = await tx.lot.findMany({
-        where: { id: { in: ids }, deletedAt: null },
+        where: {
+          id: { in: ids },
+          deletedAt: null,
+          ...hubWhere(this.hubs(tx)),
+        },
         include: { bin: true, location: true },
       });
       const byId = new Map(lots.map((l) => [l.id, l]));

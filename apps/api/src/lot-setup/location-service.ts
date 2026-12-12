@@ -1,4 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { assertAllHubs, assertHub, hubsOf } from '../auth/staff-access';
+import { encryptPii } from '../security/pii';
 import { z } from 'zod';
 import {
   PICKUP_FREE_WORKING_DAYS,
@@ -168,8 +170,9 @@ export class LocationService extends LotSetupBase {
   async list(who: AuthIdentity) {
     return this.db.$transaction(async (tx) => {
       const { canManage } = await this.reader(tx, who);
+      const hubs = hubsOf(tx);
       const rows = await tx.location.findMany({
-        where: { archivedAt: null },
+        where: { archivedAt: null, ...(hubs ? { id: { in: [...hubs] } } : {}) },
         orderBy: [{ status: 'desc' }, { name: 'asc' }],
         take: 50,
       });
@@ -246,6 +249,7 @@ export class LocationService extends LotSetupBase {
         },
       });
       if (!row || row.archivedAt) throw new NotFoundException();
+      assertHub(hubsOf(tx), row.id);
       const usedOnLots = await tx.lot.count({ where: { locationId: id } });
       const bins = await this.binCounts(tx, id);
       const hours = days.map((day) => {
@@ -376,6 +380,8 @@ export class LocationService extends LotSetupBase {
       v.id ? 'updated' : 'created',
       async (tx) => {
         let before: Awaited<ReturnType<LocationService['snapshot']>> = null;
+        if (v.id) assertHub(hubsOf(tx), v.id);
+        else assertAllHubs(hubsOf(tx));
         if (v.id) {
           await tx.$queryRaw`SELECT id FROM locations WHERE id=${v.id}::uuid FOR UPDATE`;
           before = await this.snapshot(tx, v.id);
@@ -476,6 +482,7 @@ export class LocationService extends LotSetupBase {
       v.closed ? 'closed' : 'reopened',
       async (tx) => {
         await tx.$queryRaw`SELECT id FROM locations WHERE id=${v.id}::uuid FOR UPDATE`;
+        assertAllHubs(hubsOf(tx));
         const before = await tx.location.findUnique({ where: { id: v.id } });
         if (!before || before.archivedAt) throw new NotFoundException();
         assertFresh(before.updatedAt, v.expectedUpdatedAt, 'location');
@@ -504,6 +511,7 @@ export class LocationService extends LotSetupBase {
     const v = parseInput(locationBinRuleSchema, input);
     return this.change(who, v, 'location', 'bin_rule_changed', async (tx) => {
       await tx.$queryRaw`SELECT id FROM locations WHERE id=${v.id}::uuid FOR UPDATE`;
+      assertHub(hubsOf(tx), v.id);
       const before = await tx.location.findUnique({ where: { id: v.id } });
       if (!before || before.archivedAt) throw new NotFoundException();
       assertFresh(before.updatedAt, v.expectedUpdatedAt, 'location');
@@ -531,6 +539,7 @@ export class LocationService extends LotSetupBase {
     const v = parseInput(locationStaffSchema, input);
     return this.change(who, v, 'location', 'staff_assigned', async (tx) => {
       await tx.$queryRaw`SELECT id FROM locations WHERE id=${v.id}::uuid FOR UPDATE`;
+      assertAllHubs(hubsOf(tx));
       const location = await tx.location.findUnique({ where: { id: v.id } });
       if (!location || location.archivedAt) throw new NotFoundException();
       const staff = await tx.user.findMany({
@@ -548,12 +557,62 @@ export class LocationService extends LotSetupBase {
         where: { locationId: v.id },
         select: { userId: true },
       });
+      const was = new Set(before.map((b) => b.userId));
+      const now = new Set(staff.map((s) => s.id));
+      const removed = [...was].filter((id) => !now.has(id)).sort();
+      const added = [...now].filter((id) => !was.has(id)).sort();
+      // Taking away someone's only hub would give them every hub, so that
+      // has to be a deliberate choice on their staff page.
+      if (removed.length) {
+        const others = await tx.locationStaff.groupBy({
+          by: ['userId'],
+          where: { userId: { in: removed }, locationId: { not: v.id } },
+        });
+        const kept = new Set(others.map((o) => o.userId));
+        const only = removed.filter((id) => !kept.has(id));
+        if (only.length) {
+          const names = await tx.user.findMany({
+            where: { id: { in: only } },
+            select: { name: true },
+            orderBy: { name: 'asc' },
+          });
+          throw fieldError(
+            'staffIds',
+            `${names.map((n) => n.name).join(', ')} only work${only.length === 1 ? 's' : ''} at this hub. Change their hubs on their staff page instead.`,
+          );
+        }
+      }
       await tx.locationStaff.deleteMany({ where: { locationId: v.id } });
       await tx.locationStaff.createMany({
         data: staff.map((s) => ({ locationId: v.id, userId: s.id })),
       });
+      // Like the staff page: each changed person is signed out and audited.
+      for (const userId of [...removed, ...added].sort()) {
+        await this.staff.revokeAll(tx, userId);
+        await tx.auditLog.create({
+          data: {
+            actorId: who.user.id,
+            action: 'staff.staff_member_hubs',
+            entityType: 'staff-operation',
+            entityId: userId,
+            afterCiphertext: encryptPii(
+              JSON.stringify({
+                location: location.name,
+                change: was.has(userId) ? 'removed' : 'added',
+              }),
+              'audit',
+            ),
+          },
+        });
+      }
       return {
-        result: { id: v.id, message: 'Staff for this location saved.' },
+        result: {
+          id: v.id,
+          message:
+            removed.length + added.length
+              ? 'Staff for this location saved. People whose hubs changed have been signed out.'
+              : 'Staff for this location saved.',
+        },
         before: before.map((b) => b.userId),
         after: staff.map((s) => s.id),
       };
@@ -564,6 +623,7 @@ export class LocationService extends LotSetupBase {
     const v = parseInput(lotSetupDeleteSchema, input);
     return this.change(who, v, 'location', 'deleted', async (tx) => {
       await tx.$queryRaw`SELECT id FROM locations WHERE id=${v.id}::uuid FOR UPDATE`;
+      assertAllHubs(hubsOf(tx));
       const before = await this.snapshot(tx, v.id);
       if (!before) throw new NotFoundException();
       assertFresh(before.updatedAt, v.expectedUpdatedAt, 'location');
@@ -598,6 +658,7 @@ export class LocationService extends LotSetupBase {
         where: { id: locationId },
       });
       if (!location || location.archivedAt) throw new NotFoundException();
+      assertHub(hubsOf(tx), location.id);
       const all = await this.binCounts(tx, locationId);
       const rows = all.map((b) => {
         const lots = Number(b.lots);
@@ -703,6 +764,7 @@ export class LocationService extends LotSetupBase {
           where: { id: v.locationId },
         });
         if (!location || location.archivedAt) throw new NotFoundException();
+        assertHub(hubsOf(tx), location.id);
         let before: Awaited<ReturnType<LocationService['binSnapshot']>> = null;
         if (v.id) {
           before = await this.binSnapshot(tx, v.id);
@@ -765,6 +827,7 @@ export class LocationService extends LotSetupBase {
         where: { id: v.locationId },
       });
       if (!location || location.archivedAt) throw new NotFoundException();
+      assertHub(hubsOf(tx), location.id);
       const existing = await tx.bin.findMany({
         where: { locationId: v.locationId, deletedAt: null },
         select: { code: true },
@@ -814,6 +877,7 @@ export class LocationService extends LotSetupBase {
       await tx.$queryRaw`SELECT id FROM bins WHERE id=${v.id}::uuid FOR UPDATE`;
       const before = await this.binSnapshot(tx, v.id);
       if (!before || before.deletedAt) throw new NotFoundException();
+      assertHub(hubsOf(tx), before.locationId);
       assertFresh(before.updatedAt, v.expectedUpdatedAt, 'bin');
       const [row] = await tx.$queryRaw<{ n: bigint }[]>`
         SELECT count(*) AS n FROM lots l WHERE l.bin_id=${v.id}::uuid AND ${CURRENT_LOT}`;
@@ -845,6 +909,7 @@ export class LocationService extends LotSetupBase {
         where: { id: locationId },
       });
       if (!location || location.archivedAt) throw new NotFoundException();
+      assertHub(hubsOf(tx), location.id);
       const bins = await tx.bin.findMany({
         where: {
           locationId,
