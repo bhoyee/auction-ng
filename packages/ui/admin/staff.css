@@ -5,3 +5,178 @@
 @import '../web/staff-overview.css';
 @import './overview.css';
 @import '../web/staff-workspace.css';
+
+/* Staff member page and Active sessions (staff and roles part 3b, 2026-12-12). */
+.lv-staff-member-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.lv-staff-member-sub {
+  display: block;
+  color: var(--color-slate-600);
+  font-size: 13px;
+  font-weight: 400;
+}
+.lv-staff-member-chip {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: var(--radius-control);
+  background: var(--color-indigo-50);
+  color: var(--color-indigo-900);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.lv-staff-can {
+  display: grid;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.lv-staff-can li {
+  display: grid;
+  grid-template-columns: 24px minmax(120px, 180px) minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid var(--color-line);
+  font-size: 14px;
+}
+.lv-staff-can li span:last-child {
+  color: var(--color-slate-600);
+}
+.lv-staff-can-icon {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--color-canvas);
+  color: var(--color-slate-600);
+}
+.lv-staff-can li[data-allowed='true'] .lv-staff-can-icon {
+  background: color-mix(
+    in srgb,
+    var(--color-win-600) 14%,
+    var(--color-surface)
+  );
+  color: var(--color-win-600);
+}
+.lv-staff-member-locked {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--color-danfo-400);
+  border-radius: var(--radius-control);
+  background: color-mix(
+    in srgb,
+    var(--color-danfo-400) 16%,
+    var(--color-surface)
+  );
+}
+.lv-staff-member-locked p,
+.lv-staff-member-reset {
+  margin: 0;
+  font-size: 14px;
+}
+.lv-staff-member-reset {
+  margin-top: 14px;
+}
+.lv-staff-activity {
+  display: grid;
+  margin: 0;
+  padding: 0 16px 8px;
+  list-style: none;
+}
+.lv-staff-activity li {
+  display: grid;
+  grid-template-columns: minmax(110px, auto) minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--color-line);
+  font-size: 14px;
+}
+.lv-staff-activity li > span {
+  color: var(--color-slate-600);
+}
+.lv-staff-activity li > button {
+  justify-self: start;
+  text-align: left;
+}
+.lv-staff-member-devices .agn-button {
+  white-space: nowrap;
+}
+.lv-staff-member-deactivate {
+  border-color: color-mix(
+    in srgb,
+    var(--color-outbid-600) 35%,
+    var(--color-line)
+  );
+}
+.lv-staff-member-deactivate h2 {
+  color: var(--color-outbid-600);
+}
+.lv-staff-member-deactivate p {
+  margin: 0;
+  color: var(--color-slate-600);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.lv-staff-member-dialog {
+  display: grid;
+  gap: 14px;
+}
+.lv-staff-member-dialog p {
+  margin: 0;
+}
+.lv-staff-sessions {
+  display: grid;
+  gap: 12px;
+}
+@media (max-width: 767px) {
+  .lv-staff-can li {
+    grid-template-columns: 24px minmax(0, 1fr);
+  }
+  .lv-staff-can li span:last-child {
+    grid-column: 2;
+  }
+  .lv-staff-activity li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}
+/* Phones: each signed-in device becomes a small card so Sign out stays in view. */
+@media (max-width: 767px) {
+  .lv-staff-session-table thead {
+    display: none;
+  }
+  .lv-staff-session-table,
+  .lv-staff-session-table tbody,
+  .lv-staff-session-table tr,
+  .lv-staff-session-table td {
+    display: block;
+    width: 100%;
+  }
+  .lv-staff-session-table tr {
+    padding: 12px 16px;
+    border-top: 1px solid var(--color-line);
+  }
+  .lv-staff-session-table tr:first-child {
+    border-top: 0;
+  }
+  .lv-staff-session-table td {
+    padding: 2px 0;
+    border: 0;
+  }
+  .lv-staff-session-table td[data-label]::before {
+    content: attr(data-label) ': ';
+    color: var(--color-slate-600);
+  }
+  .lv-staff-session-table td:last-child {
+    padding-top: 8px;
+  }
+}

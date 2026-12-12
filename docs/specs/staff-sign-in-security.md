@@ -42,8 +42,25 @@ Owner-approved 2026-12-12 (staff and roles part 3a). Rules live in `staffSignInR
   - writes `staff.password_reset` to the audit log.
 - It does not sign in.
 - A wrong code still counts towards the link's 5 attempts.
-- Admin-sent reset links and early unlock come with the staff member page (part 3b).
+- Admins can also send a reset link from the staff member page (part 3b). The email says who asked for it.
 
 ## Emails
 
 Template `staff-security-v1`, with kinds `locked`, `new-device` and `password-reset`, sent through the notification outbox.
+
+## Staff member page and sessions (part 3b)
+
+- **Who:** everything here needs `staff.manage`. A delegated manager can view an admin's page but every action is refused, the same rule as role changes.
+- **Member page** (`GET /staff/members/:id`):
+  - role and what that role can do;
+  - devices signed in now (8-hour sessions, 15 minutes idle);
+  - two-step status, password date, last sign-in, failed sign-ins in 30 days, lock state, who invited them;
+  - their last 10 audited actions;
+  - how much open work deactivation would hand back.
+- **Active sessions tab** (`GET /staff/sessions`): every staff sign-in that is live now, newest activity first, 50 per page.
+- **Actions** (`POST /staff/member-action`), each with a reason and audited as `staff.staff_member_<action>`:
+  - `sign-out` for one sign-in (`sessionId`) or everywhere;
+  - `unlock` clears the lock, the wrong-attempt count and the sign-in limit for that address;
+  - `password-reset` emails a 30-minute link (active accounts only).
+- **Deactivation** hands back open work in the same transaction: active support chats go to the waiting queue unassigned, uncollected storage jobs lose their assignee, and the support presence goes offline. The result message says how much moved.
+- **Not included:** admins can't reset or turn off another person's two-step sign-in (AGENTS.md §9).

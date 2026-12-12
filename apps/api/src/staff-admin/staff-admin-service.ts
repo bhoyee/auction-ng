@@ -45,7 +45,17 @@ import {
   fromLedgerKobo,
   type StaffPermission,
   type StaffRow,
+  staffRoles,
+  staffSessionRules,
+  staffSignInRules,
 } from '@auction-ng/shared';
+import {
+  staffMemberSchema,
+  staffMemberActionSchema,
+  staffSessionPageSchema,
+  staffSessionQuerySchema,
+} from '@auction-ng/shared';
+import { createStaffReset } from '../auth/staff-password-reset';
 import type { Prisma } from '../generated/prisma/client';
 import type { AuthIdentity, AuthService } from '../auth/auth-service';
 import type { LedgerService } from '../ledger/ledger-service';
@@ -53,6 +63,8 @@ import { requireStaffPermission, staffAccess } from '../auth/staff-access';
 import { encryptPii, decryptPii, hashPii } from '../security/pii';
 import { newTotpSecret, hashStaffPassword } from '../auth/staff-crypto';
 import { STAFF_INVITE_TEMPLATE } from './staff-invite-email';
+/** Support chats still being worked on; solved and closed ones keep their owner. */
+const ACTIVE_SUPPORT = ['waiting', 'open', 'waiting_buyer', 'snoozed'];
 type Tx = Prisma.TransactionClient;
 type Fence = { fenceEligibility: (tx: Tx, id: string) => Promise<unknown> };
 const encode = (value: unknown) => encryptPii(JSON.stringify(value), 'audit');
@@ -1230,6 +1242,25 @@ export class StaffAdminService {
             where: { userId: r.id, revokedAt: null },
             data: { revokedAt: new Date() },
           });
+          if (
+            v.operation === 'archive' &&
+            r.role !== 'buyer' &&
+            r.role !== 'supplier'
+          ) {
+            const moved = await this.handBackWork(tx, r.id);
+            const parts = [
+              moved.supportChats &&
+                `${moved.supportChats} support ${moved.supportChats === 1 ? 'chat' : 'chats'}`,
+              moved.storageJobs &&
+                `${moved.storageJobs} storage ${moved.storageJobs === 1 ? 'job' : 'jobs'}`,
+            ].filter(Boolean);
+            return {
+              id: v.id,
+              message: parts.length
+                ? `Deactivated. ${parts.join(' and ')} went back to the queue.`
+                : 'Deactivated.',
+            };
+          }
         }
         return {
           id: v.id,
@@ -1266,6 +1297,328 @@ export class StaffAdminService {
         };
       },
     );
+  }
+  /** Live staff sign-ins (one row per session family), newest activity first. */
+  private async liveSessions(
+    tx: Tx,
+    who: AuthIdentity,
+    where: Prisma.AuthSessionWhereInput,
+    take: number,
+  ) {
+    const now = new Date();
+    const rows = await tx.authSession.findMany({
+      where: {
+        ...where,
+        revokedAt: null,
+        expiresAt: { gt: now },
+        staffLastActiveAt: {
+          gt: new Date(now.getTime() - staffSessionRules.idleMs),
+        },
+        OR: [{ staffAuthenticated: true }, { staffMfa: true }],
+      },
+      orderBy: { id: 'asc' },
+      take,
+      select: {
+        id: true,
+        familyId: true,
+        userId: true,
+        staffLastActiveAt: true,
+        createdAt: true,
+        user: { select: { name: true } },
+      },
+    });
+    const families = [...new Set(rows.map((r) => r.familyId))];
+    const signIns = families.length
+      ? await tx.staffSignIn.findMany({
+          where: { familyId: { in: families } },
+        })
+      : [];
+    const byFamily = new Map(signIns.map((s) => [s.familyId, s]));
+    const mine = await tx.authSession.findUnique({
+      where: { id: who.sessionId },
+      select: { familyId: true },
+    });
+    return {
+      rows,
+      items: rows.map((r) => {
+        const s = byFamily.get(r.familyId);
+        return {
+          id: r.familyId,
+          userId: r.userId,
+          name: r.user.name,
+          device: s?.deviceLabel ?? 'Unknown device',
+          address: s?.ipMasked ?? 'Unknown address',
+          signedInAt: (s?.createdAt ?? r.createdAt).toISOString(),
+          lastActiveAt: r.staffLastActiveAt.toISOString(),
+          current: r.familyId === mine?.familyId,
+        };
+      }),
+    };
+  }
+  /** "Active sessions" tab: every staff member signed in right now. */
+  async staffSessions(who: AuthIdentity, input: unknown) {
+    const v = staffSessionQuerySchema.parse(input ?? {});
+    return this.ledger.db.$transaction(async (tx) => {
+      await this.actor(tx, who, 'staff.manage');
+      const { rows, items } = await this.liveSessions(
+        tx,
+        who,
+        {
+          user: { hiddenFromStaffDirectory: false },
+          ...(v.cursor ? { id: { gt: v.cursor } } : {}),
+        },
+        v.limit + 1,
+      );
+      const page = items.slice(0, v.limit);
+      return staffSessionPageSchema.parse({
+        items: page.sort((a, b) =>
+          b.lastActiveAt.localeCompare(a.lastActiveAt),
+        ),
+        nextCursor:
+          rows.length > v.limit ? (rows[v.limit - 1]?.id ?? null) : null,
+      });
+    });
+  }
+  /** The staff member page: account, sign-ins, recent activity, work held. */
+  async member(who: AuthIdentity, id: string) {
+    const value = z.uuid().parse(id);
+    return this.ledger.db.$transaction(async (tx) => {
+      await this.actor(tx, who, 'staff.manage');
+      const user = await tx.user.findFirst({
+        where: {
+          id: value,
+          role: { in: [...staffRoles] },
+          hiddenFromStaffDirectory: false,
+        },
+        include: {
+          staffMembership: { include: { role: true } },
+          staffCredential: {
+            select: {
+              userId: true,
+              passwordChangedAt: true,
+              lockedUntil: true,
+            },
+          },
+        },
+      });
+      if (!user) throw new NotFoundException('Staff member not found.');
+      const since = new Date(Date.now() - staffSignInRules.failureWindowMs);
+      const [failed, last, activity, invite, supportChats, storageJobs] =
+        await Promise.all([
+          tx.auditLog.count({
+            where: {
+              entityType: 'user',
+              entityId: user.id,
+              action: 'staff.sign_in_failed',
+              createdAt: { gte: since },
+            },
+          }),
+          tx.staffSignIn.findFirst({
+            where: { userId: user.id },
+            orderBy: { createdAt: 'desc' },
+          }),
+          tx.auditLog.findMany({
+            where: { actorId: user.id },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take: 10,
+            select: { id: true, action: true, createdAt: true },
+          }),
+          tx.auditLog.findFirst({
+            where: {
+              entityId: user.id,
+              action: { in: ['staff_invited', 'staff.invited'] },
+            },
+            orderBy: { createdAt: 'asc' },
+            select: { actor: { select: { name: true } } },
+          }),
+          tx.supportConversation.count({
+            where: { assigneeId: user.id, state: { in: ACTIVE_SUPPORT } },
+          }),
+          tx.pickupStorageCase.count({
+            where: { assignedToId: user.id, collectedAt: null },
+          }),
+        ]);
+      const { items } = await this.liveSessions(
+        tx,
+        who,
+        { userId: user.id },
+        50,
+      );
+      let canManage = true;
+      try {
+        await this.guardTarget(tx, who, user);
+      } catch {
+        canManage = false;
+      }
+      const invited = !user.staffCredential && user.status === 'suspended';
+      return staffMemberSchema.parse({
+        id: user.id,
+        name: user.name,
+        email: user.emailCiphertext
+          ? decryptPii(Buffer.from(user.emailCiphertext), 'email')
+          : '',
+        status: invited
+          ? 'invited'
+          : user.archivedAt
+            ? 'deactivated'
+            : user.status === 'active'
+              ? 'active'
+              : 'suspended',
+        role: user.staffMembership
+          ? {
+              id: user.staffMembership.role.id,
+              name: user.staffMembership.role.name,
+            }
+          : null,
+        accountRole: user.role,
+        permissions: staffPermissionsFor(
+          user.role,
+          user.staffMembership?.role.permissions,
+        ),
+        joinedAt: user.createdAt.toISOString(),
+        updatedAt: user.updatedAt.toISOString(),
+        invitedBy: invite?.actor?.name ?? null,
+        twoFactor: user.authenticatorEnabled,
+        passwordChangedAt:
+          user.staffCredential?.passwordChangedAt?.toISOString() ?? null,
+        lockedUntil:
+          user.staffCredential?.lockedUntil &&
+          user.staffCredential.lockedUntil.getTime() > Date.now()
+            ? user.staffCredential.lockedUntil.toISOString()
+            : null,
+        failedSignIns30d: failed,
+        lastSignIn: last
+          ? {
+              at: last.createdAt.toISOString(),
+              device: last.deviceLabel,
+              address: last.ipMasked,
+            }
+          : null,
+        sessions: items.sort((a, b) =>
+          b.lastActiveAt.localeCompare(a.lastActiveAt),
+        ),
+        activity: activity.map((a) => ({
+          id: a.id,
+          action: a.action,
+          at: a.createdAt.toISOString(),
+        })),
+        handback: { supportChats, storageJobs },
+        canManage,
+      });
+    });
+  }
+  /** Sign out (one sign-in or everywhere), unlock, or email a reset link. */
+  async memberAction(who: AuthIdentity, input: unknown) {
+    const v = staffMemberActionSchema.parse(input);
+    return this.mutation(
+      who,
+      v,
+      'staff.manage',
+      'staff_member_' + v.action.replace('-', '_'),
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM users WHERE id=${v.id}::uuid FOR UPDATE`;
+        const target = await tx.user.findFirst({
+          where: { id: v.id, role: { in: [...staffRoles] } },
+          include: { staffCredential: true },
+        });
+        if (!target) throw new NotFoundException('Staff member not found.');
+        await this.guardTarget(tx, who, target);
+        if (v.action === 'sign-out') {
+          const where = {
+            userId: target.id,
+            revokedAt: null,
+            ...(v.sessionId ? { familyId: v.sessionId } : {}),
+          };
+          const ids = await tx.authSession.findMany({
+            where,
+            orderBy: { id: 'asc' },
+            select: { id: true },
+          });
+          for (const s of ids)
+            await tx.$queryRaw`SELECT id FROM auth_sessions WHERE id=${s.id}::uuid FOR UPDATE`;
+          const ended = await tx.authSession.updateMany({
+            where,
+            data: { revokedAt: new Date() },
+          });
+          return {
+            id: target.id,
+            message: v.sessionId
+              ? ended.count
+                ? 'Signed out on that device.'
+                : 'That device was already signed out.'
+              : `Signed out everywhere (${ended.count} ${ended.count === 1 ? 'session' : 'sessions'}).`,
+          };
+        }
+        if (!target.staffCredential || target.archivedAt)
+          throw new ConflictException(
+            'This person hasn’t set up their account or has been deactivated.',
+          );
+        if (v.action === 'unlock') {
+          await tx.staffCredential.update({
+            where: { userId: target.id },
+            data: { lockedUntil: null, failedAttempts: 0 },
+          });
+          if (target.emailCiphertext)
+            await tx.$executeRaw`DELETE FROM auth_rate_limits WHERE key=${hashPii(
+              `staff-sign-in-email:${decryptPii(Buffer.from(target.emailCiphertext), 'email')}`,
+              'auth-rate',
+            )}`;
+          return { id: target.id, message: 'Account unlocked.' };
+        }
+        if (target.status !== 'active')
+          throw new ConflictException('This account isn’t active.');
+        await createStaffReset(tx, target, {
+          id: who.user.id,
+          name: who.user.name,
+        });
+        return {
+          id: target.id,
+          message: 'Reset link sent. It works once, for 30 minutes.',
+        };
+      },
+      async (tx, id) =>
+        tx.user.findUnique({
+          where: { id },
+          select: {
+            id: true,
+            status: true,
+            staffCredential: { select: { lockedUntil: true } },
+          },
+        }),
+    );
+  }
+  /**
+   * Deactivating hands a person's open work back: their active support chats
+   * go to the waiting queue unassigned and uncollected storage jobs lose
+   * their assignee. Their name stays on everything they already did.
+   */
+  private async handBackWork(tx: Tx, userId: string) {
+    const chats = await tx.supportConversation.findMany({
+      where: { assigneeId: userId, state: { in: ACTIVE_SUPPORT } },
+      orderBy: { id: 'asc' },
+      select: { id: true },
+    });
+    for (const chat of chats) {
+      await tx.$queryRaw`SELECT id FROM support_conversations WHERE id=${chat.id}::uuid FOR UPDATE`;
+      await tx.supportConversation.update({
+        where: { id: chat.id },
+        data: {
+          assigneeId: null,
+          state: 'waiting',
+          snoozedUntil: null,
+          waitingSince: new Date(),
+        },
+      });
+    }
+    const storage = await tx.pickupStorageCase.updateMany({
+      where: { assignedToId: userId, collectedAt: null },
+      data: { assignedToId: null, revision: { increment: 1 } },
+    });
+    await tx.supportAgent.updateMany({
+      where: { userId },
+      data: { presence: 'offline' },
+    });
+    return { supportChats: chats.length, storageJobs: storage.count };
   }
   async records(who: AuthIdentity, input: unknown) {
     return this.ledger.db.$transaction(async (tx) => {
@@ -1388,19 +1741,35 @@ export class StaffAdminService {
           orderBy: { id: 'asc' },
           take,
         });
+        // One query for the page's latest sign-ins (no per-row lookups).
+        const lastSignIns =
+          v.kind === 'staff' && rows.length
+            ? new Map(
+                (
+                  await tx.staffSignIn.groupBy({
+                    by: ['userId'],
+                    where: { userId: { in: rows.map((r) => r.id) } },
+                    _max: { createdAt: true },
+                  })
+                ).map((g) => [g.userId, g._max.createdAt]),
+              )
+            : undefined;
         items = rows.map((r) => ({
           ...base(r),
           title: r.name,
           reference: r.id.slice(0, 8).toUpperCase(),
+          ...(lastSignIns
+            ? {
+                twoFactor: r.authenticatorEnabled,
+                lastSignInAt: lastSignIns.get(r.id)?.toISOString() ?? null,
+              }
+            : {}),
           // Invited staff who haven't set a password yet.
           status:
             v.kind === 'staff' && !r.staffCredential && r.status === 'suspended'
               ? 'invited'
               : r.status,
-          ...(v.kind === 'staff' &&
-          !r.staffCredential &&
-          r.status === 'suspended' &&
-          r.emailCiphertext
+          ...(v.kind === 'staff' && r.emailCiphertext
             ? {
                 email: decryptPii(Buffer.from(r.emailCiphertext), 'email'),
               }

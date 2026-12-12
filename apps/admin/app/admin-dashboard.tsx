@@ -16,6 +16,7 @@ import {
   STAFF_PERMISSION_GROUPS,
   holdsRootPermission,
   type StaffRow,
+  type StaffMember,
   type StaffRecordQuery,
   type StaffPermission,
   type TokenResponse,
@@ -53,6 +54,8 @@ import { StrikeReasonsSettings } from './buyers/strike-reasons-settings';
 import { CompanySettings } from './invoices/company-details';
 import { BatchesArea } from './batches/batches-area';
 import { LiveMonitor } from './live-monitor';
+import { StaffMemberPage } from './staff/staff-member-page';
+import { StaffSessions } from './staff/staff-sessions';
 import { Button } from '@auction-ng/ui/web/button';
 import { Input } from '@auction-ng/ui/web/input';
 import { Dialog } from '@auction-ng/ui/web/dialog';
@@ -214,6 +217,20 @@ type Action = {
   row?: StaffRow;
   operation?: string;
 };
+/** A staff list row for the shared role, name and deactivate dialogs. */
+function memberRow(m: StaffMember): StaffRow {
+  return {
+    id: m.id,
+    title: m.name,
+    reference: m.id.slice(0, 8).toUpperCase(),
+    status: m.status === 'deactivated' ? 'suspended' : m.status,
+    createdAt: m.joinedAt,
+    updatedAt: m.updatedAt,
+    detail: m.role?.name ?? m.accountRole,
+    ...(m.role ? { roleId: m.role.id } : {}),
+    email: m.email,
+  };
+}
 type Props = {
   apiUrl: string;
   session: TokenResponse;
@@ -323,6 +340,8 @@ export function AdminDashboard({
   );
   const [section, setSection] = useState<StaffSection>('overview'),
     [chosenTab, setTab] = useState('main'),
+    [memberId, setMemberId] = useState<string>(),
+    [memberRevision, setMemberRevision] = useState(0),
     [trashKind, setTrashKind] = useState<'lots' | 'buyers' | 'staff' | 'roles'>(
       'lots',
     ),
@@ -458,6 +477,7 @@ export function AdminDashboard({
     setCursor(undefined);
     setPages([]);
     setStatus('');
+    setMemberId(undefined);
     setQuery('');
     setSearch('');
     if (next === 'lot-setup') {
@@ -790,7 +810,10 @@ export function AdminDashboard({
               ? trashKind
               : 'withdrawals';
   // Finance › Refunds and payouts has its own page (2026-12-04).
-  const isTable = ['staff', 'audit', 'trash'].includes(section);
+  const staffElsewhere =
+    section === 'staff' && (tab === 'sessions' || !!memberId);
+  const isTable =
+    ['staff', 'audit', 'trash'].includes(section) && !staffElsewhere;
   const records = useStaffRead(
     () =>
       client.records({
@@ -925,6 +948,7 @@ export function AdminDashboard({
         );
       else setAction(undefined);
       records.refresh();
+      setMemberRevision((v) => v + 1);
       roleOptions.refresh();
       access.refresh();
     } catch (cause) {
@@ -1402,11 +1426,28 @@ export function AdminDashboard({
           canSetBuyNow={can('auctions.manage')}
         />
       )}
-      {section === 'staff' && (
+      {section === 'staff' && memberId && (
+        <StaffMemberPage
+          client={client}
+          id={memberId}
+          online={online}
+          revision={memberRevision}
+          canDeactivate={can('records.archive') && memberId !== owner}
+          onBack={() => setMemberId(undefined)}
+          onChangeRole={(m) => open({ kind: 'assign', row: memberRow(m) })}
+          onRename={(m) => open({ kind: 'rename', row: memberRow(m) })}
+          onDeactivate={(m) =>
+            open({ kind: 'archive', row: memberRow(m), operation: 'archive' })
+          }
+          {...(can('audit.read') ? { onOpenAudit: setAuditId } : {})}
+        />
+      )}
+      {section === 'staff' && !memberId && (
         <div className="lv-staff-tabs" role="tablist" aria-label="Team records">
           {[
             ['main', 'Staff members'],
             ['roles', 'Roles & permissions'],
+            ['sessions', 'Active sessions'],
           ].map(([id, label]) => (
             <button
               key={id}
@@ -1421,6 +1462,13 @@ export function AdminDashboard({
             </button>
           ))}
         </div>
+      )}
+      {section === 'staff' && !memberId && tab === 'sessions' && (
+        <StaffSessions
+          client={client}
+          online={online}
+          onOpenMember={setMemberId}
+        />
       )}
       {/* Finance pages are chosen from the sidebar (owner, 2026-12-03). */}
       {section === 'finance' && tab === 'overview' && can('finance.read') && (
@@ -1715,6 +1763,31 @@ export function AdminDashboard({
                                 </span>
                               )}
                             </>
+                          ) : kind === 'staff' ? (
+                            <>
+                              {row.detail}
+                              {row.status !== 'invited' && (
+                                <small className="lv-staff-member-sub">
+                                  {row.twoFactor
+                                    ? 'Two-step on'
+                                    : 'Two-step not set up'}
+                                  {' · '}
+                                  {row.lastSignInAt
+                                    ? 'last sign-in ' +
+                                      new Date(row.lastSignInAt).toLocaleString(
+                                        'en-NG',
+                                        {
+                                          timeZone: 'Africa/Lagos',
+                                          day: 'numeric',
+                                          month: 'short',
+                                          hour: 'numeric',
+                                          minute: '2-digit',
+                                        },
+                                      )
+                                    : 'never signed in'}
+                                </small>
+                              )}
+                            </>
                           ) : (
                             row.detail
                           )}
@@ -1852,6 +1925,15 @@ export function AdminDashboard({
                                       Archive
                                     </Button>
                                   )}
+                                {kind === 'staff' && (
+                                  <Button
+                                    size="small"
+                                    variant="secondary"
+                                    onClick={() => setMemberId(row.id)}
+                                  >
+                                    Manage
+                                  </Button>
+                                )}
                                 {kind === 'staff' && (
                                   <span className="lv-icon-actions">
                                     <IconAction
