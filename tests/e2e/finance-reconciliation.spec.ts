@@ -157,6 +157,10 @@ const calendarDay = (page: Page, day: string) =>
   page.getByRole('button', { name: new RegExp(`^${longDay(day)}:`) });
 const status = (page: Page) =>
   page.locator('p.lv-setup-inline-note[role="status"]');
+// Each money action waits for the server (ledger write, audit, re-check):
+// allow a slow CI machine the same 30 s the test gives its other server steps.
+const confirmed = (page: Page, text: string) =>
+  expect(status(page)).toContainText(text, { timeout: 30_000 });
 
 test('yesterday opens with the calendar, both totals and three exceptions', async ({
   page,
@@ -274,7 +278,7 @@ test('an admin credits, corrects and refunds once each, then closes the day', as
   await expect(dialog).toContainText('can never be credited twice');
   await shot(page, 'credit-dialog-1280');
   await dialog.getByRole('button', { name: 'Credit ₦100,000' }).click();
-  await expect(status(page)).toContainText('Credited.');
+  await confirmed(page, 'Credited.');
   await expect(page.locator('.lv-rec-items li')).toHaveCount(2);
 
   await item(page, 'Halima Sani')
@@ -287,9 +291,7 @@ test('an admin credits, corrects and refunds once each, then closes the day', as
   await dialog.getByLabel(/Open a support ticket/).uncheck();
   await shot(page, 'correct-dialog-1280');
   await dialog.getByRole('button', { name: 'Post +₦5,000' }).click();
-  await expect(status(page)).toContainText(
-    'Correction of +₦5,000 posted to the buyer’s wallet.',
-  );
+  await confirmed(page, 'Correction of +₦5,000 posted to the buyer’s wallet.');
 
   await item(page, '₦37,500')
     .getByRole('button', { name: 'Refund to sender' })
@@ -299,7 +301,7 @@ test('an admin credits, corrects and refunds once each, then closes the day', as
     .fill('The top-up account belongs to no wallet any more.');
   await shot(page, 'refund-dialog-1280');
   await dialog.getByRole('button', { name: 'Refund to sender' }).click();
-  await expect(status(page)).toContainText('Refund asked for.');
+  await confirmed(page, 'Refund asked for.');
   await expect(item(page, '₦37,500')).toContainText('Refund requested');
   await expect(
     page.getByRole('button', { name: 'Close the day' }),
@@ -307,7 +309,7 @@ test('an admin credits, corrects and refunds once each, then closes the day', as
   await item(page, '₦37,500')
     .getByRole('button', { name: 'Check refund' })
     .click();
-  await expect(status(page)).toContainText('Refunded.');
+  await confirmed(page, 'Refunded.');
   await expect(page.locator('.lv-rec-items li')).toHaveCount(0);
   await expect(calendarDay(page, days.problemDay)).toHaveAttribute(
     'data-tone',
@@ -328,7 +330,7 @@ test('an admin credits, corrects and refunds once each, then closes the day', as
 
   await page.getByRole('button', { name: 'Close the day' }).click();
   await dialog.getByRole('button', { name: 'Close the day' }).click();
-  await expect(status(page)).toContainText('Day closed.');
+  await confirmed(page, 'Day closed.');
   await expect(calendarDay(page, days.problemDay)).toHaveAttribute(
     'data-tone',
     'closed',

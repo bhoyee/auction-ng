@@ -580,10 +580,13 @@ describe('report exports', () => {
         .subarray(0, 5)
         .toString(),
     ).toBe('%PDF-');
+    // Always change the first character: a fixed 'A' left the link valid
+    // whenever the signature already started with 'A' (1 run in 64).
+    const sig = url.searchParams.get('sig') ?? '';
     const tampered = new URL(url);
     tampered.searchParams.set(
       'sig',
-      'A' + (url.searchParams.get('sig') ?? '').slice(1),
+      (sig.startsWith('A') ? 'B' : 'A') + sig.slice(1),
     );
     expect((await fetch(tampered)).status).toBe(401);
     const late = new URL(url);
