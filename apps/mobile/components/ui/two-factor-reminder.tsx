@@ -15,8 +15,8 @@ import { useSession } from '../../lib/session';
 import { Body } from './controls';
 
 /**
- * Buyers without two-step sign-in (2026-12-11). Calm indigo, hidden for a
- * week when closed, gone once the session says 2FA is on.
+ * Buyers without two-step sign-in (2026-12-11). Warning yellow, never red
+ * (owner, 2026-12-13); hidden for a week when closed, gone once 2FA is on.
  */
 export function TwoFactorReminder() {
   const { session } = useSession();
@@ -48,7 +48,7 @@ export function TwoFactorReminder() {
   };
   return (
     <View style={r.box} accessibilityLabel="Two-step sign-in reminder">
-      <ShieldCheck color={t.colors['indigo-900']} size={20} />
+      <ShieldCheck color={t.colors.ink} size={20} />
       <View style={r.copy}>
         <Body tone="section" style={r.title}>
           {TWO_FACTOR_REMINDER_TITLE}
@@ -86,14 +86,14 @@ const r = StyleSheet.create({
     borderWidth: 1,
     borderLeftWidth: 4,
     borderColor: t.colors.line,
-    borderLeftColor: t.colors['indigo-900'],
-    backgroundColor: t.colors['indigo-50'],
+    borderLeftColor: t.colors['danfo-400'],
+    backgroundColor: t.colors['danfo-50'],
   },
   copy: { flex: 1, gap: t.spacing.xs },
   title: { fontSize: 15, lineHeight: 20 },
   action: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
   actionText: {
-    color: t.colors['indigo-900'],
+    color: t.colors.ink,
     fontWeight: '600',
     textDecorationLine: 'underline',
   },

@@ -180,7 +180,12 @@ export function ProductCard({
           <>
             <Body style={n.cardPrice}>{formatNaira(lot.startPriceKobo)}</Body>
             {lot.comingSoon ? (
-              <Body tone="fine">Coming soon · date to be announced</Body>
+              <Body
+                tone="fine"
+                accessibilityLabel="Coming soon, date to be announced"
+              >
+                Coming soon
+              </Body>
             ) : (
               <Body tone="fine">
                 Goes live{' '}

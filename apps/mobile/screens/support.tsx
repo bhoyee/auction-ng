@@ -159,17 +159,19 @@ export default function SupportScreen() {
     draft?: string;
   }>();
   return (
-    <SafeAreaView style={st.screen} edges={['top', 'left', 'right', 'bottom']}>
-      <Private>
-        <BuyerHelp
-          initialId={
-            /^[a-f0-9-]{36}$/i.test(params.conversation ?? '')
-              ? (params.conversation ?? '')
-              : ''
-          }
-          draft={(params.draft ?? '').slice(0, 400)}
-        />
-      </Private>
+    <SafeAreaView style={st.screenTop} edges={['top', 'left', 'right']}>
+      <SafeAreaView style={st.screen} edges={['bottom']}>
+        <Private>
+          <BuyerHelp
+            initialId={
+              /^[a-f0-9-]{36}$/i.test(params.conversation ?? '')
+                ? (params.conversation ?? '')
+                : ''
+            }
+            draft={(params.draft ?? '').slice(0, 400)}
+          />
+        </Private>
+      </SafeAreaView>
     </SafeAreaView>
   );
 }
@@ -312,7 +314,7 @@ function Header({
               : router.replace('/')
         }
       >
-        <ArrowLeft color={colors['indigo-900']} size={22} />
+        <ArrowLeft color={colors.surface} size={22} />
       </Pressable>
       {avatar}
       <View style={st.headText}>

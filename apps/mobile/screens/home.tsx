@@ -179,7 +179,12 @@ const HomeLot = memo(function HomeLot({
         {lot.comingSoon ? (
           // No date yet: no countdown (2026-11-29).
           <View style={h.soonBadge}>
-            <Body style={h.soonText}>Coming soon · date to be announced</Body>
+            <Body
+              style={h.soonText}
+              accessibilityLabel="Coming soon, date to be announced"
+            >
+              Coming soon
+            </Body>
           </View>
         ) : (
           <HomeCountdown
@@ -372,12 +377,14 @@ export default function HomeScreen() {
     <SafeAreaView style={h.page} edges={['top', 'left', 'right']}>
       <View style={[h.header, h.panelHeader]}>
         <View style={h.between}>
-          <Image
-            source={logo}
-            style={h.brandLogo}
-            contentFit="contain"
-            accessibilityLabel="GiddyDeal"
-          />
+          <View style={h.brandPlate}>
+            <Image
+              source={logo}
+              style={h.brandLogo}
+              contentFit="contain"
+              accessibilityLabel="GiddyDeal"
+            />
+          </View>
           <Pressable
             style={({ pressed }) => [h.icon, h.panelIcon, pressed && h.pressed]}
             accessibilityRole="button"
@@ -413,6 +420,7 @@ export default function HomeScreen() {
         )}
       </View>
       <ScrollView
+        style={h.scroller}
         contentContainerStyle={[h.content, h.contentFlush]}
         showsVerticalScrollIndicator={false}
       >
