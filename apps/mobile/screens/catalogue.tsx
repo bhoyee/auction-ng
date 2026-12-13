@@ -384,7 +384,7 @@ export function BrowseScreen({ upcoming = false }: { upcoming?: boolean }) {
   return (
     <Page
       title={upcoming ? 'Upcoming Deals' : 'Browse'}
-      back={false}
+      onBack={() => router.navigate('/')}
       scroll={false}
     >
       <View style={n.browseTop}>
@@ -425,12 +425,15 @@ export function BrowseScreen({ upcoming = false }: { upcoming?: boolean }) {
           <View style={n.between}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Back to categories"
+              accessibilityLabel={`${resultsTitle}. Back to categories`}
               style={n.browseBack}
               onPress={backToLanding}
             >
-              <ChevronLeft size={20} color={colors['indigo-900']} />
-              <Body style={n.browseBackText}>Browse</Body>
+              <ChevronLeft size={22} color={colors['indigo-900']} />
+              {/* The screen's name, not "Browse" again (owner 2026-12-13). */}
+              <Body tone="section" style={n.browseBackText} numberOfLines={1}>
+                {resultsTitle}
+              </Body>
             </Pressable>
             {!scheduled && (
               <CatalogueFilter
@@ -443,11 +446,6 @@ export function BrowseScreen({ upcoming = false }: { upcoming?: boolean }) {
               />
             )}
           </View>
-        )}
-        {!landing && !upcoming && (
-          <Body tone="section" style={n.bold} numberOfLines={2}>
-            {resultsTitle}
-          </Body>
         )}
         {searched && (read.data?.items.length ?? 0) > 0 && (
           <SaveSearchBar search={searched} />

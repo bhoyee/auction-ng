@@ -27,7 +27,8 @@ const shortcuts: {
   {
     title: 'All Deals',
     Art: AllDealsArt,
-    href: '/browse',
+    // Opens the All deals list, not the category list (owner 2026-12-13).
+    href: '/browse?mode=all',
     tint: art.indigoSoft,
   },
   {
