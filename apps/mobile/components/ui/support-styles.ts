@@ -152,11 +152,10 @@ export const supportStyles = StyleSheet.create({
     borderRadius: t.radius.card,
     backgroundColor: t.colors.line,
   },
+  // Sits below the list, not over it, so the last conversation can always
+  // scroll into view (owner report 2026-12-13).
+  homeScrollEnd: { paddingBottom: t.spacing.lg },
   homeFoot: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
     gap: t.spacing.xs,
     padding: t.spacing.lg,
     backgroundColor: t.colors.surface,
