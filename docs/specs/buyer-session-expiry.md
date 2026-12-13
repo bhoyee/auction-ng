@@ -1,5 +1,7 @@
 # Buyer session expiry
 
+> **Amended 2026-12-13 (owner-approved):** this idle rule now applies to the website only. Buyer sign-ins from the mobile app (`client: 'mobile'`) have no idle limit and last 90 days from their latest renewal (`mobileBuyerSessionRules`, `buyerIdleEndsAt` in `packages/shared/src/buyer-session.ts`). For those sessions `idleExpiresAt` equals `expiresAt`, so app versions that still show the warning never reach it. The app's warning dialog is removed; it only opens sign-in when the server ends a sign-in. The mobile notes below describe the earlier behaviour.
+
 Owner-requested amendment, implemented 2026-11-27: buyer sessions on the website and mobile app expire after fifteen minutes without accepted interaction. Warn during the final minute and offer **Stay signed in**. This supersedes the earlier staff-only inactivity rollout, which left buyers unchanged. Staff retain their existing independent fifteen-minute inactivity and eight-hour maximum rules.
 
 ## Server authority

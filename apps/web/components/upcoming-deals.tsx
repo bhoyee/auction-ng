@@ -5,7 +5,7 @@ import {
   readUpcomingDeals,
 } from '@auction-ng/api-client/prebids';
 type CataloguePage = Awaited<ReturnType<typeof readUpcomingDeals>>;
-import { CalendarClock } from '@auction-ng/ui/web/icons';
+import { CalendarClock, Search } from '@auction-ng/ui/web/icons';
 import { BuyerPage } from '@auction-ng/ui/web/buyer-page';
 import { BuyerGrid } from '@auction-ng/ui/web/buyer-grids';
 import { UpcomingCard } from '@auction-ng/ui/web/upcoming';
@@ -21,8 +21,22 @@ export function UpcomingDeals({ initial }: { initial?: CataloguePage }) {
     [error, setError] = useState(false),
     // Quiet background refresh: keep what is shown, note it is reconnecting.
     [stale, setStale] = useState(false),
-    [version, setVersion] = useState(0);
+    [version, setVersion] = useState(0),
+    // Upcoming search (2026-12-13): name, brand or lot number.
+    [query, setQuery] = useState(''),
+    [term, setTerm] = useState('');
   const now = useServerClock();
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const next = query.trim();
+      if (next === term) return;
+      setTerm(next);
+      setCursor(undefined);
+      setHistory([]);
+      setPage(undefined);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [query, term]);
   const shown = useRef(page);
   shown.current = page;
   useEffect(() => {
@@ -32,7 +46,7 @@ export function UpcomingDeals({ initial }: { initial?: CataloguePage }) {
       if (busy || document.hidden) return;
       busy = true;
       try {
-        const next = await readUpcomingDeals(apiUrl, cursor);
+        const next = await readUpcomingDeals(apiUrl, cursor, term);
         if (active) {
           setPage(next);
           setError(false);
@@ -57,7 +71,7 @@ export function UpcomingDeals({ initial }: { initial?: CataloguePage }) {
       window.removeEventListener('focus', read);
       window.removeEventListener('online', read);
     };
-  }, [cursor, version]);
+  }, [cursor, version, term]);
   return (
     <BuyerPage
       title="UPCOMING DEALS"
@@ -65,6 +79,18 @@ export function UpcomingDeals({ initial }: { initial?: CataloguePage }) {
       headingIcon={<CalendarClock aria-hidden="true" strokeWidth={1.5} />}
       description="See what’s launching next. Set a private pre-bid limit or come back when bidding opens."
     >
+      <label className="agn-upcoming-search">
+        <Search size={20} aria-hidden="true" />
+        <span className="agn-sr-only">Search upcoming deals</span>
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search by item or brand"
+          maxLength={120}
+          autoComplete="off"
+        />
+      </label>
       {stale && page && (
         <p className="agn-deals-status" role="status">
           Reconnecting… showing the latest deals we have.
@@ -83,7 +109,15 @@ export function UpcomingDeals({ initial }: { initial?: CataloguePage }) {
         </Toast>
       )}
       {!page && !error && <p role="status">Loading upcoming deals…</p>}
-      {page?.items.length === 0 && (
+      {page?.items.length === 0 && term && (
+        <EmptyState title={`No scheduled deals match “${term}”`}>
+          Try another word or the brand name.{' '}
+          <a href={`/search?${new URLSearchParams({ q: term })}`}>
+            Search live deals
+          </a>
+        </EmptyState>
+      )}
+      {page?.items.length === 0 && !term && (
         <EmptyState title="More deals are on the way">
           Scheduled deals will appear here before bidding opens.{' '}
           <a href="/deals">Browse live deals</a>
@@ -96,7 +130,7 @@ export function UpcomingDeals({ initial }: { initial?: CataloguePage }) {
           ))}
         </BuyerGrid>
       )}
-      <ComingSoonDeals now={now} />
+      <ComingSoonDeals now={now} term={term} />
       {page && (
         <div className="agn-prebid-actions">
           <Button
@@ -130,7 +164,7 @@ export function UpcomingDeals({ initial }: { initial?: CataloguePage }) {
  * Lots announced without a date (owner decision 2026-11-14): buyers can view
  * and watch them; pre-bids open once staff set a go-live time.
  */
-function ComingSoonDeals({ now }: { now: number }) {
+function ComingSoonDeals({ now, term }: { now: number; term: string }) {
   const [page, setPage] = useState<CataloguePage>();
   // Extra pages from "Show more"; the first page refreshes quietly.
   const [more, setMore] = useState<CataloguePage['items']>([]);
@@ -139,9 +173,13 @@ function ComingSoonDeals({ now }: { now: number }) {
   const loadedMore = useRef(false);
   useEffect(() => {
     let active = true;
+    // A new search starts the list again.
+    loadedMore.current = false;
+    setMore([]);
+    setPage(undefined);
     const read = () => {
       if (document.hidden) return;
-      readComingSoonDeals(apiUrl)
+      readComingSoonDeals(apiUrl, undefined, 24, term)
         .then((first) => {
           if (!active) return;
           setPage(first);
@@ -157,7 +195,7 @@ function ComingSoonDeals({ now }: { now: number }) {
       clearInterval(timer);
       window.removeEventListener('focus', read);
     };
-  }, []);
+  }, [term]);
   if (!page?.items.length) return null;
   return (
     <section aria-labelledby="coming-soon-title">
@@ -183,7 +221,7 @@ function ComingSoonDeals({ now }: { now: number }) {
             onClick={() => {
               setLoadingMore(true);
               loadedMore.current = true;
-              readComingSoonDeals(apiUrl, next)
+              readComingSoonDeals(apiUrl, next, 24, term)
                 .then((p) => {
                   setMore((extra) => [...extra, ...p.items]);
                   setNext(p.nextCursor);

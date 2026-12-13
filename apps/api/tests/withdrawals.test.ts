@@ -1675,6 +1675,7 @@ it.each([
   'origin-expired',
   'origin-version',
   'no-mfa',
+  'beyond-app-lifetime',
 ] as const)(
   'withdrawal rotation rejects %s changes without reserving funds',
   async (change) => {
@@ -1746,6 +1747,12 @@ it.each([
       await ledger.db.authSession.update({
         where: { id: f.current.id },
         data: { buyerMfa: false },
+      });
+    // An app sign-in renews to 90 days ahead (2026-12-13), never further.
+    if (change === 'beyond-app-lifetime')
+      await ledger.db.authSession.update({
+        where: { id: f.current.id },
+        data: { expiresAt: new Date(Date.now() + 91 * 24 * 60 * 60_000) },
       });
     await expect(
       service.confirm(f.user.id, f.current.id, {

@@ -187,6 +187,25 @@ async function audit(
     },
   });
 }
+/**
+ * Upcoming search (2026-12-13): every word must appear in the item name,
+ * brand or lot number. Upcoming lists are small, so no search index is needed.
+ */
+export function upcomingWords(q?: string): Prisma.LotWhereInput {
+  const words = (q ?? '').split(/\s+/).filter(Boolean).slice(0, 8);
+  if (!words.length) return {};
+  return {
+    AND: words.map((word) => ({
+      OR: [
+        { title: { contains: word, mode: 'insensitive' as const } },
+        { lotNumber: { contains: word, mode: 'insensitive' as const } },
+        {
+          brand: { name: { contains: word, mode: 'insensitive' as const } },
+        },
+      ],
+    })),
+  };
+}
 export class CatalogueService {
   readDealStates?: (
     ids: string[],
@@ -336,7 +355,7 @@ export class CatalogueService {
       serverTime: now.toISOString(),
     };
   }
-  async upcoming(input: { limit: number; cursor?: string }) {
+  async upcoming(input: { limit: number; cursor?: string; q?: string }) {
     const cursor = decode(input.cursor, 'upcoming-v1');
     if (cursor && !z.iso.datetime().safeParse(cursor.value).success)
       throw new BadRequestException('Invalid upcoming cursor.');
@@ -345,6 +364,7 @@ export class CatalogueService {
       where: {
         status: 'scheduled',
         endAt: { gt: now },
+        ...upcomingWords(input.q),
         ...(cursor
           ? {
               OR: [
@@ -377,7 +397,7 @@ export class CatalogueService {
    * keeps the day and the moment the list was first read, so paging stays
    * consistent across midnight and new announcements don't shift pages.
    */
-  async comingSoon(input: { limit: number; cursor?: string }) {
+  async comingSoon(input: { limit: number; cursor?: string; q?: string }) {
     const cursor = decode(input.cursor, 'coming-soon-v2');
     const now = new Date();
     let page = comingSoonPage(now);
@@ -397,7 +417,11 @@ export class CatalogueService {
     }
     const anchor = new Date(page.t);
     const all = await this.db.lot.findMany({
-      where: { ...comingSoonLot, comingSoonAt: { not: null, lte: anchor } },
+      where: {
+        ...comingSoonLot,
+        comingSoonAt: { not: null, lte: anchor },
+        ...upcomingWords(input.q),
+      },
       select: { id: true, comingSoonAt: true },
       take: COMING_SOON_MAX,
     });

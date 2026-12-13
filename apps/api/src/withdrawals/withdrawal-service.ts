@@ -31,6 +31,7 @@ import {
   withdrawalConflictMessages,
   withdrawalInProgressMessage,
   payoutNeedsApproval,
+  mobileBuyerSessionRules,
   type WithdrawalReviewReason,
 } from '@auction-ng/shared';
 import type { Withdrawal, Prisma } from '../generated/prisma/client';
@@ -713,7 +714,12 @@ export class WithdrawalService {
           origin.client !== session.client ||
           origin.authenticatorVersion !== session.authenticatorVersion ||
           origin.expiresAt <= new Date() ||
-          session.expiresAt > origin.expiresAt
+          // Website sign-ins never move their end. App sign-ins move it to
+          // 90 days after each renewal (owner 2026-12-13), never further.
+          (session.client === 'mobile'
+            ? session.expiresAt.getTime() >
+              Date.now() + mobileBuyerSessionRules.lifetimeMs
+            : session.expiresAt > origin.expiresAt)
         )
           throw new ForbiddenException();
       }
