@@ -581,6 +581,8 @@ export default function AuthScreen() {
           // Sign-up offers sign-in; password recovery belongs to sign-in.
           <Button
             variant="ghost"
+            singleLine
+            fullWidth
             disabled={busy}
             onPress={() => {
               setMode('login');

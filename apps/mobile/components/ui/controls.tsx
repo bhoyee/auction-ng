@@ -69,8 +69,11 @@ export function Button({
   size = 'regular',
   accessibilityLabel,
   fullWidth = false,
+  singleLine = false,
 }: {
   children: string;
+  /** Keep the label on one line, shrinking the text on narrow phones. */
+  singleLine?: boolean;
   onPress?: () => void;
   disabled?: boolean;
   busy?: boolean;
@@ -114,6 +117,13 @@ export function Button({
             : s.brandText,
           (disabled || busy) && variant === 'success' && s.disabledActionText,
         ]}
+        {...(singleLine
+          ? {
+              numberOfLines: 1,
+              adjustsFontSizeToFit: true,
+              minimumFontScale: 0.7,
+            }
+          : {})}
       >
         {busy ? 'Please wait…' : children}
       </Text>
