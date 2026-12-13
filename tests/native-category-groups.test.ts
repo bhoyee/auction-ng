@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { categoryIcons, categoryIconId } from '../packages/shared/src/lot-setup';
+import {
+  categoryIcons,
+  categoryIconId,
+} from '../packages/shared/src/lot-setup';
 import { categoryGroups } from '../apps/mobile/lib/category-groups';
 
 const cat = (
