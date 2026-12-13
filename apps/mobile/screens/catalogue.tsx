@@ -2,29 +2,21 @@ import { ConditionBadge } from '../components/ui/condition-badge';
 import { DiscountBadge } from '../components/ui/discount-badge';
 import { InstantWinBadge } from '../components/ui/instant-win-badge';
 import {
-  browseCollections,
   cardAction,
   collectionFromParam,
-  collectionParam,
   collectionSection,
   type BrowseCollection,
 } from '../lib/browse-collections';
 import { CatalogueFilter } from '../components/ui/catalogue-filter';
+import { BrowseLanding } from '../components/ui/browse-landing';
 import { browseDeals } from '@auction-ng/api-client/deals';
 import { databaseValues, type DealFilters } from '@auction-ng/shared';
 import { useEffect, useState } from 'react';
-import {
-  View,
-  Pressable,
-  ScrollView,
-  TextInput,
-  useWindowDimensions,
-} from 'react-native';
-import { mobileTheme as t } from '@auction-ng/ui';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { View, Pressable, TextInput, useWindowDimensions } from 'react-native';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import { FlashList } from '@shopify/flash-list';
-import { Heart, Search } from 'lucide-react-native';
+import { ChevronLeft, Heart, Search } from 'lucide-react-native';
 import {
   createCatalogueClient,
   createSearchClient,
@@ -35,7 +27,7 @@ import {
 } from '@auction-ng/api-client/prebids';
 import type { CatalogueLot } from '@auction-ng/shared';
 import { Page, Notice, Loading, Pagination } from '../components/ui/page';
-import { Body, Button, Tabs } from '../components/ui/controls';
+import { Body, Button } from '../components/ui/controls';
 import { formatNaira } from '@auction-ng/shared/money';
 import { AuctionCountdown } from '../components/ui/auction-countdown';
 import { colors } from '../components/ui/styles';
@@ -256,7 +248,7 @@ export function BrowseScreen({ upcoming = false }: { upcoming?: boolean }) {
   const [focused, setFocused] = useState(false);
   // Filters from a saved search or link; cleared when the buyer types.
   const [searchExtra, setSearchExtra] = useState<Omit<SearchFilters, 'q'>>({});
-  const { width, fontScale } = useWindowDimensions();
+  const { width } = useWindowDimensions();
   const columns = width >= 1100 ? 4 : width >= 700 ? 3 : 2;
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState<DealFilters>({
@@ -267,8 +259,15 @@ export function BrowseScreen({ upcoming = false }: { upcoming?: boolean }) {
     conditions: [...databaseValues.lotConditions],
   });
   const categories = useLiveRead(() =>
-    createCatalogueClient(apiUrl).categories({ limit: 50 }),
+    createCatalogueClient(apiUrl).categories({ limit: 50, icons: true }),
   );
+  // Browse opens on the category list (Amazon style, 2026-12-13); a shortcut,
+  // category, search or link opens the deal results.
+  const [view, setView] = useState<'landing' | 'results'>(() =>
+    upcoming || params.mode || searchFromParams(params) ? 'results' : 'landing',
+  );
+  const [title, setTitle] = useState('');
+  const navigation = useNavigation();
   const [mode, setMode] = useState<BrowseCollection>('All Deals'),
     [query, setQuery] = useState(''),
     [cursor, setCursor] = useState<string>(),
@@ -285,6 +284,10 @@ export function BrowseScreen({ upcoming = false }: { upcoming?: boolean }) {
     setMode(collectionFromParam(params.mode));
     setCursor(undefined);
     setHistory([]);
+    if (params.mode) {
+      setView('results');
+      setTitle(collectionTitle(collectionFromParam(params.mode)));
+    }
   }, [params.mode]);
   // Opened from a saved search or a link: run that exact search.
   useEffect(() => {
@@ -296,6 +299,7 @@ export function BrowseScreen({ upcoming = false }: { upcoming?: boolean }) {
     setSearchExtra(extra);
     setCursor(undefined);
     setHistory([]);
+    setView('results');
   }, [params.q, params.categoryId, params.locationId, params.maxPriceKobo]);
   const scheduled = upcoming || mode === 'Upcoming';
   // Search covers every auction, so it never limits itself to Instant Win.
@@ -325,6 +329,9 @@ export function BrowseScreen({ upcoming = false }: { upcoming?: boolean }) {
       JSON.stringify(filters),
       JSON.stringify(searchExtra),
     ],
+    15000,
+    // Deals load only once results are shown, not on the category list.
+    view === 'results' || !!search || upcoming,
   );
   const searched: SearchFilters | null =
     search && !scheduled ? { q: search, ...searchExtra } : null;
@@ -342,51 +349,45 @@ export function BrowseScreen({ upcoming = false }: { upcoming?: boolean }) {
     setHistory([]);
     setFocused(false);
   };
+  const showResults = (heading: string) => {
+    setTitle(heading);
+    setView('results');
+    setCursor(undefined);
+    setHistory([]);
+  };
+  const backToLanding = () => {
+    setView('landing');
+    setQuery('');
+    setSearch('');
+    setSearchExtra({});
+    setMode('All Deals');
+    setFilters((value) => ({ ...value, categoryId: undefined }));
+    setCursor(undefined);
+    setHistory([]);
+    if (params.mode) router.setParams({ mode: undefined });
+  };
+  // Tapping Browse again goes back to the category list.
+  useEffect(
+    () =>
+      navigation.addListener('tabPress' as never, () => {
+        if (navigation.isFocused() && !upcoming) backToLanding();
+      }),
+    [navigation, upcoming, params.mode],
+  );
+  const landing = view === 'landing' && !search && !upcoming;
+  const resultsTitle = search
+    ? `Results for "${search}"`
+    : title || collectionTitle(mode);
   const bidStates = useBidStates(
     scheduled ? [] : (read.data?.items ?? []).map((lot) => lot.id),
   );
   return (
     <Page
-      title={scheduled ? 'Upcoming Deals' : 'Browse deals'}
+      title={upcoming ? 'Upcoming Deals' : 'Browse'}
       back={false}
       scroll={false}
     >
-      <View style={n.content}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={true}>
-          <View
-            style={{
-              minWidth: Math.max(
-                width - 48,
-                t.layout.touch * 12 * Math.max(1, fontScale),
-              ),
-            }}
-          >
-            <Tabs
-              label="Deal collections"
-              items={browseCollections.map((value) => ({
-                value,
-                label: value,
-                panel: null,
-              }))}
-              value={upcoming ? 'Upcoming' : mode}
-              onChange={(value) => {
-                if (upcoming && value !== 'Upcoming') {
-                  router.replace({
-                    pathname: '/browse',
-                    params: {
-                      mode: collectionParam(value as BrowseCollection),
-                    },
-                  });
-                  return;
-                }
-                setMode(value as BrowseCollection);
-                setCursor(undefined);
-                setHistory([]);
-              }}
-            />
-          </View>
-        </ScrollView>
-
+      <View style={n.browseTop}>
         {!scheduled && (
           <>
             <View style={n.browseSearch}>
@@ -422,106 +423,146 @@ export function BrowseScreen({ upcoming = false }: { upcoming?: boolean }) {
                 onClear={recent.clear}
               />
             )}
-            {searched && (read.data?.items.length ?? 0) > 0 && (
-              <SaveSearchBar search={searched} />
-            )}
-            <CatalogueFilter
-              value={filters}
-              onChange={(value) => {
-                setFilters(value);
-                setCursor(undefined);
-                setHistory([]);
-              }}
-              categories={categories.data?.items ?? []}
-            />
           </>
         )}
-        <Notice message={read.error} onClose={read.refresh} />
-      </View>
-      {!read.data && !read.error && <Loading />}
-      <FlashList
-        key={columns}
-        data={read.data?.items ?? []}
-        numColumns={columns}
-        keyExtractor={(lot) => lot.id}
-        contentContainerStyle={{ padding: 12 }}
-        extraData={bidStates}
-        renderItem={({ item }) => (
-          <View style={{ flex: 1, margin: 4 }}>
-            <ProductCard
-              lot={item}
-              upcoming={scheduled}
-              instantWin={instantWin}
-              bidState={bidStates.get(item.id)}
-            />
-          </View>
-        )}
-        onRefresh={read.refresh}
-        refreshing={false}
-        ListEmptyComponent={
-          read.data ? (
-            instantWin ? (
-              <View style={n.surface}>
-                <Body tone="section" style={n.bold}>
-                  No instant win items right now
-                </Body>
-                <Body>
-                  Items you can buy straight away appear here. Try other filters
-                  or check back soon.
-                </Body>
-                <Button
-                  variant="secondary"
-                  onPress={() => {
-                    setMode('All Deals');
-                    setCursor(undefined);
-                    setHistory([]);
-                  }}
-                >
-                  See all deals
-                </Button>
-              </View>
-            ) : searched ? (
-              <NoResultsCard
-                search={searched}
-                categories={categories.data?.items ?? []}
-                onSearch={runSearch}
-                onCategory={(categoryId) => {
-                  setQuery('');
-                  setSearch('');
-                  setSearchExtra({});
-                  setFilters((value) => ({ ...value, categoryId }));
+        {!landing && !upcoming && (
+          <View style={n.between}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Back to categories"
+              style={n.browseBack}
+              onPress={backToLanding}
+            >
+              <ChevronLeft size={20} color={colors['indigo-900']} />
+              <Body style={n.browseBackText}>Browse</Body>
+            </Pressable>
+            {!scheduled && (
+              <CatalogueFilter
+                value={filters}
+                onChange={(value) => {
+                  setFilters(value);
                   setCursor(undefined);
                   setHistory([]);
                 }}
               />
-            ) : (
-              <View style={n.surface}>
-                <Body>No matching deals. Try another search.</Body>
-              </View>
-            )
-          ) : null
-        }
-        ListFooterComponent={
-          <Pagination
-            previous={
-              history.length
-                ? () => {
-                    setCursor(history.at(-1));
-                    setHistory((h) => h.slice(0, -1));
-                  }
-                : undefined
-            }
-            next={
-              read.data?.nextCursor
-                ? () => {
-                    setHistory((h) => [...h, cursor]);
-                    setCursor(read.data?.nextCursor ?? undefined);
-                  }
-                : undefined
-            }
-          />
-        }
-      />
+            )}
+          </View>
+        )}
+        {!landing && !upcoming && (
+          <Body tone="section" style={n.bold} numberOfLines={2}>
+            {resultsTitle}
+          </Body>
+        )}
+        {searched && (read.data?.items.length ?? 0) > 0 && (
+          <SaveSearchBar search={searched} />
+        )}
+        {!landing && <Notice message={read.error} onClose={read.refresh} />}
+      </View>
+      {landing ? (
+        <BrowseLanding
+          categories={categories.data?.items ?? []}
+          error={categories.error}
+          loading={!categories.data && !categories.error}
+          onRetry={categories.refresh}
+          onShortcut={(value) => {
+            setMode(value);
+            setFilters((current) => ({ ...current, categoryId: undefined }));
+            showResults(collectionTitle(value));
+          }}
+          onCategory={(category) => {
+            setMode('All Deals');
+            setFilters((current) => ({ ...current, categoryId: category.id }));
+            showResults(category.name);
+          }}
+        />
+      ) : (
+        !read.data && !read.error && <Loading />
+      )}
+      {!landing && (
+        <FlashList
+          key={columns}
+          data={read.data?.items ?? []}
+          numColumns={columns}
+          keyExtractor={(lot) => lot.id}
+          contentContainerStyle={{ padding: 12 }}
+          extraData={bidStates}
+          renderItem={({ item }) => (
+            <View style={{ flex: 1, margin: 4 }}>
+              <ProductCard
+                lot={item}
+                upcoming={scheduled}
+                instantWin={instantWin}
+                bidState={bidStates.get(item.id)}
+              />
+            </View>
+          )}
+          onRefresh={read.refresh}
+          refreshing={false}
+          ListEmptyComponent={
+            read.data ? (
+              instantWin ? (
+                <View style={n.surface}>
+                  <Body tone="section" style={n.bold}>
+                    No instant win items right now
+                  </Body>
+                  <Body>
+                    Items you can buy straight away appear here. Try other
+                    filters or check back soon.
+                  </Body>
+                  <Button
+                    variant="secondary"
+                    onPress={() => {
+                      setMode('All Deals');
+                      setCursor(undefined);
+                      setHistory([]);
+                    }}
+                  >
+                    See all deals
+                  </Button>
+                </View>
+              ) : searched ? (
+                <NoResultsCard
+                  search={searched}
+                  categories={categories.data?.items ?? []}
+                  onSearch={runSearch}
+                  onCategory={(categoryId) => {
+                    setQuery('');
+                    setSearch('');
+                    setSearchExtra({});
+                    setFilters((value) => ({ ...value, categoryId }));
+                    setCursor(undefined);
+                    setHistory([]);
+                  }}
+                />
+              ) : (
+                <View style={n.surface}>
+                  <Body>No matching deals. Try another search.</Body>
+                </View>
+              )
+            ) : null
+          }
+          ListFooterComponent={
+            <Pagination
+              previous={
+                history.length
+                  ? () => {
+                      setCursor(history.at(-1));
+                      setHistory((h) => h.slice(0, -1));
+                    }
+                  : undefined
+              }
+              next={
+                read.data?.nextCursor
+                  ? () => {
+                      setHistory((h) => [...h, cursor]);
+                      setCursor(read.data?.nextCursor ?? undefined);
+                    }
+                  : undefined
+              }
+            />
+          }
+        />
+      )}
     </Page>
   );
 }
@@ -537,4 +578,17 @@ async function readUpcomingWithComingSoon(cursor?: string) {
     () => null,
   );
   return soon ? { ...page, items: [...page.items, ...soon.items] } : page;
+}
+
+/** Results heading for a shortcut, in sentence case. */
+function collectionTitle(collection: BrowseCollection) {
+  return (
+    {
+      'All Deals': 'All deals',
+      'Top Deals': 'Top deals',
+      'Ending Soon': 'Ending soon',
+      'Instant Win': 'Instant Win',
+      Upcoming: 'Upcoming deals',
+    } satisfies Record<BrowseCollection, string>
+  )[collection];
 }

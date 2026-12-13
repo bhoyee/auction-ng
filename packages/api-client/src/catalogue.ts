@@ -144,9 +144,12 @@ export function createCatalogueClient(
         await request(`/lot-numbers/${encodeURIComponent(lotNumber)}`),
       );
     },
-    async categories(input: PageInput = {}) {
+    /** `icons: true` adds each category's icon (buyer menus). */
+    async categories(input: PageInput & { icons?: boolean } = {}) {
+      const { icons, ...page } = input;
+      const query = params(pageInputSchema.parse(page));
       return categoryPageSchema.parse(
-        await request(`/categories?${params(pageInputSchema.parse(input))}`),
+        await request(`/categories?${query}${icons ? '&icons=1' : ''}`),
       );
     },
     async locations(input: PageInput = {}) {

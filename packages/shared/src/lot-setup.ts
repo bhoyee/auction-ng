@@ -317,6 +317,62 @@ export const categoryIcons = [
 ] as const;
 export type CategoryIconId = (typeof categoryIcons)[number];
 
+// Categories still on the default "tag" get an icon from their name, so
+// existing categories look right before staff choose one. Order matters:
+// the first match wins ("Kids' Clothing" → clothing, "Coffee Makers" → coffee).
+const byName: [RegExp, CategoryIconId][] = [
+  [/coffee/, 'coffee'],
+  [/vacuum|clean/, 'fan'],
+  [/cookware|kitchen|cook/, 'cooking-pot'],
+  [/televis|\btv\b/, 'tv'],
+  [/camera/, 'camera'],
+  [/laptop|computer/, 'laptop'],
+  [/phone|tablet|ipad/, 'smartphone'],
+  [/toy/, 'blocks'],
+  [/game|gaming|console/, 'gamepad'],
+  [/baby|toddler|nursery/, 'baby'],
+  [/cloth|fashion|wear|dress/, 'shirt'],
+  [/shoe|footwear|sneaker/, 'footprints'],
+  [/bag|handbag/, 'shopping-bag'],
+  [/jewel/, 'gem'],
+  [/watch/, 'watch'],
+  [/beauty|cosmetic|skin|hair/, 'sparkles'],
+  [/health|medical|wellness/, 'heart-pulse'],
+  [/fitness|gym|exercise/, 'dumbbell'],
+  [/sport/, 'volleyball'],
+  [/bike|cycl/, 'bike'],
+  [/outdoor|camping|tent/, 'tent'],
+  [/garden|plant/, 'flower'],
+  [/pet|dog|cat/, 'paw-print'],
+  [/home improvement|diy|hardware/, 'drill'],
+  [/tool/, 'wrench'],
+  [/furniture|sofa/, 'sofa'],
+  [/bed|mattress/, 'bed'],
+  [/decor|lamp|light/, 'lamp'],
+  [/appliance|fridge|refrigerator|freezer/, 'refrigerator'],
+  [/laundry|washing/, 'washing-machine'],
+  [/audio|speaker|sound/, 'speaker'],
+  [/electronic/, 'headphones'],
+  [/office|stationery/, 'briefcase'],
+  [/book/, 'book'],
+  [/car|auto|vehicle/, 'car'],
+  [/travel|luggage/, 'luggage'],
+  [/music|instrument/, 'music'],
+  [/art|craft/, 'paintbrush'],
+  [/gift/, 'gift'],
+];
+
+export function categoryIconId(category: {
+  name: string;
+  icon?: string | null;
+}): CategoryIconId {
+  const chosen = category.icon as CategoryIconId | undefined;
+  if (chosen && chosen !== 'tag' && categoryIcons.includes(chosen))
+    return chosen;
+  const name = category.name.toLowerCase();
+  return byName.find(([pattern]) => pattern.test(name))?.[1] ?? 'tag';
+}
+
 export const categoryFieldSchema = z
   .object({
     id: z.uuid().optional(),
