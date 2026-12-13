@@ -497,8 +497,11 @@ export function MarketplaceFooter({
   supportEmail = 'info@auctionng.com',
   whatsappHref,
   socialLinks = {},
+  staffHref,
 }: {
   demo?: boolean;
+  /** Staff sign-in site, shown before "Powered by" (owner 2026-12-13). */
+  staffHref?: string;
   supportEmail?: string;
   whatsappHref?: string;
   socialLinks?: Partial<
@@ -680,6 +683,12 @@ export function MarketplaceFooter({
         <div className="agn-footer-bottom">
           <small>&copy; {new Date().getFullYear()} GiddyDeal</small>
           <small>
+            {staffHref && (
+              <>
+                <a href={staffHref}>Staff</a>
+                <span aria-hidden="true"> · </span>
+              </>
+            )}
             Powered by{' '}
             <a
               href="https://giddyhost.com/"

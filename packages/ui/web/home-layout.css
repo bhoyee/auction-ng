@@ -1693,8 +1693,14 @@
   .agn-market-footer .agn-footer-columns > nav > p {
     margin-top: 12px;
   }
-  /* Room under the page while the cookie notice is open (2026-12-01). */
-  body {
+  /* While the cookie notice is open, room is reserved so the last button
+     (like Continue securely on sign-up) can scroll above it. The room is
+     part of the indigo footer, so no white strip shows after it (owner
+     2026-12-13); pages without the footer pad the page instead. */
+  .agn-market-footer {
+    padding-bottom: var(--agn-cookie-space, 0px);
+  }
+  body:not(:has(.agn-market-footer)) {
     padding-bottom: var(--agn-cookie-space, 0px);
   }
   .agn-cookie-notice {
