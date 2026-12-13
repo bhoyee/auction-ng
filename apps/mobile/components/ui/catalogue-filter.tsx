@@ -16,7 +16,8 @@ export function CatalogueFilter({
 }: {
   value: DealFilters;
   onChange: (value: DealFilters) => void;
-  categories: { id: string; name: string }[];
+  /** Leave out where categories are picked elsewhere (Browse landing). */
+  categories?: { id: string; name: string }[];
 }) {
   const [open, setOpen] = useState(false);
   const toggle = <T extends string>(items: readonly T[], item: T) =>
@@ -24,7 +25,7 @@ export function CatalogueFilter({
   return (
     <>
       <Button variant="secondary" size="small" onPress={() => setOpen(true)}>
-        Filter deals
+        Filter
       </Button>
       <Dialog
         open={open}
@@ -33,30 +34,38 @@ export function CatalogueFilter({
         onClose={() => setOpen(false)}
       >
         <View style={n.content}>
-          <Body tone="section">Category</Body>
-          <Pressable
-            style={n.link}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: !value.categoryId }}
-            onPress={() => onChange({ ...value, categoryId: undefined })}
-          >
-            <Body>All categories</Body>
-            {!value.categoryId && <Check color={colors['win-600']} />}
-          </Pressable>
-          {categories.map((category) => (
-            <Pressable
-              key={category.id}
-              style={n.link}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: value.categoryId === category.id }}
-              onPress={() => onChange({ ...value, categoryId: category.id })}
-            >
-              <Body>{category.name}</Body>
-              {value.categoryId === category.id && (
-                <Check color={colors['win-600']} />
-              )}
-            </Pressable>
-          ))}
+          {categories && (
+            <>
+              <Body tone="section">Category</Body>
+              <Pressable
+                style={n.link}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: !value.categoryId }}
+                onPress={() => onChange({ ...value, categoryId: undefined })}
+              >
+                <Body>All categories</Body>
+                {!value.categoryId && <Check color={colors['win-600']} />}
+              </Pressable>
+              {categories.map((category) => (
+                <Pressable
+                  key={category.id}
+                  style={n.link}
+                  accessibilityRole="radio"
+                  accessibilityState={{
+                    checked: value.categoryId === category.id,
+                  }}
+                  onPress={() =>
+                    onChange({ ...value, categoryId: category.id })
+                  }
+                >
+                  <Body>{category.name}</Body>
+                  {value.categoryId === category.id && (
+                    <Check color={colors['win-600']} />
+                  )}
+                </Pressable>
+              ))}
+            </>
+          )}
           <Body tone="section">Current bid</Body>
           {[
             { id: 'under-30000', label: 'Under NGN 30,000' },
@@ -135,7 +144,8 @@ export function CatalogueFilter({
                 prices: [],
                 ends: [],
                 conditions: [...databaseValues.lotConditions],
-                categoryId: undefined,
+                // The category chosen on Browse stays; it is not a filter here.
+                categoryId: categories ? undefined : value.categoryId,
               })
             }
           >

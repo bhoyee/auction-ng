@@ -444,7 +444,14 @@ export class CatalogueService {
       where: {
         status: { in: ['open', 'closing'] },
         startAt: { lte: new Date() },
-        categoryId: input.categoryId,
+        // A main category also lists its sub-categories' deals (2026-12-13).
+        ...(input.categoryId
+          ? {
+              category: {
+                OR: [{ id: input.categoryId }, { parentId: input.categoryId }],
+              },
+            }
+          : {}),
         condition: { in: input.conditions },
         ...(top ? { isTopDeal: true } : {}),
         // Instant Win: lots offering Buy Now, the same rule the lot page uses

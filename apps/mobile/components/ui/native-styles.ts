@@ -86,6 +86,14 @@ export const n = StyleSheet.create({
     padding: 14,
     minHeight: 48,
   },
+  browseTop: { padding: t.spacing.lg, paddingBottom: 0, gap: t.spacing.md },
+  browseBack: {
+    minHeight: t.layout.touch,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: t.spacing.xs,
+  },
+  browseBackText: { color: t.colors['indigo-900'], fontWeight: '700' },
   browseSearch: {
     flexDirection: 'row',
     alignItems: 'center',

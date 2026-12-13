@@ -709,6 +709,62 @@ it('adds category icons only when asked, so installed apps see the list unchange
   ).toBe('bike');
   expect((await fetch(`${baseUrl}/categories?icons=2`)).status).toBe(400);
 });
+it('lists a main category with its sub-categories, and a sub-category on its own', async () => {
+  const parent = await service.db.category.create({
+    data: { name: `Parent ${randomUUID().slice(0, 8)}`, slug: randomUUID() },
+  });
+  const child = await service.db.category.create({
+    data: {
+      name: `Child ${randomUUID().slice(0, 8)}`,
+      slug: randomUUID(),
+      parentId: parent.id,
+    },
+  });
+  const now = Date.now();
+  const [inParent, inChild] = await Promise.all(
+    [parent.id, child.id].map((categoryId) =>
+      service.db.lot.create({
+        data: {
+          lotNumber: randomUUID(),
+          title: 'Category tree fixture',
+          description: 'Synthetic test',
+          condition: 'new',
+          startPriceKobo: 50000n,
+          retailPriceKobo: 500000n,
+          status: 'open',
+          categoryId,
+          locationId,
+          startAt: new Date(now - 60000),
+          endAt: new Date(now + 3600000),
+        },
+      }),
+    ),
+  );
+  const previous = service.readDealStates;
+  service.readDealStates = async (ids) => ({
+    states: ids.map(() => ({
+      open: true,
+      startPriceKobo: 50000,
+      currentPriceKobo: 50000,
+      endsAt: now + 3600000,
+    })),
+    serverTime: new Date(now).toISOString(),
+  });
+  try {
+    const ids = async (categoryId: string) =>
+      (
+        (await (
+          await fetch(`${baseUrl}/browse-lots?categoryId=${categoryId}`)
+        ).json()) as { items: { id: string }[] }
+      ).items
+        .map((item) => item.id)
+        .sort();
+    expect(await ids(parent.id)).toEqual([inParent?.id, inChild?.id].sort());
+    expect(await ids(child.id)).toEqual([inChild?.id]);
+  } finally {
+    service.readDealStates = previous;
+  }
+});
 it('filters deals using live prices and extensions, combines checkbox groups, and scopes cursors', async () => {
   const category = await service.db.category.create({
     data: {
