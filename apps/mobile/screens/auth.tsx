@@ -336,7 +336,14 @@ export default function AuthScreen() {
       <View style={a.heading}>
         <View style={a.headingRow}>
           <ShieldCheck size={28} color={colors['indigo-900']} />
-          <Body tone="section" style={a.headingText}>
+          {/* One line on every phone width; shrinks rather than wraps. */}
+          <Body
+            tone="section"
+            style={a.headingText}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.6}
+          >
             {factorRequired
               ? 'One last security check'
               : challenge
@@ -570,6 +577,21 @@ export default function AuthScreen() {
               Change my details
             </Button>
           </>
+        ) : mode === 'signup' ? (
+          // Sign-up offers sign-in; password recovery belongs to sign-in.
+          <Button
+            variant="ghost"
+            disabled={busy}
+            onPress={() => {
+              setMode('login');
+              setTouched({ phone: false, email: false });
+              setPassword('');
+              setConfirm('');
+              setError('');
+            }}
+          >
+            Already have an account? Sign in
+          </Button>
         ) : (
           <Button
             variant="ghost"
