@@ -13,6 +13,7 @@ import {
   whatsappContact,
   publicSupportEmail,
   publicSocialLinks,
+  staffSiteUrl,
 } from '../lib/support';
 import { CookieNotice } from '../components/cookie-notice';
 import { readWebVersion } from '../lib/web-version';
@@ -91,6 +92,7 @@ export default async function RootLayout({
                     demo={demo}
                     supportEmail={publicSupportEmail()}
                     socialLinks={publicSocialLinks()}
+                    staffHref={staffSiteUrl()}
                     whatsappHref={whatsappContact(
                       process.env.SUPPORT_WHATSAPP_NUMBER,
                     )}

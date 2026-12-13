@@ -1527,6 +1527,14 @@ html[data-staff-reduce-motion='true'] .agn-dialog * {
   border-radius: var(--radius-card);
   background: var(--color-surface);
 }
+.lv-staff-login-home {
+  display: inline-flex;
+  border-radius: var(--radius-control);
+}
+.lv-staff-login-home:focus-visible {
+  outline: 3px solid var(--color-danfo-400);
+  outline-offset: 4px;
+}
 .lv-staff-login-brand h2 {
   max-width: 14ch;
   margin: 0 0 24px;

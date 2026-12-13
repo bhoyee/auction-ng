@@ -19,6 +19,19 @@ export function publicSocialLinks() {
     }),
   );
 }
+/** Staff sign-in site for the footer "Staff" link; hidden when not set. */
+export function staffSiteUrl() {
+  try {
+    const url = new URL(process.env.STAFF_URL ?? '');
+    return ['https:', 'http:'].includes(url.protocol) &&
+      !url.username &&
+      !url.password
+      ? url.origin + '/'
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
 export function publicSupportEmail() {
   const email = process.env.SUPPORT_EMAIL?.trim();
   return email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)

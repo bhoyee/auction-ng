@@ -303,7 +303,7 @@ function Workspace({ pickupOnly }: { pickupOnly: boolean }) {
       >
         {pickupOnly ? (
           <header>
-            <BrandLogo />
+            <HomeLogo />
             <p>Pickup desk · Staff access</p>
           </header>
         ) : (
@@ -466,11 +466,23 @@ function Workspace({ pickupOnly }: { pickupOnly: boolean }) {
 }
 
 /** Left panel of the staff sign-in page: brand and what the portal is for. */
+/** The sign-in page logo goes to the buyer website's home (owner 2026-12-13). */
+function HomeLogo() {
+  return (
+    <a
+      className="lv-staff-login-home"
+      href={process.env.NEXT_PUBLIC_BUYER_URL || 'http://localhost:3300'}
+      aria-label="GiddyDeal home page"
+    >
+      <BrandLogo />
+    </a>
+  );
+}
 function StaffLoginBrand() {
   return (
     <aside className="lv-staff-login-brand" aria-label="GiddyDeal staff portal">
       <div className="lv-staff-login-logo">
-        <BrandLogo />
+        <HomeLogo />
       </div>
       <div>
         <h2>Run every auction from one place.</h2>
