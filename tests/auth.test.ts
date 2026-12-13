@@ -525,9 +525,10 @@ it('serializes concurrent profile edits so audit before/after records form an ex
     (await auth.authenticate(session.accessToken, deviceId)).user.name,
   ).toBe(name);
 });
-it('expires refresh credentials at the original absolute deadline', async () => {
+// App sign-ins end 90 days after their latest renewal (owner 2026-12-13).
+it('expires app refresh credentials after 90 unused days', async () => {
   const session = await login();
-  now += 30 * 24 * 60 * 60 * 1000;
+  now += 90 * 24 * 60 * 60 * 1000;
   await expect(
     auth.refresh(
       { ...device, refreshToken: session.refreshToken },
