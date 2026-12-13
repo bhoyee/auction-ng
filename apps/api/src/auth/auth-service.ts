@@ -33,6 +33,8 @@ import {
   staffSignInRules,
   staffSessionStateSchema,
   buyerSessionRules,
+  buyerIdleEndsAt,
+  mobileBuyerSessionRules,
   sessionRefreshLimits,
   buyerSessionStateSchema,
   type staffSignInSchema,
@@ -518,7 +520,10 @@ export class AuthService {
     deviceHash: string,
     client: string,
     familyId: string = randomUUID(),
-    expiresAt = new Date(this.now() + SESSION_MS),
+    expiresAt = new Date(
+      this.now() +
+        (client === 'mobile' ? mobileBuyerSessionRules.lifetimeMs : SESSION_MS),
+    ),
     staffAuthenticated = false,
     staffMfa = false,
     staffLastActiveAt = new Date(this.now()),
@@ -557,10 +562,7 @@ export class AuthService {
             sessionState: {
               serverTime: new Date(this.now()).toISOString(),
               idleExpiresAt: new Date(
-                Math.min(
-                  buyerLastActiveAt.getTime() + buyerSessionRules.idleMs,
-                  expiresAt.getTime(),
-                ),
+                buyerIdleEndsAt({ client, buyerLastActiveAt, expiresAt }),
               ).toISOString(),
               expiresAt: expiresAt.toISOString(),
             },
@@ -1398,8 +1400,7 @@ export class AuthService {
         session.staffLastActiveAt.getTime() + staffSessionRules.idleMs <=
           this.now()) ||
       (session.user.role === 'buyer' &&
-        session.buyerLastActiveAt.getTime() + buyerSessionRules.idleMs <=
-          this.now()) ||
+        buyerIdleEndsAt(session) <= this.now()) ||
       session.authenticatorVersion !== session.user.authenticatorVersion ||
       (session.user.role === 'buyer' &&
         (!session.buyerMfa || !buyerCanSignIn(session.user))) ||
@@ -1460,7 +1461,7 @@ export class AuthService {
           session.expiresAt.getTime(),
           session.staffAuthenticated || session.staffMfa
             ? session.staffLastActiveAt.getTime() + staffSessionRules.idleMs
-            : session.buyerLastActiveAt.getTime() + buyerSessionRules.idleMs,
+            : buyerIdleEndsAt(session),
         ),
       ).toISOString(),
     };
@@ -1542,7 +1543,7 @@ export class AuthService {
         session.staffMfa ||
         session.accessExpiresAt.getTime() <= now ||
         session.expiresAt.getTime() <= now ||
-        session.buyerLastActiveAt.getTime() + buyerSessionRules.idleMs <= now ||
+        buyerIdleEndsAt(session) <= now ||
         session.user.role !== 'buyer' ||
         !buyerCanSignIn(session.user) ||
         session.user.archivedAt ||
@@ -1558,10 +1559,7 @@ export class AuthService {
       return buyerSessionStateSchema.parse({
         serverTime: new Date(now).toISOString(),
         idleExpiresAt: new Date(
-          Math.min(
-            lastActive.getTime() + buyerSessionRules.idleMs,
-            session.expiresAt.getTime(),
-          ),
+          buyerIdleEndsAt({ ...session, buyerLastActiveAt: lastActive }),
         ).toISOString(),
         expiresAt: session.expiresAt.toISOString(),
       });
@@ -1624,9 +1622,7 @@ export class AuthService {
         (staff &&
           session.staffLastActiveAt.getTime() + staffSessionRules.idleMs <=
             this.now()) ||
-        (!staff &&
-          session.buyerLastActiveAt.getTime() + buyerSessionRules.idleMs <=
-            this.now()) ||
+        (!staff && buyerIdleEndsAt(session) <= this.now()) ||
         session.authenticatorVersion !== session.user.authenticatorVersion ||
         (staff
           ? !(session.staffAuthenticated || session.staffMfa) ||
@@ -1651,7 +1647,11 @@ export class AuthService {
         session.deviceHash,
         session.client,
         session.familyId,
-        session.expiresAt,
+        // An app sign-in lasts 90 days from its latest renewal (owner
+        // decision 2026-12-13); website sign-ins keep their fixed end.
+        !staff && session.client === 'mobile'
+          ? new Date(this.now() + mobileBuyerSessionRules.lifetimeMs)
+          : session.expiresAt,
         session.staffAuthenticated || session.staffMfa,
         session.staffMfa,
         session.staffLastActiveAt,

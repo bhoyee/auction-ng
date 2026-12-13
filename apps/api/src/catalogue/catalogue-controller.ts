@@ -37,6 +37,7 @@ import {
   categoryPageSchema,
   locationPageSchema,
   pageQuerySchema,
+  upcomingQuerySchema,
   categoryQuerySchema,
   createLotInputSchema,
   editLotInputSchema,
@@ -77,6 +78,13 @@ export class CatalogueController {
   ) {}
   @Get('upcoming-lots')
   @Public()
+  @ApiQuery({
+    name: 'q',
+    required: false,
+    type: String,
+    description:
+      'Optional words matched against item name, brand or lot number.',
+  })
   @ApiOkResponse({ schema: schema(cataloguePageSchema) })
   @ApiOperation({
     summary:
@@ -87,10 +95,17 @@ export class CatalogueController {
     @Res({ passthrough: true }) response: ServerResponse,
   ) {
     response.setHeader('Cache-Control', 'no-store');
-    return this.catalogue.upcoming(parse(pageQuerySchema, query));
+    return this.catalogue.upcoming(parse(upcomingQuerySchema, query));
   }
   @Get('coming-soon-lots')
   @Public()
+  @ApiQuery({
+    name: 'q',
+    required: false,
+    type: String,
+    description:
+      'Optional words matched against item name, brand or lot number.',
+  })
   @ApiOkResponse({ schema: schema(cataloguePageSchema) })
   @ApiOperation({
     summary:
@@ -101,7 +116,7 @@ export class CatalogueController {
     @Res({ passthrough: true }) response: ServerResponse,
   ) {
     response.setHeader('Cache-Control', 'no-store');
-    return this.catalogue.comingSoon(parse(pageQuerySchema, query));
+    return this.catalogue.comingSoon(parse(upcomingQuerySchema, query));
   }
   @Get('browse-lots')
   @Public()

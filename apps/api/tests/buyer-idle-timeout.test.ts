@@ -133,7 +133,7 @@ it('expires buyers at fifteen minutes despite polling, sockets and refresh, and 
   ).rejects.toMatchObject({ status: 401 });
 });
 it('counts only accepted activity and cannot revive an expired or revoked buyer session', async () => {
-  const f = await account('mobile'),
+  const f = await account('web'),
     started = clock;
   const originalExpiry = (await auth.buyerSession(f.identity)).expiresAt;
   clock += 13 * 60_000;
@@ -160,6 +160,52 @@ it('counts only accepted activity and cannot revive an expired or revoked buyer 
   });
   clock = started + 28 * 60_000;
   await expect(auth.buyerSession(identity, true)).rejects.toMatchObject({
+    status: 401,
+  });
+});
+it('keeps app sign-ins without an idle limit for 90 days from the latest renewal; the website keeps 15 minutes', async () => {
+  const day = 24 * 60 * 60_000;
+  const f = await account('mobile'),
+    web = await account('web'),
+    started = clock;
+  expect(f.tokens.sessionState?.expiresAt).toBe(
+    new Date(started + 90 * day).toISOString(),
+  );
+  expect(f.tokens.sessionState?.idleExpiresAt).toBe(
+    f.tokens.sessionState?.expiresAt,
+  );
+  clock += 3 * 60 * 60_000;
+  // Three idle hours: the website has signed out, the app renews below.
+  await expect(
+    auth.refresh(
+      { deviceId: web.deviceId, client: 'web' },
+      web.tokens.refreshToken,
+      randomUUID(),
+    ),
+  ).rejects.toMatchObject({ status: 401 });
+  const renew = (refreshToken: string) =>
+    auth.refresh(
+      { deviceId: f.deviceId, client: 'mobile', refreshToken },
+      refreshToken,
+      randomUUID(),
+    );
+  const first = await renew(f.tokens.refreshToken);
+  const identity = await auth.authenticate(first.accessToken, f.deviceId);
+  expect(Date.parse((await auth.buyerSession(identity)).expiresAt)).toBe(
+    clock + 90 * day,
+  );
+  expect(Date.parse((await auth.realtimeSession(identity)).expiresAt)).toBe(
+    clock + 15 * 60_000,
+  );
+  // Opened again 80 days later: renewal moves the end to 90 days from now.
+  clock += 80 * day;
+  const second = await renew(first.refreshToken);
+  expect(second.sessionState?.expiresAt).toBe(
+    new Date(clock + 90 * day).toISOString(),
+  );
+  // Left unopened for 90 days: the sign-in has ended.
+  clock += 90 * day;
+  await expect(renew(second.refreshToken)).rejects.toMatchObject({
     status: 401,
   });
 });

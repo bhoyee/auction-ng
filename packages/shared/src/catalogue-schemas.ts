@@ -121,6 +121,19 @@ export const pageQuerySchema = z
   })
   .strict();
 /**
+ * Upcoming lists accept an optional search word (2026-12-13): the search
+ * index holds only open lots, so upcoming items are matched by name, brand
+ * or lot number in the database. Blank means no search.
+ */
+export const upcomingQuerySchema = pageQuerySchema.extend({
+  q: z
+    .string()
+    .trim()
+    .max(120)
+    .optional()
+    .transform((value) => value || undefined),
+});
+/**
  * Categories may include their icon, only when asked (`icons=1`, the buyer
  * website). Installed apps parse the list strictly, so its default shape
  * must not change (2026-11-29).

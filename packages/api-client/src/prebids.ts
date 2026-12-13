@@ -48,12 +48,18 @@ async function json(
   }
   return response.json() as Promise<unknown>;
 }
-export async function readUpcomingDeals(baseUrl: string, cursor?: string) {
+/** Scheduled upcoming deals; `q` searches name, brand or lot number. */
+export async function readUpcomingDeals(
+  baseUrl: string,
+  cursor?: string,
+  q?: string,
+) {
   return cataloguePageSchema.parse(
     await json(
       baseUrl,
       '/upcoming-lots?limit=24' +
-        (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''),
+        (cursor ? '&cursor=' + encodeURIComponent(cursor) : '') +
+        (q?.trim() ? '&q=' + encodeURIComponent(q.trim()) : ''),
     ),
   );
 }
@@ -62,12 +68,14 @@ export async function readComingSoonDeals(
   baseUrl: string,
   cursor?: string,
   limit = 24,
+  q?: string,
 ) {
   return cataloguePageSchema.parse(
     await json(
       baseUrl,
       `/coming-soon-lots?limit=${Math.min(50, Math.max(1, limit))}` +
-        (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''),
+        (cursor ? '&cursor=' + encodeURIComponent(cursor) : '') +
+        (q?.trim() ? '&q=' + encodeURIComponent(q.trim()) : ''),
     ),
   );
 }

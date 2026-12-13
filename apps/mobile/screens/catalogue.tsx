@@ -307,7 +307,7 @@ export function BrowseScreen({ upcoming = false }: { upcoming?: boolean }) {
   const read = useLiveRead(
     () =>
       scheduled
-        ? readUpcomingWithComingSoon(cursor)
+        ? readUpcomingWithComingSoon(cursor, search)
         : search
           ? createSearchClient(apiUrl).search({
               q: search,
@@ -388,43 +388,39 @@ export function BrowseScreen({ upcoming = false }: { upcoming?: boolean }) {
       scroll={false}
     >
       <View style={n.browseTop}>
-        {!scheduled && (
-          <>
-            <View style={n.browseSearch}>
-              <Search
-                size={20}
-                color={colors['slate-600']}
-                accessible={false}
-              />
-              <TextInput
-                accessibilityLabel="Search deals"
-                placeholder="Search by item or brand"
-                placeholderTextColor={colors['slate-600']}
-                returnKeyType="search"
-                autoCorrect={false}
-                style={n.browseSearchInput}
-                value={query}
-                onFocus={() => setFocused(true)}
-                onBlur={() => setTimeout(() => setFocused(false), 150)}
-                onSubmitEditing={() => runSearch(query)}
-                onChangeText={(text) => {
-                  setQuery(text);
-                  setSearchExtra({});
-                  setCursor(undefined);
-                  setHistory([]);
-                }}
-              />
-            </View>
-            {focused && query.trim().length < 2 && (
-              <RecentSearchChips
-                items={recent.items}
-                onPick={runSearch}
-                onRemove={recent.remove}
-                onClear={recent.clear}
-              />
-            )}
-          </>
-        )}
+        <>
+          <View style={n.browseSearch}>
+            <Search size={20} color={colors['slate-600']} accessible={false} />
+            <TextInput
+              accessibilityLabel={
+                scheduled ? 'Search upcoming deals' : 'Search deals'
+              }
+              placeholder="Search by item or brand"
+              placeholderTextColor={colors['slate-600']}
+              returnKeyType="search"
+              autoCorrect={false}
+              style={n.browseSearchInput}
+              value={query}
+              onFocus={() => setFocused(true)}
+              onBlur={() => setTimeout(() => setFocused(false), 150)}
+              onSubmitEditing={() => runSearch(query)}
+              onChangeText={(text) => {
+                setQuery(text);
+                setSearchExtra({});
+                setCursor(undefined);
+                setHistory([]);
+              }}
+            />
+          </View>
+          {focused && query.trim().length < 2 && (
+            <RecentSearchChips
+              items={recent.items}
+              onPick={runSearch}
+              onRemove={recent.remove}
+              onClear={recent.clear}
+            />
+          )}
+        </>
         {!landing && !upcoming && (
           <View style={n.between}>
             <Pressable
@@ -536,7 +532,11 @@ export function BrowseScreen({ upcoming = false }: { upcoming?: boolean }) {
                 />
               ) : (
                 <View style={n.surface}>
-                  <Body>No matching deals. Try another search.</Body>
+                  <Body>
+                    {scheduled && search
+                      ? 'No upcoming deals match. Try another word or the brand name.'
+                      : 'No matching deals. Try another search.'}
+                  </Body>
                 </View>
               )
             ) : null
@@ -571,10 +571,10 @@ export function BrowseScreen({ upcoming = false }: { upcoming?: boolean }) {
  * Upcoming: dated lots first; after the last dated page, the lots announced
  * without a date (watch only, 2026-11-14).
  */
-async function readUpcomingWithComingSoon(cursor?: string) {
-  const page = await readUpcomingDeals(apiUrl, cursor);
+async function readUpcomingWithComingSoon(cursor?: string, q?: string) {
+  const page = await readUpcomingDeals(apiUrl, cursor, q);
   if (page.nextCursor) return page;
-  const soon = await readComingSoonDeals(apiUrl, undefined, 50).catch(
+  const soon = await readComingSoonDeals(apiUrl, undefined, 50, q).catch(
     () => null,
   );
   return soon ? { ...page, items: [...page.items, ...soon.items] } : page;

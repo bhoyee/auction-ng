@@ -127,6 +127,34 @@
   .agn-coming-soon-panel .agn-hint {
     margin: 0;
   }
+  .agn-upcoming-search {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: 560px;
+    margin-bottom: 20px;
+    padding: 0 14px;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    color: var(--color-slate-600);
+  }
+  .agn-upcoming-search:focus-within {
+    outline: 3px solid var(--color-danfo-400);
+    outline-offset: 2px;
+  }
+  .agn-upcoming-search input {
+    flex: 1;
+    min-width: 0;
+    min-height: 48px;
+    border: 0;
+    background: none;
+    color: var(--color-ink);
+    font: inherit;
+  }
+  .agn-upcoming-search input:focus {
+    outline: none;
+  }
   .agn-upcoming-section-title {
     margin: 32px 0 4px;
     font-size: 22px;

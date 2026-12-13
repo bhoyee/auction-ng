@@ -1406,6 +1406,33 @@ describe('coming soon, date to be announced (2026-11-14)', () => {
       if (!next) break;
     }
     expect(paged).toEqual(ids);
+    // Upcoming search (2026-12-13): by lot number, any letter case; a word
+    // that isn't in the item finds nothing.
+    const found = await publicCall(
+      '/coming-soon-lots?limit=50&q=' +
+        encodeURIComponent(on.lotNumber.toLowerCase()),
+    );
+    expect((found.json.items as { id: string }[]).map((l) => l.id)).toEqual([
+      draft.id,
+    ]);
+    const none = await publicCall('/coming-soon-lots?limit=50&q=zzqxnothing');
+    expect(none.json.items).toEqual([]);
+    const scheduledLot = await seed('scheduled');
+    const word = scheduledLot.title.split(' ').at(-1) ?? '';
+    const matched = await publicCall(
+      '/upcoming-lots?limit=50&q=' + encodeURIComponent('SEED ' + word),
+    );
+    expect((matched.json.items as { id: string }[]).map((l) => l.id)).toEqual([
+      scheduledLot.id,
+    ]);
+    expect(
+      (
+        await publicCall(
+          '/upcoming-lots?limit=50&q=' + encodeURIComponent(word + ' zzqx'),
+        )
+      ).json.items,
+    ).toEqual([]);
+    expect((await publicCall('/upcoming-lots?limit=50&q=')).status).toBe(200);
     const upcoming = await publicCall('/upcoming-lots?limit=50');
     expect(
       (upcoming.json.items as { id: string }[]).map((l) => l.id),
