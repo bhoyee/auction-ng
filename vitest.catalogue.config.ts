@@ -5,6 +5,8 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: ['apps/api/performance/**/*.test.ts'],
+    // One timing file at a time, so budgets measure the query, not each other.
+    fileParallelism: false,
     testTimeout: 15000,
     hookTimeout: 15000,
   },
