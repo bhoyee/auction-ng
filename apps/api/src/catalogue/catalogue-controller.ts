@@ -13,6 +13,7 @@ import {
   Query,
   Req,
   Res,
+  StreamableFile,
   UnauthorizedException,
 } from '@nestjs/common';
 import {
@@ -235,6 +236,33 @@ export class CatalogueController {
     parse(z.object({}).strict(), query);
     response.setHeader('Cache-Control', 'no-store');
     return this.catalogue.detail(parse(z.uuid(), id));
+  }
+  @Get('lots/:id/share.jpg')
+  @Public()
+  @ApiOperation({
+    summary:
+      'Link-preview picture (1200x630 JPEG) of a public lot, used by og:image so WhatsApp and other apps show the item photo. Same visibility as lots/:id.',
+  })
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiQuery({
+    name: 'v',
+    required: false,
+    type: String,
+    description: 'Photo ID, so a new first photo gets a new cached address.',
+  })
+  async sharePreview(
+    @Param('id') id: string,
+    @Query() query: unknown,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    parse(z.object({ v: z.uuid().optional() }).strict(), query);
+    const preview = await this.catalogue.sharePreview(parse(z.uuid(), id));
+    response.setHeader('Cache-Control', 'public, max-age=86400');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    return new StreamableFile(preview, {
+      type: 'image/jpeg',
+      length: preview.length,
+    });
   }
   @Get('lot-numbers/:lotNumber')
   @Public()

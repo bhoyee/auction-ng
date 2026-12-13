@@ -36,6 +36,9 @@ function safeDecode(value: string) {
 const siteUrl = (
   process.env.NEXT_PUBLIC_BUYER_URL ?? 'http://localhost:3300'
 ).replace(/\/$/, '');
+const publicApiUrl = (
+  process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000'
+).replace(/\/$/, '');
 
 export async function generateMetadata({
   params,
@@ -45,7 +48,18 @@ export async function generateMetadata({
   const { id } = await params;
   const { lot, path } = await resolve(safeDecode(id));
   const description = `${lot.title}. Bidding starts at ${formatNaira(lot.startPriceKobo)} (retail estimate ${formatNaira(lot.retailPriceKobo)}). Collect from ${lot.location.name}.`;
-  const image = lot.images[0]?.url;
+  const photo = lot.images[0];
+  // WhatsApp and Facebook skip WebP photos, so previews use the API's JPEG.
+  const image =
+    photo && /^https?:/.test(photo.url)
+      ? {
+          url: `${publicApiUrl}/lots/${lot.id}/share.jpg?v=${photo.id}`,
+          width: 1200,
+          height: 630,
+          type: 'image/jpeg',
+          alt: lot.title,
+        }
+      : null;
   return {
     title: `${lot.title} · GiddyDeal`,
     description,
@@ -54,8 +68,16 @@ export async function generateMetadata({
       title: lot.title,
       description,
       url: siteUrl + path,
+      siteName: 'GiddyDeal',
+      locale: 'en_NG',
       type: 'website',
-      ...(image && /^https?:/.test(image) ? { images: [{ url: image }] } : {}),
+      ...(image ? { images: [image] } : {}),
+    },
+    twitter: {
+      card: image ? 'summary_large_image' : 'summary',
+      title: lot.title,
+      description,
+      ...(image ? { images: [image.url] } : {}),
     },
   };
 }

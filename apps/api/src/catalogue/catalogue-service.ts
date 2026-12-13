@@ -42,7 +42,7 @@ import {
 } from '../lot-setup/publish-rules';
 import type { Prisma } from '../generated/prisma/client';
 import { encryptPii } from '../security/pii';
-import { generateImages } from './image-processing';
+import { generateImages, generateSharePreview } from './image-processing';
 import type { ImageStore } from './image-store';
 import { comingSoonLot } from './public-lots';
 import {
@@ -193,6 +193,8 @@ export class CatalogueService {
   ) => Promise<{ states: (PublicBrowseState | null)[]; serverTime: string }>;
   readonly db: ReturnType<typeof createDatabase>;
   private processing = 0;
+  /** Recent link-preview pictures by photo address; photos never change in place. */
+  private readonly sharePreviews = new Map<string, Buffer>();
   constructor(
     databaseUrl?: string,
     private readonly store?: ImageStore,
@@ -786,6 +788,28 @@ export class CatalogueService {
   }
   async detail(id: string) {
     return this.publicDetail({ id });
+  }
+  /**
+   * JPEG link preview of a public lot's first photo, for WhatsApp and other
+   * social previews. Same visibility as the lot page.
+   */
+  async sharePreview(id: string) {
+    const lot = await this.publicDetail({ id });
+    const photo = lot.images[0];
+    if (!photo) throw new NotFoundException('This lot has no photo yet.');
+    const cached = this.sharePreviews.get(photo.url);
+    if (cached) return cached;
+    const bytes = await this.store?.readPublic?.(photo.url).catch(() => null);
+    const preview = bytes
+      ? await generateSharePreview(bytes).catch(() => null)
+      : null;
+    if (!preview) throw new NotFoundException('This lot has no photo yet.');
+    if (this.sharePreviews.size >= 100) {
+      const oldest = this.sharePreviews.keys().next();
+      if (!oldest.done) this.sharePreviews.delete(oldest.value);
+    }
+    this.sharePreviews.set(photo.url, preview);
+    return preview;
   }
   /** The same public lot, found by its lot code (readable addresses). */
   async detailByNumber(lotNumber: string) {

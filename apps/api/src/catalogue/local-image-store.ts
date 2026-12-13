@@ -12,6 +12,7 @@ import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { imageRules } from '@auction-ng/shared';
 import type { ImageStore } from './image-store';
+import { publicKey } from './public-image-key';
 
 /** Keys the catalogue and support services use; never a path outside. */
 const SAFE_KEY = /^[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_.-]+)*$/;
@@ -86,6 +87,15 @@ export class LocalImageStore implements ImageStore {
     if (bytes.length > imageRules.maxUploadBytes)
       throw new Error('Invalid upload size.');
     return bytes;
+  }
+
+  async readPublic(url: string) {
+    const key = publicKey(url, DEV_IMAGE_ORIGIN);
+    if (!key) return null;
+    const bytes = await readFile(this.file(this.publicDir, key)).catch(
+      () => null,
+    );
+    return bytes && bytes.length <= imageRules.maxUploadBytes ? bytes : null;
   }
 
   async writePrivate(key: string, body: Buffer) {

@@ -10,6 +10,7 @@ import { stat } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { imageRules } from '@auction-ng/shared';
 import { LocalImageStore } from './local-image-store';
+import { publicKey } from './public-image-key';
 
 export interface ImageStore {
   writePrivate?(key: string, body: Buffer): Promise<void>;
@@ -27,6 +28,11 @@ export interface ImageStore {
     expiresIn: number,
   ): Promise<string>;
   read(key: string): Promise<Buffer>;
+  /**
+   * Reads back a public photo this store wrote, by its public address, so the
+   * API can make a link-preview picture. Null when the address is not ours.
+   */
+  readPublic?(url: string): Promise<Buffer | null>;
   write(key: string, body: Buffer): Promise<string>;
 }
 export interface R2Options {
@@ -93,6 +99,22 @@ export class R2ImageStore implements ImageStore {
         unhoistableHeaders: new Set(['x-amz-meta-sha256']),
       },
     );
+  }
+  async readPublic(url: string) {
+    const key = publicKey(url, this.origin);
+    if (!key) return null;
+    const object = await this.client.send(
+      new GetObjectCommand({ Bucket: this.options.publicBucket, Key: key }),
+      { abortSignal: AbortSignal.timeout(15000) },
+    );
+    if (
+      !object.Body ||
+      !object.ContentLength ||
+      object.ContentLength > imageRules.maxUploadBytes
+    )
+      return null;
+    const bytes = await object.Body.transformToByteArray();
+    return bytes.length > imageRules.maxUploadBytes ? null : Buffer.from(bytes);
   }
   async read(key: string) {
     const object = await this.client.send(
