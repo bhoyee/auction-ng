@@ -28,12 +28,25 @@ export const STAGE_SQL = sql`CASE
   WHEN s.status IN ('paid','frozen','payment_due') THEN 'sold'
   ELSE 'unsold' END`;
 
-const FROM = sql`FROM lots l
-  JOIN categories c ON c.id = l.category_id
-  LEFT JOIN bins b ON b.id = l.bin_id
+/**
+ * Only the joins a request needs: search reads bins, suppliers and batches,
+ * a category filter reads categories, and the sold/unsold tabs (and their
+ * counts) read results. Every join matches at most one row (category is
+ * required), so leaving one out never changes the rows; it keeps the
+ * 50,000-lot list well inside its 300 ms budget (2026-12-13).
+ */
+function fromSql(f: LotListFilters, settlements: boolean) {
+  return sql`FROM lots l
+  ${f.categoryIds?.length ? sql`JOIN categories c ON c.id = l.category_id` : empty}
+  ${
+    f.search
+      ? sql`LEFT JOIN bins b ON b.id = l.bin_id
   LEFT JOIN suppliers sp ON sp.id = l.supplier_id
-  LEFT JOIN batches ba ON ba.id = l.batch_id
-  LEFT JOIN lot_settlements s ON s.lot_id = l.id`;
+  LEFT JOIN batches ba ON ba.id = l.batch_id`
+      : empty
+  }
+  ${settlements ? sql`LEFT JOIN lot_settlements s ON s.lot_id = l.id` : empty}`;
+}
 
 const tabSql: Record<LotTab, Prisma.Sql> = {
   all: sql`l.deleted_at IS NULL AND l.archived_at IS NULL`,
@@ -126,7 +139,7 @@ export async function tabCounts(
           sql`count(*) FILTER (WHERE ${t === 'deleted' && !canSeeDeleted ? sql`false` : tabSql[t]}) AS ${Prisma.raw(`"${t}"`)}`,
       ),
     )}
-    ${FROM} WHERE true ${where}`;
+    ${fromSql(f, true)} WHERE true ${where}`;
   return Object.fromEntries(
     lotTabs.map((t) => [t, Number(row?.[t] ?? 0)]),
   ) as Record<LotTab, number>;
@@ -274,7 +287,7 @@ export async function pageIds(tx: Tx, f: LotListFilters) {
   const key = sortKey[f.sort];
   const rows = await tx.$queryRaw<{ id: string; k: number }[]>`
     SELECT id, k FROM (
-      SELECT l.id, (${key})::float8 AS k ${FROM}
+      SELECT l.id, (${key})::float8 AS k ${fromSql(f, f.tab === 'sold' || f.tab === 'unsold')}
       ${f.sort === 'price' || f.sort === 'bids' ? BID_TOTALS : sql``}
       WHERE ${tabSql[f.tab]} ${filterSql(f)}
     ) page
