@@ -404,7 +404,8 @@ function HelpHome({
     <View style={n.grow}>
       <Header title="Help" sub="GiddyDeal support" />
       <ScrollView
-        contentContainerStyle={st.home}
+        style={n.grow}
+        contentContainerStyle={[st.home, st.homeScrollEnd]}
         keyboardShouldPersistTaps="handled"
       >
         <View style={st.hello}>
