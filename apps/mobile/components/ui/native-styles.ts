@@ -92,8 +92,13 @@ export const n = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: t.spacing.xs,
+    flexShrink: 1,
   },
-  browseBackText: { color: t.colors['indigo-900'], fontWeight: '700' },
+  browseBackText: {
+    color: t.colors['indigo-900'],
+    fontWeight: '700',
+    flexShrink: 1,
+  },
   browseSearch: {
     flexDirection: 'row',
     alignItems: 'center',

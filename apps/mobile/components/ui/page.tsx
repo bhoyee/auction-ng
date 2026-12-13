@@ -14,6 +14,7 @@ export function Page({
   title,
   children,
   back = true,
+  onBack,
   scroll = true,
   scrollToTopKey,
   tabBar = true,
@@ -21,6 +22,8 @@ export function Page({
   title: string;
   children: ReactNode;
   back?: boolean;
+  /** Where the header back arrow goes instead of the previous screen. */
+  onBack?: () => void;
   scroll?: boolean;
   scrollToTopKey?: number;
   /** Sign-in screens hide the tab bar to stay focused. */
@@ -37,7 +40,11 @@ export function Page({
             accessibilityRole="button"
             accessibilityLabel="Go back"
             onPress={() =>
-              router.canGoBack() ? router.back() : router.replace('/')
+              onBack
+                ? onBack()
+                : router.canGoBack()
+                  ? router.back()
+                  : router.replace('/')
             }
           >
             <ChevronLeft color={colors.surface} />
