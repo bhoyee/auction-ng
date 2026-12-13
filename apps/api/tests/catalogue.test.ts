@@ -49,6 +49,12 @@ const store: ImageStore = {
     published.set(key, body);
     return `https://photos.example.test/${key}`;
   },
+  async readPublic(url) {
+    const prefix = 'https://photos.example.test/';
+    return url.startsWith(prefix)
+      ? (published.get(url.slice(prefix.length)) ?? null)
+      : null;
+  },
 };
 const codes = new Map<string, string>();
 let publicIds: string[] = [];
@@ -511,6 +517,25 @@ it('binds upload intents to file/lot/actor and makes completion idempotent with 
   expect(
     (await createCatalogueClient(baseUrl).detail(lot.id)).images[0],
   ).toEqual(completed[0]);
+  // Link previews: a cacheable JPEG of the first photo, public lots only.
+  const share = await fetch(`${baseUrl}/lots/${lot.id}/share.jpg`);
+  expect(share.status).toBe(200);
+  expect(share.headers.get('content-type')).toBe('image/jpeg');
+  expect(share.headers.get('cache-control')).toBe('public, max-age=86400');
+  expect(
+    await sharp(Buffer.from(await share.arrayBuffer())).metadata(),
+  ).toMatchObject({ format: 'jpeg', width: 1200, height: 630 });
+  expect(
+    (await fetch(`${baseUrl}/lots/${lot.id}/share.jpg?v=${completed[0].id}`))
+      .status,
+  ).toBe(200);
+  expect(
+    (await fetch(`${baseUrl}/lots/${lot.id}/share.jpg?other=1`)).status,
+  ).toBe(400);
+  const hidden = await service.create(staffId, input());
+  expect((await fetch(`${baseUrl}/lots/${hidden.id}/share.jpg`)).status).toBe(
+    404,
+  );
 });
 it('rejects duplicate image positions, expired uploads, corrupt photos and unavailable storage', async () => {
   const lot = await service.create(staffId, input());

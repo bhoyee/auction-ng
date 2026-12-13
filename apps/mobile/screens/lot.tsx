@@ -74,7 +74,8 @@ import { useLiveLot } from '../lib/realtime';
 import { useTick } from '../lib/clock';
 import { useCommand } from '../lib/command';
 import { useBuyerActivity } from '../lib/buyer-activity';
-import { apiUrl } from '../lib/config';
+import { apiUrl, webUrl } from '../lib/config';
+import { lotShare } from '../lib/lot-share';
 import { photoUrl } from './catalogue';
 import { purchaseReview } from '../lib/purchase-review';
 /** A first prepare refusal: nothing was reserved, so a new amount is safe. */
@@ -322,8 +323,8 @@ export default function LotScreen() {
           accessibilityRole="button"
           accessibilityLabel="Share item"
           onPress={() =>
-            void Share.share({
-              message: `${lot.title} - giddydeal://lots/${id}`,
+            void Share.share(lotShare(lot, webUrl), {
+              dialogTitle: 'Share item',
             })
           }
         >

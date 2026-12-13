@@ -55,3 +55,35 @@ export async function generateImages(input: Buffer, contentType: string) {
     'This photo cannot meet the thumbnail size limit. Try a smaller photo.',
   );
 }
+
+/**
+ * Link-preview picture (owner request 2026-12-13): WhatsApp and Facebook do
+ * not reliably show WebP, so shared lot links point at a 1200x630 JPEG made
+ * from the first photo, letterboxed on white and kept under 300 KB.
+ */
+export async function generateSharePreview(input: Buffer) {
+  const options = {
+    limitInputPixels: imageRules.maxPixels,
+    failOn: 'warning' as const,
+  };
+  for (const quality of [82, 70, 58, 45]) {
+    const preview = await sharp(input, options)
+      .rotate()
+      .resize({
+        width: SHARE_PREVIEW.width,
+        height: SHARE_PREVIEW.height,
+        fit: 'contain',
+        background: '#FFFFFF',
+      })
+      .flatten({ background: '#FFFFFF' })
+      .jpeg({ quality, mozjpeg: true })
+      .toBuffer();
+    if (preview.length <= SHARE_PREVIEW.maxBytes) return preview;
+  }
+  return null;
+}
+export const SHARE_PREVIEW = {
+  width: 1200,
+  height: 630,
+  maxBytes: 300_000,
+} as const;
