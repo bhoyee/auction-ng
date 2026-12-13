@@ -819,6 +819,7 @@ export default function LotScreen() {
         title="Request bid cancellation"
         onClose={() => setCancelOpen(false)}
         presentation="sheet"
+        expanded
       >
         <View style={n.content}>
           <Body>
