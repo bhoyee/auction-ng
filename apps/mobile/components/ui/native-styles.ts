@@ -58,11 +58,25 @@ export const n = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  // Indigo page header (owner, 2026-12-13): matches the indigo tab bar.
   bar: {
-    padding: 16,
-    borderTopWidth: 1,
-    borderColor: t.colors.line,
-    backgroundColor: t.colors.surface,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: t.spacing.md,
+    backgroundColor: t.colors['indigo-900'],
+  },
+  // The status-bar area above the header shares its indigo.
+  pageTop: { flex: 1, backgroundColor: t.colors['indigo-900'] },
+  pageBody: { flex: 1, backgroundColor: t.colors.canvas },
+  barTitle: { color: t.colors.surface },
+  barIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: t.radius.control,
+    borderWidth: 1,
+    borderColor: t.colors['indigo-700'],
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   search: {
     backgroundColor: t.colors.surface,

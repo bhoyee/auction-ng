@@ -320,6 +320,7 @@ export default function AuthScreen() {
   }
   return (
     <Page
+      tabBar={false}
       title={
         factorRequired
           ? 'Two-step verification'

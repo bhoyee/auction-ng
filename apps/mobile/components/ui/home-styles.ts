@@ -9,7 +9,9 @@ export function homeGridItem(width: number, count: number) {
 }
 
 export const h = StyleSheet.create({
-  page: { flex: 1, backgroundColor: t.colors.canvas },
+  // The status-bar area shares the indigo header (2026-12-13).
+  page: { flex: 1, backgroundColor: t.colors['indigo-900'] },
+  scroller: { flex: 1, backgroundColor: t.colors.canvas },
   header: {
     backgroundColor: t.colors.surface,
     paddingHorizontal: t.spacing.lg,
@@ -18,10 +20,18 @@ export const h = StyleSheet.create({
     borderBottomWidth: 1,
     borderColor: t.colors.line,
   },
-  // Soft indigo top panel: header, greeting and shortcuts (2026-11-20).
+  // Indigo header like every page (owner, 2026-12-13); the soft indigo
+  // greeting and shortcuts panel sits below it.
   panelHeader: {
-    backgroundColor: t.colors['indigo-50'],
+    backgroundColor: t.colors['indigo-900'],
     borderBottomWidth: 0,
+    paddingBottom: t.spacing.md,
+  },
+  // The colour logo sits on a white plate, as in the website footer.
+  brandPlate: {
+    backgroundColor: t.colors.surface,
+    borderRadius: t.radius.control,
+    paddingHorizontal: t.spacing.sm,
   },
   panelIcon: { borderColor: 'transparent' },
   panelSearch: {
@@ -50,7 +60,7 @@ export const h = StyleSheet.create({
     gap: t.spacing.md,
   },
   grow: { flex: 1, minWidth: 0 },
-  brandLogo: { width: 150, height: 58 },
+  brandLogo: { width: 132, height: 48 },
   wordmark: {
     fontSize: 23,
     lineHeight: 30,
@@ -247,10 +257,13 @@ export const h = StyleSheet.create({
     fontWeight: '800',
     color: t.colors['indigo-900'],
   },
+  // Retail price, clearly struck through (owner, 2026-12-13).
   mutedPrice: {
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 18,
     textDecorationLine: 'line-through',
+    textDecorationStyle: 'solid',
+    textDecorationColor: t.colors.ink,
     color: t.colors['slate-600'],
   },
   photoBadge: {
@@ -266,13 +279,13 @@ export const h = StyleSheet.create({
   },
   badgeText: { fontSize: 12, lineHeight: 16, fontWeight: '700' },
   // Coming soon (no date): sits where the countdown would be.
+  // A small pill so the photo stays visible (owner, 2026-12-13).
   soonBadge: {
     position: 'absolute',
     left: t.spacing.sm,
-    right: t.spacing.sm,
     bottom: t.spacing.sm,
     paddingHorizontal: t.spacing.sm,
-    paddingVertical: t.spacing.xs,
+    paddingVertical: 2,
     borderRadius: t.radius.control,
     backgroundColor: t.colors['indigo-900'],
   },

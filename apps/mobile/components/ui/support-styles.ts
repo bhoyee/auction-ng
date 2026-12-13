@@ -23,6 +23,8 @@ export const supportTints = {
 };
 const touch = t.layout.touch;
 export const supportStyles = StyleSheet.create({
+  // Indigo header and status-bar area like every page (2026-12-13).
+  screenTop: { flex: 1, backgroundColor: t.colors['indigo-900'] },
   screen: { flex: 1, backgroundColor: t.colors.canvas },
   head: {
     flexDirection: 'row',
@@ -30,13 +32,15 @@ export const supportStyles = StyleSheet.create({
     gap: t.spacing.md,
     paddingHorizontal: t.spacing.lg,
     paddingVertical: t.spacing.sm,
-    backgroundColor: t.colors.surface,
-    borderBottomWidth: 1,
-    borderColor: t.colors.line,
+    backgroundColor: t.colors['indigo-900'],
   },
   headText: { flex: 1, minWidth: 0 },
-  headTitle: { ...t.typography.body, fontWeight: '700', color: t.colors.ink },
-  headSub: { ...t.typography.fine, color: t.colors['slate-600'] },
+  headTitle: {
+    ...t.typography.body,
+    fontWeight: '700',
+    color: t.colors.surface,
+  },
+  headSub: { ...t.typography.fine, color: t.colors['indigo-50'] },
   iconButton: {
     width: touch,
     height: touch,
@@ -51,6 +55,9 @@ export const supportStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: t.colors['indigo-900'],
+    // Keeps the avatar visible on the indigo header.
+    borderWidth: 1.5,
+    borderColor: t.colors.surface,
   },
   avatarBot: { backgroundColor: t.colors['win-600'] },
   avatarText: {

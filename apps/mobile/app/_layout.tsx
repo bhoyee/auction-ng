@@ -52,7 +52,8 @@ export default function RootLayout() {
                     onTouchStart={recordBuyerInteraction}
                     onTouchMove={recordBuyerInteraction}
                   >
-                    <StatusBar style="dark" />
+                    {/* Light text on the indigo headers (2026-12-13). */}
+                    <StatusBar style="light" />
                     <Stack screenOptions={{ headerShown: false }}>
                       <Stack.Screen name="(tabs)" />
                       <Stack.Screen

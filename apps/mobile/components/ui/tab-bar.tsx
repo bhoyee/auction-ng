@@ -20,59 +20,61 @@ const icons: Record<string, LucideIcon> = {
   account: Ellipsis,
 };
 
+export type TabBarItem = {
+  /** Route name: index, browse, watchlist, login or account. */
+  name: string;
+  title: string;
+  focused: boolean;
+  onPress: () => void;
+  onLongPress?: () => void;
+};
+
 /**
- * GiddyDeal tab bar (owner request, 2026-11-20): Home, Browse, a raised
- * gold Watchlist button with the watching count, Account and More. It
- * emits the same tabPress events as the default bar, so each screen's
- * listeners (sign-in redirect, the More sheet) keep working.
+ * The bar's look (owner request, 2026-11-20): Home, Browse, a raised gold
+ * Watchlist button with the watching count, Account and More. Shared by the
+ * tab screens and, since 2026-12-13, every other page (like Amazon's app).
  */
-export function GiddyTabBar({
-  state,
-  descriptors,
-  emitter,
-  navigateToTab,
-  insets,
+export function TabBarView({
+  items,
+  bottomInset,
   signedIn,
   watching,
-}: BottomTabBarProps & { signedIn: boolean; watching?: number }) {
-  const bottom = Math.max(insets.bottom, t.spacing.sm);
+}: {
+  items: TabBarItem[];
+  bottomInset: number;
+  signedIn: boolean;
+  watching?: number;
+}) {
+  const bottom = Math.max(bottomInset, t.spacing.sm);
   return (
     <View
       style={[s.bar, { paddingBottom: bottom + t.spacing.md }]}
       accessibilityRole="tablist"
     >
-      {state.routes.map((route, index) => {
-        const focused = index === state.index;
-        const title = descriptors[route.key]?.options.title ?? route.name;
-        const centre = route.name === 'watchlist';
+      {items.map((item) => {
+        const { focused, title } = item;
+        const centre = item.name === 'watchlist';
         const Icon =
-          route.name === 'login'
+          item.name === 'login'
             ? signedIn
               ? UserRound
               : LogIn
-            : (icons[route.name] ?? Home);
+            : (icons[item.name] ?? Home);
         const press = () => {
           void Haptics.selectionAsync().catch(() => undefined);
-          const event = emitter.emit({
-            type: 'tabPress',
-            target: route.key,
-            canPreventDefault: true,
-          });
-          if (!focused && !event.defaultPrevented) navigateToTab(route.key);
+          item.onPress();
         };
         const count = centre ? tabBarLayout.badge(watching) : undefined;
         return (
           <Pressable
-            key={route.key}
+            key={item.name}
             accessibilityRole="tab"
             accessibilityState={{ selected: focused }}
             accessibilityLabel={
               centre && watching ? `${title}, ${watching} watching` : title
             }
             onPress={press}
-            onLongPress={() =>
-              emitter.emit({ type: 'tabLongPress', target: route.key })
-            }
+            onLongPress={item.onLongPress}
             style={({ pressed }) => [s.item, pressed && s.pressed]}
           >
             {centre ? (
@@ -113,6 +115,47 @@ export function GiddyTabBar({
         );
       })}
     </View>
+  );
+}
+
+/**
+ * The bar on the five tab screens. It emits the same tabPress events as the
+ * default bar, so each screen's listeners (sign-in redirect, the More sheet)
+ * keep working.
+ */
+export function GiddyTabBar({
+  state,
+  descriptors,
+  emitter,
+  navigateToTab,
+  insets,
+  signedIn,
+  watching,
+}: BottomTabBarProps & { signedIn: boolean; watching?: number }) {
+  return (
+    <TabBarView
+      bottomInset={insets.bottom}
+      signedIn={signedIn}
+      watching={watching}
+      items={state.routes.map((route, index) => {
+        const focused = index === state.index;
+        return {
+          name: route.name,
+          title: descriptors[route.key]?.options.title ?? route.name,
+          focused,
+          onPress: () => {
+            const event = emitter.emit({
+              type: 'tabPress',
+              target: route.key,
+              canPreventDefault: true,
+            });
+            if (!focused && !event.defaultPrevented) navigateToTab(route.key);
+          },
+          onLongPress: () =>
+            emitter.emit({ type: 'tabLongPress', target: route.key }),
+        };
+      })}
+    />
   );
 }
 

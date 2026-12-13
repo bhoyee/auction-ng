@@ -9,59 +9,70 @@ import { colors } from './styles';
 import { n } from './native-styles';
 import { useSession } from '../../lib/session';
 import { ACCOUNT_REVIEW_MESSAGE } from '@auction-ng/shared/withdrawal-review';
+import { AppTabBar } from './app-tab-bar';
 export function Page({
   title,
   children,
   back = true,
   scroll = true,
   scrollToTopKey,
+  tabBar = true,
 }: {
   title: string;
   children: ReactNode;
   back?: boolean;
   scroll?: boolean;
   scrollToTopKey?: number;
+  /** Sign-in screens hide the tab bar to stay focused. */
+  tabBar?: boolean;
 }) {
   const router = useRouter();
   const { online, session } = useSession();
   return (
-    <SafeAreaView style={n.page} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={n.pageTop} edges={['top', 'left', 'right']}>
       <View style={[n.between, n.bar]}>
         {back && (
           <Pressable
-            style={n.icon}
+            style={n.barIcon}
             accessibilityRole="button"
             accessibilityLabel="Go back"
             onPress={() =>
               router.canGoBack() ? router.back() : router.replace('/')
             }
           >
-            <ChevronLeft color={colors['indigo-900']} />
+            <ChevronLeft color={colors.surface} />
           </Pressable>
         )}
-        <Body tone="section" style={[n.grow, n.bold]}>
+        <Body
+          tone="section"
+          accessibilityRole="header"
+          style={[n.grow, n.bold, n.barTitle]}
+        >
           {title}
         </Body>
       </View>
-      {!online && (
-        <View style={n.warning}>
-          <Body tone="secondary">
-            You are offline. Prices and payments need a fresh connection.
-          </Body>
-        </View>
-      )}
-      {session?.user.status === 'suspended' && (
-        <View style={n.warning} accessibilityLiveRegion="polite">
-          <Body tone="secondary">{ACCOUNT_REVIEW_MESSAGE}</Body>
-        </View>
-      )}
-      {scroll ? (
-        <KeyboardFormScroll scrollToTopKey={scrollToTopKey}>
-          {children}
-        </KeyboardFormScroll>
-      ) : (
-        children
-      )}
+      <View style={n.pageBody}>
+        {!online && (
+          <View style={n.warning}>
+            <Body tone="secondary">
+              You are offline. Prices and payments need a fresh connection.
+            </Body>
+          </View>
+        )}
+        {session?.user.status === 'suspended' && (
+          <View style={n.warning} accessibilityLiveRegion="polite">
+            <Body tone="secondary">{ACCOUNT_REVIEW_MESSAGE}</Body>
+          </View>
+        )}
+        {scroll ? (
+          <KeyboardFormScroll scrollToTopKey={scrollToTopKey}>
+            {children}
+          </KeyboardFormScroll>
+        ) : (
+          children
+        )}
+        {tabBar && <AppTabBar />}
+      </View>
     </SafeAreaView>
   );
 }
