@@ -99,6 +99,9 @@ export const STAFF_PERMISSIONS = [
   'risk.rules',
   // Run the ledger checks now (admins only by default).
   'ledger.check',
+  // Engineering › System health (2026-12-14): service status, queues, bid
+  // speed and server use. Admins only by default.
+  'system.view',
 ] as const;
 export type StaffPermission = (typeof STAFF_PERMISSIONS)[number];
 const staff = ['admin', 'manager', 'intake', 'warehouse', 'finance', 'support'];

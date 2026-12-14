@@ -97,4 +97,18 @@ export {
   FileText,
   Zap,
   ChevronUp,
+  // Engineering › System health (2026-12-14).
+  RefreshCw,
+  Server,
+  Database,
+  MemoryStick,
+  Cog,
+  Save,
+  Timer,
+  CreditCard,
+  ImageIcon,
+  HardDrive,
+  Cpu,
+  HeartPulse,
+  Gauge,
 } from 'lucide-react';

@@ -18,6 +18,7 @@
 @import '@auction-ng/ui/admin/buyers.css';
 @import '../../../packages/ui/admin/support.css';
 @import '../../../packages/ui/admin/reports.css';
+@import '../../../packages/ui/admin/system-health.css';
 @source '../../../packages/ui/web';
 
 @layer base {

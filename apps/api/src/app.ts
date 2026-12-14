@@ -117,6 +117,11 @@ import { RiskController } from './risk/risk-controller';
 import { RiskService } from './risk/risk-service';
 import { RiskScanController } from './risk/risk-scan-controller';
 import { DiskCheckController } from './alerts/disk-check-controller';
+import { SystemHealthController } from './system-health/system-health-controller';
+import {
+  liveSystemHealthProbes,
+  SystemHealthService,
+} from './system-health/system-health-service';
 import { ExpenseController } from './expenses/expense-controller';
 import { ExpenseService } from './expenses/expense-service';
 import { FinanceOverviewController } from './finance/finance-overview-controller';
@@ -221,6 +226,8 @@ export async function createApi(
     savedSearchesEnabled?: boolean;
     /** Tests catch scheduled report emails. */
     reportMail?: MailDelivery;
+    /** Tests replace the live System health probes. */
+    systemHealth?: SystemHealthService;
   } = {},
 ) {
   const auth = new AuthService(options);
@@ -337,6 +344,7 @@ export async function createApi(
       RiskController,
       RiskScanController,
       DiskCheckController,
+      SystemHealthController,
       ExpenseController,
       FinanceOverviewController,
       ReportController,
@@ -590,6 +598,12 @@ export async function createApi(
         ),
       },
       { provide: DiskCheckService, useValue: new DiskCheckService(ledger.db) },
+      {
+        provide: SystemHealthService,
+        useValue:
+          options.systemHealth ??
+          new SystemHealthService(liveSystemHealthProbes(ledger.db)),
+      },
       {
         provide: RiskScanService,
         useValue: new RiskScanService(ledger, (tx, userId) =>

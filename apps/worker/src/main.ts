@@ -212,18 +212,6 @@ async function main() {
         token: process.env.BID_MAINTENANCE_TOKEN,
         apiUrl: process.env.INTERNAL_API_URL ?? 'http://localhost:4000',
       });
-    if (heartbeatUrl)
-      heartbeatWorker = await startHeartbeatWorker(connection, {
-        url: heartbeatUrl,
-      }).catch(() => {
-        console.warn('Heartbeat could not start; other jobs continue.');
-        return undefined;
-      });
-    if (process.env.BID_MAINTENANCE_TOKEN)
-      diskCheckWorker = await startDiskCheckWorker(connection, {
-        token: process.env.BID_MAINTENANCE_TOKEN,
-        apiUrl: process.env.INTERNAL_API_URL ?? 'http://localhost:4000',
-      });
     if (process.env.BID_MAINTENANCE_TOKEN)
       ledgerWorker = await startLedgerWorker(connection, {
         token: process.env.BID_MAINTENANCE_TOKEN,
@@ -289,6 +277,20 @@ async function main() {
       process.env.BID_MAINTENANCE_TOKEN
     )
       closingWorker = await startClosingWorker(connection, {
+        token: process.env.BID_MAINTENANCE_TOKEN,
+        apiUrl: process.env.INTERNAL_API_URL ?? 'http://localhost:4000',
+      });
+    // Last, so a slow Redis here never delays saving bids or closing lots.
+    // Always runs: System health reads its Redis time; the outside ping
+    // is sent only when WORKER_HEARTBEAT_URL is set.
+    heartbeatWorker = await startHeartbeatWorker(connection, {
+      url: heartbeatUrl,
+    }).catch(() => {
+      console.warn('Heartbeat could not start; other jobs continue.');
+      return undefined;
+    });
+    if (process.env.BID_MAINTENANCE_TOKEN)
+      diskCheckWorker = await startDiskCheckWorker(connection, {
         token: process.env.BID_MAINTENANCE_TOKEN,
         apiUrl: process.env.INTERNAL_API_URL ?? 'http://localhost:4000',
       });

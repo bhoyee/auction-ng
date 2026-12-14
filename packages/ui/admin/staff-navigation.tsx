@@ -20,6 +20,7 @@ import {
   Wallet,
   Mail,
   Undo2,
+  HeartPulse,
 } from 'lucide-react';
 import type { StaffSection } from '../web/staff-dashboard-view';
 
@@ -228,6 +229,19 @@ const groups: { label: string; items: Entry[] }[] = [
         section: 'trash',
         permission: 'records.archive',
         icon: Archive,
+      },
+    ],
+  },
+  {
+    // Engineering (2026-12-14): System logs, Mobile logs and Database backups
+    // will join System health here later.
+    label: 'Engineering',
+    items: [
+      {
+        label: 'System health',
+        section: 'system-health',
+        permission: 'system.view',
+        icon: HeartPulse,
       },
     ],
   },

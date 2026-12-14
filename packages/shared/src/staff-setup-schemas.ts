@@ -136,6 +136,7 @@ export const staffPageSchema = z.enum([
   'fraud',
   'support',
   'reports',
+  'system-health',
   'finance',
   'staff',
   'audit',
