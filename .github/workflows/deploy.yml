@@ -43,7 +43,7 @@ jobs:
       - id: ref
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       # These are compiled into the public web pages, so they are repository
-      # variables (not secrets). They must match API_DOMAIN, WEB_DOMAIN and
+      # variables (not secrets; Sentry DSNs are public by design). They must match API_DOMAIN, WEB_DOMAIN and
       # NEXT_PUBLIC_TURNSTILE_SITE_KEY in the server's .env.production;
       # deploy.sh refuses an image whose domains differ.
       - name: Check public build settings
@@ -78,6 +78,8 @@ jobs:
             NEXT_PUBLIC_REALTIME_URL=https://${{ vars.API_DOMAIN }}
             NEXT_PUBLIC_BUYER_URL=https://${{ vars.WEB_DOMAIN }}
             NEXT_PUBLIC_TURNSTILE_SITE_KEY=${{ vars.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+            NEXT_PUBLIC_SENTRY_WEB_DSN=${{ vars.SENTRY_WEB_DSN }}
+            NEXT_PUBLIC_SENTRY_STAFF_DSN=${{ vars.SENTRY_STAFF_DSN }}
           # Layers are reused between builds, so a code-only change uploads,
           # and the server downloads, only the small app layer (~110 MB).
           cache-from: type=registry,ref=${{ env.IMAGE }}:buildcache
