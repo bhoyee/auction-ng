@@ -17,6 +17,7 @@ import { startEmailGroupWorker } from './email-group-worker';
 import { startReportExportWorker } from './report-export-worker';
 import { startReportScheduleWorker } from './report-schedule-worker';
 import { startLiveMonitorWorker } from './live-monitor-worker';
+import { heartbeatTarget, startHeartbeatWorker } from './heartbeat-worker';
 
 async function main() {
   const url = new URL(process.env.REDIS_URL ?? 'redis://localhost:6379');
@@ -166,6 +167,17 @@ async function main() {
     Awaited<ReturnType<typeof startReportScheduleWorker>> | undefined;
   let liveMonitorWorker:
     Awaited<ReturnType<typeof startLiveMonitorWorker>> | undefined;
+  let heartbeatWorker:
+    Awaited<ReturnType<typeof startHeartbeatWorker>> | undefined;
+  // A bad monitor URL must never stop auction closing, so it only disables the heartbeat.
+  let heartbeatUrl: URL | undefined;
+  try {
+    heartbeatUrl = heartbeatTarget(process.env.WORKER_HEARTBEAT_URL);
+  } catch (error) {
+    console.warn(
+      error instanceof Error ? error.message : 'Heartbeat disabled.',
+    );
+  }
   try {
     if (
       process.env.BID_MAINTENANCE_TOKEN &&
@@ -199,6 +211,13 @@ async function main() {
       buyerStatsWorker = await startBuyerStatsWorker(connection, {
         token: process.env.BID_MAINTENANCE_TOKEN,
         apiUrl: process.env.INTERNAL_API_URL ?? 'http://localhost:4000',
+      });
+    if (heartbeatUrl)
+      heartbeatWorker = await startHeartbeatWorker(connection, {
+        url: heartbeatUrl,
+      }).catch(() => {
+        console.warn('Heartbeat could not start; other jobs continue.');
+        return undefined;
       });
     if (process.env.BID_MAINTENANCE_TOKEN)
       diskCheckWorker = await startDiskCheckWorker(connection, {
@@ -280,6 +299,7 @@ async function main() {
     await riskWorker?.close();
     await emailWorker?.close();
     await buyerStatsWorker?.close();
+    await heartbeatWorker?.close();
     await diskCheckWorker?.close();
     await ledgerWorker?.close();
     await emailGroupWorker?.close();
@@ -315,6 +335,7 @@ async function main() {
         riskWorker?.close(),
         emailWorker?.close(),
         buyerStatsWorker?.close(),
+        heartbeatWorker?.close(),
         diskCheckWorker?.close(),
         ledgerWorker?.close(),
         emailGroupWorker?.close(),
