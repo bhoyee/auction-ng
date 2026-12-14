@@ -1,4 +1,5 @@
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
+import { reportJobFailure } from './error-reporting';
 import { refreshOverviewAggregates } from '@auction-ng/api-client/analytics';
 export async function startOverviewWorker(
   connection: ConnectionOptions,
@@ -47,6 +48,7 @@ export async function startOverviewWorker(
         'Analytics refresh will retry; last confirmed snapshots remain available.',
       ),
     );
+    worker.on('failed', (_job, error) => reportJobFailure(queue.name, error));
     await worker.waitUntilReady();
     const active = worker;
     return {

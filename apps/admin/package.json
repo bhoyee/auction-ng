@@ -13,6 +13,7 @@
     "@auction-ng/config": "workspace:*",
     "@auction-ng/shared": "workspace:*",
     "@auction-ng/ui": "workspace:*",
+    "@sentry/nextjs": "11.27.0",
     "next": "16.4.6",
     "qrcode": "1.5.4",
     "react": "19.2.0",

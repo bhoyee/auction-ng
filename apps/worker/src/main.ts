@@ -17,9 +17,15 @@ import { startEmailGroupWorker } from './email-group-worker';
 import { startReportExportWorker } from './report-export-worker';
 import { startReportScheduleWorker } from './report-schedule-worker';
 import { startLiveMonitorWorker } from './live-monitor-worker';
+import {
+  flushErrorReports,
+  reportError,
+  startErrorReporting,
+} from './error-reporting';
 import { heartbeatTarget, startHeartbeatWorker } from './heartbeat-worker';
 
 async function main() {
+  startErrorReporting('worker');
   const url = new URL(process.env.REDIS_URL ?? 'redis://localhost:6379');
   const connection = {
     host: url.hostname,
@@ -357,7 +363,9 @@ async function main() {
   }
 }
 
-main().catch(() => {
+main().catch(async (error: unknown) => {
   console.error('Worker startup failed. Check Redis configuration.');
+  reportError(error, { job: 'startup' });
+  await flushErrorReports();
   process.exitCode = 1;
 });

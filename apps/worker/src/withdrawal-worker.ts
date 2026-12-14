@@ -1,4 +1,5 @@
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
+import { reportJobFailure } from './error-reporting';
 import { withdrawalProcessReportSchema } from '@auction-ng/shared';
 export async function startWithdrawalWorker(
   connection: ConnectionOptions,
@@ -64,6 +65,7 @@ export async function startWithdrawalWorker(
       { connection, concurrency: 1 },
     );
     worker.on('error', () => console.error('Withdrawal worker unavailable.'));
+    worker.on('failed', (_job, error) => reportJobFailure(queue.name, error));
     await worker.waitUntilReady();
     return {
       close: async () => {

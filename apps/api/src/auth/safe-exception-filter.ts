@@ -4,7 +4,8 @@ import {
   type ArgumentsHost,
   type ExceptionFilter,
 } from '@nestjs/common';
-import type { ServerResponse } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { reportError } from '../error-reporting';
 import { ledgerHttpError } from '../ledger/ledger-errors';
 import { NOT_ALLOWED } from './not-allowed';
 import {
@@ -13,6 +14,17 @@ import {
   withdrawalConflictCode,
   withdrawalConflictMessages,
 } from '@auction-ng/shared';
+
+/** Never lets reporting change or break the safe error response. */
+function reportUnexpected(error: unknown, host: ArgumentsHost) {
+  let request: Partial<IncomingMessage> | undefined;
+  try {
+    request = host.switchToHttp().getRequest<IncomingMessage>();
+  } catch {
+    // Report without the route rather than not at all.
+  }
+  reportError(error, { method: request?.method, url: request?.url });
+}
 
 @Catch()
 export class SafeExceptionFilter implements ExceptionFilter {
@@ -41,6 +53,9 @@ export class SafeExceptionFilter implements ExceptionFilter {
       429: 'Too many attempts. Try again later.',
       503: 'This service is unavailable. Please try again later.',
     };
+    // Unexpected failures go to error reporting; refusals and planned
+    // "unavailable" answers (503) are normal and are not reported.
+    if (status >= 500 && status !== 503) reportUnexpected(error, host);
     const response = host.switchToHttp().getResponse<ServerResponse>();
     const detail =
       error instanceof HttpException ? error.getResponse() : undefined;

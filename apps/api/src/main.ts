@@ -1,8 +1,14 @@
 import { createApi } from './app';
 import { AuthService } from './auth/auth-service';
 import { fillInboxHashes } from './auth/email-inbox';
+import {
+  flushErrorReports,
+  reportError,
+  startErrorReporting,
+} from './error-reporting';
 
 async function main() {
+  startErrorReporting('api');
   const app = await createApi();
   // Before taking sign-ups, so existing buyers' inboxes are already known.
   await fillInboxHashes(app.get(AuthService).db)
@@ -27,13 +33,16 @@ async function main() {
       void app
         .close()
         .catch(() => undefined)
+        .then(() => flushErrorReports())
         .finally(() => process.exit(0));
     });
 }
 
-main().catch(() => {
+main().catch(async (error: unknown) => {
   console.error(
     'API startup failed. Check configuration and port availability.',
   );
+  reportError(error, { job: 'startup' });
+  await flushErrorReports();
   process.exitCode = 1;
 });

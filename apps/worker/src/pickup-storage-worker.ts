@@ -1,4 +1,5 @@
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
+import { reportJobFailure } from './error-reporting';
 import { storageMaintenanceReportSchema } from '@auction-ng/shared';
 
 export async function startPickupStorageWorker(
@@ -71,6 +72,7 @@ export async function startPickupStorageWorker(
         'Pickup maintenance will retry; inspect reconciliation exceptions.',
       ),
     );
+    worker.on('failed', (_job, error) => reportJobFailure(queue.name, error));
     await worker.waitUntilReady();
     const active = worker;
     return {

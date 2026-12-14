@@ -23,7 +23,13 @@ export default tseslint.config(
     rules: {
       '@typescript-eslint/no-require-imports': [
         'error',
-        { allow: ['\\.ttf$', '^expo/metro-config$'] },
+        {
+          allow: [
+            '\\.ttf$',
+            '^expo/metro-config$',
+            '^@sentry/react-native/metro$',
+          ],
+        },
       ],
     },
     languageOptions: {

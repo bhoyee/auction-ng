@@ -1,4 +1,5 @@
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
+import { reportJobFailure } from './error-reporting';
 import {
   checkInvoices,
   recalculateBatches,
@@ -88,6 +89,7 @@ export async function startBatchWorker(
     worker.on('failed', () =>
       console.warn('Batch recalculation will retry; last numbers stay.'),
     );
+    worker.on('failed', (_job, error) => reportJobFailure(queue.name, error));
     await worker.waitUntilReady();
     const active = worker;
     return {

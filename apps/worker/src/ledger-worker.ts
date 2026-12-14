@@ -1,4 +1,5 @@
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
+import { reportJobFailure } from './error-reporting';
 
 // Finance › Wallets and ledger (2026-12-03): the customer wallet float is
 // refreshed every minute and the six ledger integrity checks run every
@@ -71,6 +72,7 @@ export async function startLedgerWorker(
           : 'Wallet float refresh failed; it will try again in a minute.',
       ),
     );
+    worker.on('failed', (_job, error) => reportJobFailure(queue.name, error));
     await worker.waitUntilReady();
     const active = worker;
     return {

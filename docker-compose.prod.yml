@@ -16,6 +16,9 @@ x-app: &app
       NEXT_PUBLIC_REALTIME_URL: https://${API_DOMAIN:?}
       NEXT_PUBLIC_BUYER_URL: https://${WEB_DOMAIN:?}
       NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${NEXT_PUBLIC_TURNSTILE_SITE_KEY:-}
+      # Error reporting (Sentry, 2026-12-14); empty turns it off.
+      NEXT_PUBLIC_SENTRY_WEB_DSN: ${SENTRY_WEB_DSN:-}
+      NEXT_PUBLIC_SENTRY_STAFF_DSN: ${SENTRY_STAFF_DSN:-}
   init: false
   restart: unless-stopped
   # Time for requests in progress to finish when a deploy stops the old copy.
@@ -107,6 +110,7 @@ services:
       MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:?}
       MEILISEARCH_INDEX: ${MEILISEARCH_INDEX:-lotvanta_open_lots_v1}
       REALTIME_INTERNAL_URL: http://realtime:4001
+      SENTRY_SERVER_DSN: ${SENTRY_SERVER_DSN:-}
       AUTH_MODE: ${AUTH_MODE:-}
       AUTH_WEB_ORIGINS: https://${WEB_DOMAIN},https://${STAFF_DOMAIN}
       STAFF_WEB_ORIGINS: https://${STAFF_DOMAIN}
@@ -161,6 +165,8 @@ services:
       INTERNAL_API_URL: http://api:4000
       REALTIME_WEB_ORIGINS: https://${WEB_DOMAIN},https://${STAFF_DOMAIN}
       REDIS_URL: redis://redis:6379
+      SENTRY_SERVER_DSN: ${SENTRY_SERVER_DSN:-}
+      DEPLOYMENT_ENV: ${DEPLOYMENT_ENV:-staging}
     depends_on:
       redis: { condition: service_healthy }
     healthcheck:
@@ -186,6 +192,8 @@ services:
       BIDS_ENABLED: ${BIDS_ENABLED:-false}
       WITHDRAWALS_ENABLED: ${WITHDRAWALS_ENABLED:-false}
       WORKER_HEARTBEAT_URL: ${WORKER_HEARTBEAT_URL:-}
+      SENTRY_SERVER_DSN: ${SENTRY_SERVER_DSN:-}
+      DEPLOYMENT_ENV: ${DEPLOYMENT_ENV:-staging}
     depends_on:
       redis: { condition: service_healthy }
       api: { condition: service_healthy }

@@ -1,4 +1,5 @@
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
+import { reportJobFailure } from './error-reporting';
 
 // Fraud and risk, part 2 (2026-11-30): checks new sign-ins, bids, bid
 // cancellations, refund requests and disputes against the risk rules every
@@ -49,6 +50,7 @@ export async function startRiskWorker(
     worker.on('failed', () =>
       console.warn('Risk scan will run again in a minute.'),
     );
+    worker.on('failed', (_job, error) => reportJobFailure(queue.name, error));
     await worker.waitUntilReady();
     const active = worker;
     return {

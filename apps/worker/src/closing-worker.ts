@@ -1,4 +1,5 @@
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
+import { reportJobFailure } from './error-reporting';
 import { CLOSING_POLL_MS, closingReportSchema } from '@auction-ng/shared';
 
 export async function startClosingWorker(
@@ -66,6 +67,7 @@ export async function startClosingWorker(
         'Closing failed. Retry scheduled; review settlement error timestamps.',
       ),
     );
+    worker.on('failed', (_job, error) => reportJobFailure(queue.name, error));
     await worker.waitUntilReady();
     return {
       close: async () => {

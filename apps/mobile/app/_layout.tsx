@@ -18,6 +18,7 @@ import { BuyerMessageAlerts } from '../components/ui/buyer-message-alerts';
 import { AuctionPauseAlert } from '../components/ui/auction-pause-alert';
 import { NativeBuyerInactivity } from '../components/ui/buyer-inactivity';
 import { recordBuyerInteraction } from '../lib/session-interaction';
+import { withErrorReporting } from '../lib/error-reporting';
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 function LaunchOverlay({ onFinished }: { onFinished: () => void }) {
   const { ready } = useSession();
@@ -28,7 +29,7 @@ function LaunchOverlay({ onFinished }: { onFinished: () => void }) {
   }, [onFinished]);
   return visible ? <LaunchScreen ready={ready} onFinished={finish} /> : null;
 }
-export default function RootLayout() {
+function RootLayout() {
   const [launchComplete, setLaunchComplete] = useState(false);
   const finishLaunch = useCallback(() => setLaunchComplete(true), []);
   const [loaded, error] = useFonts({
@@ -78,3 +79,4 @@ export default function RootLayout() {
     </SafeAreaProvider>
   );
 }
+export default withErrorReporting(RootLayout);

@@ -1,4 +1,5 @@
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
+import { reportJobFailure } from './error-reporting';
 
 // Buyers list (2026-12-01): recomputes buyer figures (spend, wins, strikes,
 // last active, segment) that changed, every minute. Changes wait in the
@@ -53,6 +54,7 @@ export async function startBuyerStatsWorker(
     worker.on('failed', () =>
       console.warn('Buyer figures will refresh again in a minute.'),
     );
+    worker.on('failed', (_job, error) => reportJobFailure(queue.name, error));
     await worker.waitUntilReady();
     const active = worker;
     return {
