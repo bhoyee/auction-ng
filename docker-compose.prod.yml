@@ -184,6 +184,7 @@ services:
       SUPPORT_DELIVERY_TOKEN: ${SUPPORT_DELIVERY_TOKEN:?}
       BIDS_ENABLED: ${BIDS_ENABLED:-false}
       WITHDRAWALS_ENABLED: ${WITHDRAWALS_ENABLED:-false}
+      WORKER_HEARTBEAT_URL: ${WORKER_HEARTBEAT_URL:-}
     depends_on:
       redis: { condition: service_healthy }
       api: { condition: service_healthy }
