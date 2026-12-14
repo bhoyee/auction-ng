@@ -257,15 +257,6 @@ export const h = StyleSheet.create({
     fontWeight: '800',
     color: t.colors['indigo-900'],
   },
-  // Retail price, clearly struck through (owner, 2026-12-13).
-  mutedPrice: {
-    fontSize: 13,
-    lineHeight: 18,
-    textDecorationLine: 'line-through',
-    textDecorationStyle: 'solid',
-    textDecorationColor: t.colors.ink,
-    color: t.colors['slate-600'],
-  },
   photoBadge: {
     position: 'absolute',
     top: t.spacing.sm,

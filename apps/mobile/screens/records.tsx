@@ -173,7 +173,11 @@ export function WatchlistScreen() {
       .map((item) => item.id),
   );
   return (
-    <Page title="Your watchlist" back={false} scroll={false}>
+    <Page
+      title="Your watchlist"
+      onBack={() => router.navigate('/')}
+      scroll={false}
+    >
       <Private>
         <View style={n.content}>
           <WatchlistReminderSwitch />

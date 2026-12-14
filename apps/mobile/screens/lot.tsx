@@ -1,4 +1,5 @@
 import { ConditionBadge } from '../components/ui/condition-badge';
+import { StruckPrice } from '../components/ui/struck-price';
 import {
   BidReviewSummary,
   bidReviewStyles,
@@ -367,9 +368,7 @@ export default function LotScreen() {
             <ConditionBadge condition={lot.condition} />
           </View>
         </View>
-        <Body tone="secondary" style={{ textDecorationLine: 'line-through' }}>
-          {formatNaira(lot.retailPriceKobo)}
-        </Body>
+        <StruckPrice kobo={lot.retailPriceKobo} size="regular" />
         {comingSoon ? (
           <View style={n.notice}>
             <Body style={n.bold}>Coming soon · date to be announced</Body>
