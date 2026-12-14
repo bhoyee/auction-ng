@@ -1,4 +1,5 @@
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
+import { reportJobFailure } from './error-reporting';
 import { supportDeliveryReportSchema, supportRules } from '@auction-ng/shared';
 export async function startSupportWorker(
   connection: ConnectionOptions,
@@ -67,6 +68,7 @@ export async function startSupportWorker(
       'Support email delivery will retry. Check mail configuration.',
     ),
   );
+  worker.on('failed', (_job, error) => reportJobFailure(queue.name, error));
   await worker.waitUntilReady();
   return {
     close: async () => {

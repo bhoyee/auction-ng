@@ -32,6 +32,17 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       'expo-secure-store',
       'expo-notifications',
       'expo-image-picker',
+      // Native crash reporting and source map upload (Sentry, 2026-12-14).
+      // Uploads need SENTRY_AUTH_TOKEN as an EAS secret; without it the
+      // build still succeeds (SENTRY_ALLOW_FAILURE in eas.json).
+      [
+        '@sentry/react-native/expo',
+        {
+          url: 'https://de.sentry.io/',
+          organization: process.env.SENTRY_ORG,
+          project: process.env.SENTRY_PROJECT || 'giddydeal-app',
+        },
+      ],
       [
         'expo-splash-screen',
         {

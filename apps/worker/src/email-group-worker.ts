@@ -1,4 +1,5 @@
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
+import { reportJobFailure } from './error-reporting';
 
 // Email a group (2026-12-01): every 15 seconds, starts scheduled group
 // emails that are due and queues the next batch of each one. Progress is
@@ -53,6 +54,7 @@ export async function startEmailGroupWorker(
     worker.on('failed', () =>
       console.warn('Group emails continue on the next run.'),
     );
+    worker.on('failed', (_job, error) => reportJobFailure(queue.name, error));
     await worker.waitUntilReady();
     const active = worker;
     return {

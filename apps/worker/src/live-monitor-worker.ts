@@ -1,4 +1,5 @@
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
+import { reportJobFailure } from './error-reporting';
 import { refreshLiveMonitor } from '@auction-ng/api-client/analytics';
 export async function startLiveMonitorWorker(
   connection: ConnectionOptions,
@@ -38,6 +39,7 @@ export async function startLiveMonitorWorker(
         'Live monitor refresh will retry; expired snapshots remain unavailable.',
       ),
     );
+    worker.on('failed', (_job, error) => reportJobFailure(queue.name, error));
     await worker.waitUntilReady();
     const active = worker;
     return {

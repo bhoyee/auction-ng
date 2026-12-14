@@ -1,4 +1,5 @@
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
+import { reportJobFailure } from './error-reporting';
 
 // Email service (2026-12-01): sends queued emails (staff and group emails)
 // every 10 seconds within the provider's rate limit. Emails wait in the
@@ -49,6 +50,7 @@ export async function startEmailWorker(
     worker.on('failed', () =>
       console.warn('Email sending will retry shortly.'),
     );
+    worker.on('failed', (_job, error) => reportJobFailure(queue.name, error));
     await worker.waitUntilReady();
     const active = worker;
     return {

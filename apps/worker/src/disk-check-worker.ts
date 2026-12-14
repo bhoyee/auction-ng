@@ -1,4 +1,5 @@
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
+import { reportJobFailure } from './error-reporting';
 
 // Server disk alert (2026-12-02): checks disk use every hour; the API tells
 // admins once a day when it passes 80% and again at 90%.
@@ -51,6 +52,7 @@ export async function startDiskCheckWorker(
     worker.on('failed', () =>
       console.warn('The disk will be checked again in an hour.'),
     );
+    worker.on('failed', (_job, error) => reportJobFailure(queue.name, error));
     await worker.waitUntilReady();
     const active = worker;
     return {

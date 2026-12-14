@@ -1,4 +1,5 @@
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
+import { reportJobFailure } from './error-reporting';
 import { BID_MAINTENANCE_MS } from '@auction-ng/shared';
 
 export async function startBidWorker(
@@ -75,6 +76,7 @@ export async function startBidWorker(
     worker.on('failed', () =>
       console.warn('Bid maintenance will retry; check API availability.'),
     );
+    worker.on('failed', (_job, error) => reportJobFailure(queue.name, error));
     await worker.waitUntilReady();
     return {
       close: async () => {

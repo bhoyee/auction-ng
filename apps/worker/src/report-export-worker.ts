@@ -1,4 +1,5 @@
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
+import { reportJobFailure } from './error-reporting';
 
 // Report exports (2026-12-11): every 5 seconds, asks the API to make queued
 // export files and delete expired ones. Jobs are kept in the database, so a
@@ -54,6 +55,7 @@ export async function startReportExportWorker(
     worker.on('failed', () =>
       console.warn('Report exports continue on the next run.'),
     );
+    worker.on('failed', (_job, error) => reportJobFailure(queue.name, error));
     await worker.waitUntilReady();
     const active = worker;
     return {

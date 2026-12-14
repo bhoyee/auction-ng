@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { reportJobFailure } from './error-reporting';
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
 import {
   BID_STREAM_GROUP,
@@ -137,6 +138,7 @@ export async function startBidPersistenceWorker(
         'Bid persistence will retry; accepted entries remain pending.',
       ),
     );
+    worker.on('failed', (_job, error) => reportJobFailure(queue.name, error));
     await worker.waitUntilReady();
     return {
       close: async () => {

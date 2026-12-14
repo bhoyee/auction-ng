@@ -1,3 +1,4 @@
+import { setReportedUser } from './error-reporting';
 import {
   createContext,
   useContext,
@@ -48,6 +49,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           createAuthClient(apiUrl, { client: 'mobile', deviceId }),
         changed: (value) => {
           setSession(value);
+          setReportedUser(value?.user.id);
           if (value) setSessionExpired(false);
         },
         expired: () => setSessionExpired(true),
