@@ -562,6 +562,8 @@ export default function WithdrawScreen() {
             }
           }}
           presentation="sheet"
+          // Keeps the form above the Android keyboard (owner report 2026-12-13).
+          expanded
         >
           <View style={n.content}>
             {bankChangeId ? (

@@ -363,6 +363,7 @@ function ProfileFields() {
             : 'Authenticator security'
         }
         presentation="sheet"
+        expanded
         onClose={() => {
           if (!busy) {
             setPurpose(undefined);
