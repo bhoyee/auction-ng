@@ -8,6 +8,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { createClient } from 'redis';
+import { bidTimings } from './bid-timings';
 import { z } from 'zod';
 import {
   isBuyerEligible,
@@ -795,13 +796,21 @@ export class BidService {
       idempotencyKey: input.idempotencyKey,
     });
     if (!parsed.success) throw new BadRequestException();
-    const result = await this.command(
-      'accept',
-      input.preparationId,
-      this.binding(token, device, input.idempotencyKey),
-      lotId,
-      ip,
-    );
+    const started = performance.now();
+    let result: EngineResult;
+    try {
+      result = await this.command(
+        'accept',
+        input.preparationId,
+        this.binding(token, device, input.idempotencyKey),
+        lotId,
+        ip,
+      );
+    } finally {
+      // Speed only, in memory (System health), failed attempts included;
+      // never changes the outcome or the error.
+      bidTimings.record(performance.now() - started);
+    }
     if (result.reason === 'rate')
       throw new HttpException('Too many bid attempts.', 429);
     if (

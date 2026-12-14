@@ -78,6 +78,7 @@ import { CheckInBuyer } from './check-in-buyer';
 import type { PickupVisit } from '@auction-ng/shared/pickup-visit-schemas';
 import { SupportArea } from './support/support-area';
 import { ReportsArea } from './reports/reports-area';
+import { SystemHealthPage } from './system-health';
 import { StaffNotificationBell } from '@auction-ng/ui/web/staff-notification-bell';
 import { connectStaffActivity } from '@auction-ng/api-client/staff-admin';
 import { WalletControlsSettings } from './wallet-controls';
@@ -247,6 +248,8 @@ type Props = {
 };
 const descriptions: Record<StaffSection, string> = {
   reports: 'Reports with filters, comparisons and exports.',
+  'system-health':
+    'Live status of the services, queues and server behind GiddyDeal.',
   invoices: 'What buyers paid, refunds and pickups.',
   batches: 'Stock you bought, what it cost and how much has come back.',
   overview: 'A clear view of today’s auctions, sales and warehouse work.',
@@ -1122,6 +1125,8 @@ export function AdminDashboard({
         section !== 'support' &&
         // Each report has its own heading (2026-12-10).
         section !== 'reports' &&
+        // System health has its own heading with a Refresh button.
+        section !== 'system-health' &&
         // Wallets and ledger, the wallet page, Refunds and payouts and
         // Reconciliation have their own headings.
         !(
@@ -1427,6 +1432,13 @@ export function AdminDashboard({
             permissions={access.data.permissions}
           />
         )}
+      {section === 'system-health' && can('system.view') && (
+        <SystemHealthPage
+          key={owner}
+          credentials={credentials}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
       {section === 'fraud' && can('risk.read') && (
         <FraudRisk
           credentials={credentials}

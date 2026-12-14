@@ -25,6 +25,7 @@ import {
   ScanLine,
   PanelLeftClose,
   PanelLeftOpen,
+  HeartPulse,
 } from 'lucide-react';
 import { Dialog } from './dialog';
 import { StaffNavigation } from '../admin/staff-navigation';
@@ -52,6 +53,7 @@ const icons = {
   centres: Building2,
   'lot-setup': Tags,
   reports: BarChart3,
+  'system-health': HeartPulse,
 };
 export type StaffSection = keyof typeof icons;
 export type StaffQuickResult = {
@@ -154,6 +156,7 @@ export const staffNavigation: {
   { id: 'staff', label: 'Staff & roles', permission: 'staff.manage' },
   { id: 'audit', label: 'Audit log', permission: 'audit.read' },
   { id: 'trash', label: 'Archived records', permission: 'records.archive' },
+  { id: 'system-health', label: 'System health', permission: 'system.view' },
 ];
 export function staffSectionAllowed(
   item: { permission: string; alsoPermission?: string | readonly string[] },

@@ -488,6 +488,7 @@ export class StaffSetupService {
       fraud: 'risk.read',
       support: 'support.manage',
       reports: 'reports.view',
+      'system-health': 'system.view',
       finance: 'finance.read',
       staff: 'staff.manage',
       audit: 'audit.read',

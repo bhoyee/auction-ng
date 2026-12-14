@@ -1,9 +1,11 @@
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
+import { WORKER_HEARTBEAT_KEY } from '@auction-ng/shared';
 
 // Worker heartbeat (2026-12-14): a BullMQ job pings an outside monitor
 // (Healthchecks.io) every minute, so the owner is alerted when the worker or
 // its Redis queue stops. Running it as a queued job, not a timer, proves jobs
 // are actually being processed. The URL is a secret: never log it.
+// Each run also stores the time in Redis for the staff System health page.
 export function heartbeatTarget(raw: string | undefined): URL | undefined {
   if (!raw) return undefined;
   let url: URL;
@@ -19,7 +21,7 @@ export function heartbeatTarget(raw: string | undefined): URL | undefined {
 
 export async function startHeartbeatWorker(
   connection: ConnectionOptions,
-  options: { url: URL; queueName?: string; everyMs?: number },
+  options: { url?: URL; queueName?: string; everyMs?: number },
 ) {
   const queue = new Queue(options.queueName ?? 'giddydeal-heartbeat', {
     connection,
@@ -40,6 +42,9 @@ export async function startHeartbeatWorker(
       queue.name,
       async (job) => {
         if (job.name !== 'heartbeat') throw Error('Unknown heartbeat job.');
+        const client = await queue.client;
+        await client.set(WORKER_HEARTBEAT_KEY, String(Date.now()), 'EX', 600);
+        if (!options.url) return;
         const response = await fetch(options.url, {
           method: 'GET',
           redirect: 'error',

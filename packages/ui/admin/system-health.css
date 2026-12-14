@@ -1,0 +1,360 @@
+/* Engineering › System health (2026-12-14). Same tokens and card style as the
+   other staff pages; warning is danfo yellow with ink text, never red. */
+
+.lv-sh {
+  display: grid;
+  gap: 24px;
+  min-width: 0;
+}
+.lv-sh h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  color: var(--color-ink);
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 700;
+}
+.lv-sh-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-slate-600);
+  font-size: 14px;
+}
+.lv-sh-spin {
+  animation: lv-sh-spin 0.9s linear infinite;
+}
+@keyframes lv-sh-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lv-sh-spin {
+    animation: none;
+  }
+}
+
+/* Overall status line */
+.lv-sh-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-line);
+  border-left-width: 4px;
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+.lv-sh-summary strong {
+  color: var(--color-ink);
+  font-size: 16px;
+}
+.lv-sh-summary span:last-child {
+  color: var(--color-slate-600);
+  font-size: 14px;
+}
+.lv-sh-summary--ok,
+.lv-sh-summary--off {
+  border-left-color: var(--color-win-600);
+}
+.lv-sh-summary--warning {
+  border-left-color: var(--color-danfo-400);
+}
+.lv-sh-summary--down {
+  border-left-color: var(--color-outbid-600);
+}
+
+/* Status pill */
+.lv-sh-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 2px 10px;
+  border-radius: var(--radius-badge);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.lv-sh-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.lv-sh-pill--ok {
+  background: color-mix(
+    in srgb,
+    var(--color-win-600) 10%,
+    var(--color-surface)
+  );
+  color: var(--color-win-600);
+}
+.lv-sh-pill--warning {
+  background: color-mix(
+    in srgb,
+    var(--color-danfo-400) 25%,
+    var(--color-surface)
+  );
+  color: var(--color-ink);
+}
+.lv-sh-pill--warning .lv-sh-dot {
+  background: var(--color-danfo-400);
+}
+.lv-sh-pill--down {
+  background: color-mix(
+    in srgb,
+    var(--color-outbid-600) 10%,
+    var(--color-surface)
+  );
+  color: var(--color-outbid-600);
+}
+.lv-sh-pill--off {
+  background: var(--color-canvas);
+  color: var(--color-slate-600);
+}
+
+/* Service cards */
+.lv-sh-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+.lv-sh-card {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-height: 116px;
+  padding: 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+.lv-sh-card--warning {
+  border-color: var(--color-danfo-400);
+}
+.lv-sh-card--down {
+  border-color: var(--color-outbid-600);
+}
+.lv-sh-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.lv-sh-card-head h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 16px;
+  font-weight: 700;
+}
+.lv-sh-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-control);
+  background: var(--color-indigo-50);
+  color: var(--color-indigo-700);
+}
+.lv-sh-card-summary {
+  margin: 4px 0 0;
+  color: var(--color-ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+.lv-sh-card-detail,
+.lv-sh-muted,
+.lv-sh-meter p {
+  margin: 0;
+  color: var(--color-slate-600);
+  font-size: 13px;
+  line-height: 18px;
+}
+.lv-sh-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--color-surface) 0%,
+    var(--color-canvas) 50%,
+    var(--color-surface) 100%
+  );
+  background-size: 200% 100%;
+  animation: lv-sh-shimmer 1.2s ease-in-out infinite;
+}
+@keyframes lv-sh-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lv-sh-skeleton {
+    animation: none;
+  }
+}
+
+/* Panels */
+.lv-sh-two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 12px;
+}
+.lv-sh-panel {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+.lv-sh-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.lv-sh-panel-head h2 {
+  margin: 0;
+}
+.lv-sh-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+.lv-sh-stats div {
+  padding: 12px;
+  border-radius: var(--radius-control);
+  background: var(--color-canvas);
+}
+.lv-sh-stats dt {
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
+.lv-sh-stats dd {
+  margin: 2px 0 0;
+  color: var(--color-ink);
+  font-size: 22px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.lv-sh-stats dd.lv-sh-bad {
+  color: var(--color-outbid-600);
+}
+.lv-sh-meter {
+  display: grid;
+  gap: 6px;
+}
+.lv-sh-meter-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-ink);
+  font-size: 14px;
+}
+.lv-sh-meter-head svg {
+  color: var(--color-indigo-700);
+}
+.lv-sh-meter-head strong {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.lv-sh-bar {
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-badge);
+  background: var(--color-canvas);
+}
+.lv-sh-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+.lv-sh-bar-fill--ok {
+  background: var(--color-indigo-700);
+}
+.lv-sh-bar-fill--warning {
+  background: var(--color-danfo-400);
+}
+.lv-sh-bar-fill--down {
+  background: var(--color-outbid-600);
+}
+
+/* Queues */
+.lv-sh-table-wrap {
+  overflow-x: auto;
+}
+.lv-sh-table {
+  width: 100%;
+  min-width: 480px;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.lv-sh-table th,
+.lv-sh-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-line);
+  text-align: right;
+}
+.lv-sh-table th:first-child {
+  text-align: left;
+}
+.lv-sh-table thead th {
+  color: var(--color-slate-600);
+  font-size: 13px;
+  font-weight: 600;
+}
+.lv-sh-table tbody th {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+.lv-sh-table tbody tr:last-child th,
+.lv-sh-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.lv-sh-table td.lv-sh-warn {
+  background: color-mix(
+    in srgb,
+    var(--color-danfo-400) 25%,
+    var(--color-surface)
+  );
+  color: var(--color-ink);
+  font-weight: 700;
+}
+
+@media (max-width: 480px) {
+  .lv-sh-grid {
+    grid-template-columns: 1fr;
+  }
+  .lv-sh-auto {
+    display: none;
+  }
+  /* Five columns fit a 360 px phone without sideways scrolling. */
+  .lv-sh-table {
+    min-width: 0;
+    font-size: 13px;
+  }
+  .lv-sh-table th,
+  .lv-sh-table td {
+    padding: 8px 4px;
+  }
+  .lv-sh-table thead th {
+    font-size: 12px;
+  }
+  .lv-sh-sched {
+    display: none;
+  }
+}

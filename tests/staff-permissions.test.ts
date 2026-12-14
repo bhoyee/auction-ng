@@ -35,6 +35,7 @@ it('keeps admin-only powers off the default roles', () => {
     'reconciliation.correct',
     'risk.rules',
     'ledger.check',
+    'system.view',
   ] as const) {
     expect(staffPermissionsFor('admin')).toContain(p);
     for (const role of ['manager', 'support', 'finance'])

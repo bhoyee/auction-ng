@@ -83,6 +83,7 @@
     "./expenses": "./src/expenses.ts",
     "./finance-overview": "./src/finance-overview.ts",
     "./reports": "./src/reports.ts",
+    "./system-health": "./src/system-health.ts",
     "./report-exports": "./src/report-exports.ts",
     "./report-schedules": "./src/report-schedules.ts",
     "./reconciliation": "./src/reconciliation.ts",

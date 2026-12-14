@@ -306,6 +306,17 @@ export const STAFF_PERMISSION_GROUPS: readonly StaffPermissionGroup[] = [
       ),
     ],
   },
+  {
+    key: 'engineering',
+    title: 'Engineering',
+    items: [
+      item(
+        'system.view',
+        'See system health',
+        'Service status, job queues, bid speed and server use.',
+      ),
+    ],
+  },
 ];
 
 const byPermission = new Map(
