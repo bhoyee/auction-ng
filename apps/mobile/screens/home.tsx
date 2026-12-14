@@ -35,6 +35,7 @@ import { Body, Button } from '../components/ui/controls';
 import { Notice } from '../components/ui/page';
 import { TwoFactorReminder } from '../components/ui/two-factor-reminder';
 import { h, homeGridItem } from '../components/ui/home-styles';
+import { StruckPrice } from '../components/ui/struck-price';
 import { colors } from '../components/ui/styles';
 import { useSession } from '../lib/session';
 import { useLiveRead } from '../lib/live-read';
@@ -210,7 +211,7 @@ const HomeLot = memo(function HomeLot({
               ? formatNaira(price)
               : 'Checking price'}
           </Body>
-          <Body style={h.mutedPrice}>{formatNaira(lot.retailPriceKobo)}</Body>
+          <StruckPrice kobo={lot.retailPriceKobo} />
         </View>
       </View>
       <View style={[h.bidLink, h.bidAction]}>

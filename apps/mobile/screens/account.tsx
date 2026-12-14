@@ -57,7 +57,7 @@ export function AccountScreen() {
       </Page>
     );
   return (
-    <Page title="Account" back={false}>
+    <Page title="Account" onBack={() => router.navigate('/')}>
       <AccountSummary onNavigate={(href) => router.push(href)} />
       {[
         { label: 'Wallet', path: '/wallet', icon: Wallet },
