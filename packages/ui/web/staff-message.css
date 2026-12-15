@@ -21,6 +21,22 @@
   flex: 1;
   min-width: 0;
 }
+.lv-staff-message-link {
+  display: block;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.lv-staff-message-link:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
 .lv-staff-message-close {
   display: grid;
   place-items: center;

@@ -63,6 +63,8 @@ export type SystemHealthProbes = {
   httpOk(url: string): Promise<boolean>;
   disk(): Promise<{ total: number; free: number } | null>;
   bidSpeed(): BidTimingSummary;
+  /** When the bid engine stopped itself, or null while it runs. */
+  biddingPausedSince(): Date | null;
 };
 
 export type SystemHealthEnv = Partial<
@@ -226,7 +228,7 @@ export class SystemHealthService {
             detail: 'Live prices will not update for buyers.',
           },
       this.worker(beat, now),
-      this.bidSaving(bidsOn, backlog),
+      this.bidSaving(bidsOn, backlog, p.biddingPausedSince(), now),
       this.closing(bidsOn, overdue),
       this.email(),
       this.payments(),
@@ -303,9 +305,18 @@ export class SystemHealthService {
     backlog:
       | { ok: true; value: { pending: number; lag: number } | null }
       | { ok: false },
+    pausedSince: Date | null,
+    now: number,
   ): SystemHealthCheck {
     if (!on)
       return { id: 'bid-saving', status: 'off', summary: 'Bidding is off' };
+    if (pausedSince)
+      return {
+        id: 'bid-saving',
+        status: 'down',
+        summary: 'Bidding paused by the system',
+        detail: `The bid engine stopped itself ${ago(now - pausedSince.getTime())}. It needs a technical review.`,
+      };
     if (!backlog.ok)
       return { id: 'bid-saving', status: 'down', summary: 'Cannot check' };
     const waiting = backlog.value
@@ -457,7 +468,10 @@ type Db = {
 };
 
 /** Real probes for the running API. Its own small Redis connection, read-only. */
-export function liveSystemHealthProbes(db: Db): SystemHealthProbes {
+export function liveSystemHealthProbes(
+  db: Db,
+  biddingPausedSince: () => Date | null = () => null,
+): SystemHealthProbes {
   const redis = createClient({
     url: process.env.REDIS_URL,
     disableOfflineQueue: true,
@@ -482,6 +496,7 @@ export function liveSystemHealthProbes(db: Db): SystemHealthProbes {
   };
   const stream = `${process.env.BID_NAMESPACE || BID_STREAM_NAMESPACE}accepted`;
   return {
+    biddingPausedSince,
     async pingDatabase() {
       await db.$queryRaw`SELECT 1`;
     },

@@ -139,6 +139,7 @@ export function LiveMonitor({
   isAdmin,
   canOpenLot,
   canControlLot,
+  systemPaused = false,
   onUnauthorized,
 }: {
   apiUrl: string;
@@ -147,6 +148,8 @@ export function LiveMonitor({
   isAdmin: boolean;
   canOpenLot: boolean;
   canControlLot: boolean;
+  /** The bid engine stopped itself; not a staff pause. */
+  systemPaused?: boolean;
   onUnauthorized: (token: string) => void;
 }) {
   const client = useMemo(
@@ -182,10 +185,21 @@ export function LiveMonitor({
     () => onUnauthorized(accessToken),
     [onUnauthorized, accessToken],
   );
-  const summary = useLivePanel(() => client.liveSummary(), expired),
-    series = useLivePanel(() => client.liveSeries(), expired),
-    issues = useLivePanel(() => client.liveIssues(), expired),
-    closed = useLivePanel(() => client.liveClosed({ limit: 50 }), expired),
+  // Nothing is wrong with the connection during a system pause.
+  const explain = <T,>(panel: LivePanel<T>): LivePanel<T> =>
+    systemPaused && panel.error
+      ? {
+          ...panel,
+          error: '',
+          notice: 'Off while bidding is paused. Returns by itself.',
+        }
+      : panel;
+  const summary = explain(useLivePanel(() => client.liveSummary(), expired)),
+    series = explain(useLivePanel(() => client.liveSeries(), expired)),
+    issues = explain(useLivePanel(() => client.liveIssues(), expired)),
+    closed = explain(
+      useLivePanel(() => client.liveClosed({ limit: 50 }), expired),
+    ),
     filters = useLivePanel(() => client.liveFilters(), expired);
   const loadRows = async () => {
     let cursor: string | undefined;
@@ -429,6 +443,7 @@ export function LiveMonitor({
       <LiveMonitorHeader
         summary={current}
         live={!stale}
+        systemPaused={systemPaused}
         now={now}
         canPause={isAdmin}
         controlsReady={summary.value?.phase !== 'resuming'}
@@ -466,7 +481,7 @@ export function LiveMonitor({
               )}
             </span>
           }
-          state={lots}
+          state={explain(lots)}
           className="lv-monitor-closing"
           actions={
             <div className="lv-monitor-filter-row">

@@ -46,6 +46,7 @@ function probes(over: Partial<SystemHealthProbes> = {}): SystemHealthProbes {
     httpOk: async () => true,
     disk: async () => ({ total: 145 * GB, free: 130 * GB }),
     bidSpeed: () => ({ samples: 0, p50Ms: null, p95Ms: null, maxMs: null }),
+    biddingPausedSince: () => null,
     ...over,
   };
 }
@@ -101,6 +102,19 @@ describe('System health checks', () => {
     expect(check(gone, 'worker')?.status).toBe('down');
     const never = await read(probes({ workerHeartbeat: async () => null }));
     expect(check(never, 'worker')?.summary).toBe('No heartbeat yet');
+  });
+
+  it('shows bidding as down while the bid engine has stopped itself', async () => {
+    const h = await read(
+      probes({ biddingPausedSince: () => new Date(NOW - 5 * 60_000) }),
+    );
+    expect(h.status).toBe('down');
+    expect(check(h, 'bid-saving')).toMatchObject({
+      status: 'down',
+      summary: 'Bidding paused by the system',
+      detail:
+        'The bid engine stopped itself 5 minutes ago. It needs a technical review.',
+    });
   });
 
   it('flags bids waiting to be saved and overdue closings', async () => {

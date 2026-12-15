@@ -22,6 +22,7 @@ import {
   reportError,
   startErrorReporting,
 } from './error-reporting';
+import { waitForApi } from './api-ready';
 import { heartbeatTarget, startHeartbeatWorker } from './heartbeat-worker';
 
 async function main() {
@@ -48,6 +49,10 @@ async function main() {
     throw new Error('Bid maintenance requires a configured private token.');
   if (token && token.length < 32)
     throw new Error('Reconciliation token must have at least 32 characters.');
+  if (
+    !(await waitForApi(process.env.INTERNAL_API_URL ?? 'http://localhost:4000'))
+  )
+    console.warn('The API is not answering yet. Jobs start and will retry.');
   if (token)
     await queue.upsertJobScheduler(
       'nightly-paystack-reconciliation',

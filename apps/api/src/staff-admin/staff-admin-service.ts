@@ -73,7 +73,10 @@ import { STAFF_INVITE_TEMPLATE } from './staff-invite-email';
 /** Support chats still being worked on; solved and closed ones keep their owner. */
 const ACTIVE_SUPPORT = ['waiting', 'open', 'waiting_buyer', 'snoozed'];
 type Tx = Prisma.TransactionClient;
-type Fence = { fenceEligibility: (tx: Tx, id: string) => Promise<unknown> };
+type Fence = {
+  fenceEligibility: (tx: Tx, id: string) => Promise<unknown>;
+  systemPausedSince?: () => Date | null;
+};
 const encode = (value: unknown) => encryptPii(JSON.stringify(value), 'audit');
 const decode = (value: Uint8Array) =>
   JSON.parse(decryptPii(Buffer.from(value), 'audit')) as unknown;
@@ -199,10 +202,14 @@ export class StaffAdminService {
     return this.ledger.db.$transaction(async (tx) => {
       const a = await staffAccess(tx, who.user.id);
       if (!a.permissions.length) throw new ForbiddenException();
+      const pausedSince = this.bids.systemPausedSince?.();
       return staffAccessSchema.parse({
         name: a.user.name,
         roleName: a.roleName,
         permissions: a.permissions,
+        ...(pausedSince
+          ? { biddingPausedSince: pausedSince.toISOString() }
+          : {}),
       });
     });
   }

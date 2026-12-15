@@ -1317,6 +1317,33 @@ export function AdminDashboard({
           saving.
         </StaffMessage>
       )}
+      {access.data?.biddingPausedSince && (
+        <StaffMessage>
+          <strong>Bidding is paused by the system</strong> since{' '}
+          {new Date(access.data.biddingPausedSince).toLocaleString('en-NG', {
+            timeZone: 'Africa/Lagos',
+            day: 'numeric',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit',
+          })}{' '}
+          WAT. Buyers can’t bid and auctions won’t close until it restarts. Held
+          funds stay protected. Nobody on the team paused it, so “Resume all
+          bidding” won’t restart it: it needs a technical review.
+          {can('system.view') && section !== 'system-health' && (
+            <>
+              {' '}
+              <button
+                type="button"
+                className="lv-staff-message-link"
+                onClick={() => navigate('system-health')}
+              >
+                Open System health
+              </button>
+            </>
+          )}
+        </StaffMessage>
+      )}
       {(access.reconnecting || records.reconnecting) &&
         !access.error &&
         !records.error && (
@@ -1371,6 +1398,7 @@ export function AdminDashboard({
           isAdmin={can('auctions.control_all')}
           canOpenLot={can('inventory.read')}
           canControlLot={can('lots.control') && can('auctions.manage')}
+          systemPaused={!!access.data?.biddingPausedSince}
           onUnauthorized={onUnauthorized}
         />
       )}

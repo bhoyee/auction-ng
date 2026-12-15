@@ -34,6 +34,8 @@ import { productImageSource } from '../web/demo-image';
 import { exportRows, compactMoney } from './overview-widgets';
 
 export type LivePanel<T> = {
+  /** A calm explanation shown instead of an error (a known pause). */
+  notice?: string;
   value: T | null;
   error: string;
   loading: boolean;
@@ -96,7 +98,9 @@ export function MonitorFrame<T>({
           <span />
         </div>
       ) : !state.error ? (
-        <p className="lv-monitor-empty">No data is available yet.</p>
+        <p className="lv-monitor-empty">
+          {state.notice ?? 'No data is available yet.'}
+        </p>
       ) : null}
     </section>
   );
@@ -130,6 +134,7 @@ export function LiveMonitorHeader({
   canPause,
   controlsReady,
   messagingReady = false,
+  systemPaused = false,
 }: {
   summary: MonitorSummary | null;
   live: boolean;
@@ -139,6 +144,8 @@ export function LiveMonitorHeader({
   canPause: boolean;
   controlsReady: boolean;
   messagingReady?: boolean;
+  /** The bid engine stopped itself; staff cannot pause or resume it here. */
+  systemPaused?: boolean;
 }) {
   return (
     <header className="lv-monitor-heading">
@@ -148,17 +155,23 @@ export function LiveMonitorHeader({
           <h1>Live monitor</h1>
           <span className="lv-monitor-running">
             <i />
-            {live
-              ? summary?.phase === 'resuming'
-                ? 'Restoring countdowns'
-                : summary?.paused
-                  ? 'Bidding paused'
-                  : 'Running 24/7'
-              : 'Reconnecting…'}
+            {systemPaused
+              ? 'Bidding paused by the system'
+              : live
+                ? summary?.phase === 'resuming'
+                  ? 'Restoring countdowns'
+                  : summary?.paused
+                    ? 'Bidding paused'
+                    : 'Running 24/7'
+                : 'Reconnecting…'}
           </span>
         </div>
         <p className="lv-monitor-subline">
-          {live ? 'Updates in real time' : 'Waiting for confirmed live data'}
+          {systemPaused
+            ? 'Live data returns when bidding restarts'
+            : live
+              ? 'Updates in real time'
+              : 'Waiting for confirmed live data'}
           {now !== null && (
             <>
               {' '}
@@ -174,7 +187,7 @@ export function LiveMonitorHeader({
               WAT
             </>
           )}
-          {summary && (
+          {summary && !systemPaused && (
             <>
               {' '}
               · {number(summary.liveCount)} lots live, each on its own countdown
@@ -191,7 +204,7 @@ export function LiveMonitorHeader({
           <MessageSquare size={16} />
           Message bidders on a lot
         </Button>
-        {canPause && (
+        {canPause && !systemPaused && (
           <Button
             variant="secondary"
             className="lv-monitor-emergency"
@@ -262,7 +275,11 @@ export function MonitorKpis({
             ' per extended lot',
         ],
       ]
-    : Array.from({ length: 6 }, () => ['Loading', '—', '']);
+    : Array.from({ length: 6 }, () => [
+        state.notice ? 'Paused' : 'Loading',
+        '—',
+        '',
+      ]);
   return (
     <div>
       <div

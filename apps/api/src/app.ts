@@ -602,7 +602,9 @@ export async function createApi(
         provide: SystemHealthService,
         useValue:
           options.systemHealth ??
-          new SystemHealthService(liveSystemHealthProbes(ledger.db)),
+          new SystemHealthService(
+            liveSystemHealthProbes(ledger.db, () => bids.systemPausedSince()),
+          ),
       },
       {
         provide: RiskScanService,
