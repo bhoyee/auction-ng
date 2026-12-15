@@ -11,12 +11,8 @@ import {
   StaffHeading,
   StaffMessage,
 } from '@auction-ng/ui/web/staff-dashboard-view';
-import {
-  ChevronLeft,
-  ChevronRight,
-  Clock,
-  RefreshCw,
-} from '@auction-ng/ui/web/icons';
+import { Clock, RefreshCw } from '@auction-ng/ui/web/icons';
+import { appendOlder, mergeNewest, type SilentRow } from '../lib/silent-list';
 
 // Shared by the Engineering list pages (2026-12-15).
 export type EngineeringCredentials = {
@@ -43,65 +39,77 @@ export const lagosClock = (iso: string) =>
   }).format(new Date(iso));
 
 /**
- * One page of a list that refreshes itself without a loading flash. A failed
- * silent refresh keeps the last result; a new filter or page never shows rows
- * from the one before.
+ * A list that refreshes its newest rows without a loading flash and loads
+ * older ones on request. A failed refresh keeps the rows; a new filter never
+ * shows rows from the one before.
  */
-export function useSilentPage<T extends { nextCursor: string | null }>({
+export function useSilentList<
+  Row extends SilentRow,
+  Page extends { items: Row[]; nextCursor: string | null },
+>({
   read,
   filters,
   everyMs,
   credentials,
   onUnauthorized,
 }: {
-  read: (cursor: string | undefined) => Promise<T>;
-  /** Changes whenever a filter does; returns the list to its first page. */
+  read: (cursor: string | undefined) => Promise<Page>;
+  /** Changes whenever a filter does; starts the list again. */
   filters: string;
   everyMs: number;
   credentials: EngineeringCredentials;
   onUnauthorized: (token: string) => void;
 }) {
-  const [position, setPosition] = useState<{
-    filters: string;
-    cursors: string[];
-  }>({ filters, cursors: [] });
-  const cursors = position.filters === filters ? position.cursors : [];
-  const cursor = cursors.at(-1);
-  const scope = `${filters}\n${cursor ?? ''}`;
-  const [loaded, setLoaded] = useState<{ scope: string; data: T }>();
+  const [loaded, setLoaded] = useState<{ filters: string; data: Page }>();
   const [failure, setFailure] = useState<{
-    scope: string;
+    filters: string;
     kind: 'forbidden' | 'error';
   }>();
   const [refreshing, setRefreshing] = useState(false);
+  const [older, setOlder] = useState<'idle' | 'loading' | 'failed'>('idle');
   const reader = useRef(read);
   reader.current = read;
+  // Answers for an earlier filter, or a refresh already replaced, are ignored.
   const request = useRef(0);
+  const olderRequest = useRef(0);
   const { accessToken } = credentials;
+
+  const fail = useCallback(
+    (error: unknown) => {
+      const status =
+        typeof error === 'object' && error && 'status' in error
+          ? error.status
+          : undefined;
+      if (status === 401) onUnauthorized(accessToken);
+      return status === 403 ? ('forbidden' as const) : ('error' as const);
+    },
+    [accessToken, onUnauthorized],
+  );
 
   const load = useCallback(
     async (manual: boolean) => {
       const id = ++request.current;
       if (manual) setRefreshing(true);
       try {
-        const data = await reader.current(cursor);
+        const fresh = await reader.current(undefined);
         if (request.current !== id) return;
-        setLoaded({ scope, data });
+        setLoaded((current) => ({
+          filters,
+          data:
+            current?.filters === filters
+              ? mergeNewest(current.data, fresh)
+              : fresh,
+        }));
         setFailure(undefined);
       } catch (error) {
         if (request.current !== id) return;
-        const status =
-          typeof error === 'object' && error && 'status' in error
-            ? error.status
-            : undefined;
-        if (status === 401) onUnauthorized(accessToken);
-        setFailure({ scope, kind: status === 403 ? 'forbidden' : 'error' });
+        setFailure({ filters, kind: fail(error) });
       } finally {
         // A newer request also ends this button's waiting state.
         if (manual || request.current === id) setRefreshing(false);
       }
     },
-    [scope, cursor, accessToken, onUnauthorized],
+    [filters, fail],
   );
 
   useEffect(() => {
@@ -114,35 +122,53 @@ export function useSilentPage<T extends { nextCursor: string | null }>({
     };
     document.addEventListener('visibilitychange', visible);
     return () => {
-      // Ignore an answer for the page or filter just left.
       request.current++;
+      olderRequest.current++;
+      setOlder('idle');
       clearInterval(timer);
       document.removeEventListener('visibilitychange', visible);
     };
   }, [load, everyMs]);
 
-  const data = loaded?.scope === scope ? loaded.data : undefined;
+  const data = loaded?.filters === filters ? loaded.data : undefined;
+  const cursor = data?.nextCursor;
+  const loadOlder = useCallback(async () => {
+    if (!cursor) return;
+    const id = ++olderRequest.current;
+    setOlder('loading');
+    try {
+      const next = await reader.current(cursor);
+      if (olderRequest.current !== id) return;
+      setLoaded((current) =>
+        // A refresh may have started the list again meanwhile.
+        current?.filters === filters && current.data.nextCursor === cursor
+          ? { filters, data: appendOlder(current.data, next) }
+          : current,
+      );
+      setOlder('idle');
+    } catch (error) {
+      if (olderRequest.current !== id) return;
+      fail(error);
+      setOlder('failed');
+    }
+  }, [cursor, filters, fail]);
+
   return {
     data,
-    failed: failure?.scope === scope ? failure.kind : undefined,
+    failed: failure?.filters === filters ? failure.kind : undefined,
     refreshing,
     refresh: () => void load(true),
-    page: cursors.length + 1,
-    older: () => {
-      const next = data?.nextCursor;
-      if (next) setPosition({ filters, cursors: [...cursors, next] });
-    },
-    newer: () => setPosition({ filters, cursors: cursors.slice(0, -1) }),
+    older,
+    loadOlder,
   };
 }
-type SilentPage = {
+type SilentList = {
   failed?: 'forbidden' | 'error';
   refreshing: boolean;
   refresh: () => void;
-  page: number;
-  older: () => void;
-  newer: () => void;
-  data?: { nextCursor: string | null };
+  older: 'idle' | 'loading' | 'failed';
+  loadOlder: () => Promise<void>;
+  data?: { items: readonly unknown[]; nextCursor: string | null };
 };
 
 export function EngineeringHeading({
@@ -155,7 +181,7 @@ export function EngineeringHeading({
   title: string;
   description: string;
   every: string;
-  list: SilentPage;
+  list: SilentList;
   online: boolean;
 }) {
   return (
@@ -241,26 +267,65 @@ export function EngineeringFreshness({
   );
 }
 
-export function EngineeringPager({ list }: { list: SilentPage }) {
-  if (list.page === 1 && !list.data?.nextCursor) return null;
+/**
+ * Wraps the rows: a scrolling panel on wide screens, the page itself on
+ * phones. Older rows load shortly before the end comes into view.
+ */
+export function EngineeringScroll({
+  list,
+  label,
+  end,
+  children,
+}: {
+  list: SilentList;
+  label: string;
+  /** Shown after the last row, such as how long entries are kept. */
+  end: string;
+  children: ReactNode;
+}) {
+  const last = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const { older, loadOlder } = list;
+  const more = !!list.data?.nextCursor;
+  useEffect(() => {
+    const target = last.current;
+    // After a failure only the button tries again, never a loop.
+    if (!target || !more || older !== 'idle') return;
+    const scrolls =
+      !!box.current && getComputedStyle(box.current).overflowY === 'auto';
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) void loadOlder();
+      },
+      { root: scrolls ? box.current : null, rootMargin: '0px 0px 300px 0px' },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [more, older, loadOlder]);
   return (
-    <nav className="lv-eng-pager" aria-label="Pages">
-      <Button
-        variant="secondary"
-        onClick={list.newer}
-        disabled={list.page === 1}
-      >
-        <ChevronLeft size={16} aria-hidden="true" /> Newer
-      </Button>
-      <span>Page {list.page}</span>
-      <Button
-        variant="secondary"
-        onClick={list.older}
-        disabled={!list.data?.nextCursor}
-      >
-        Older <ChevronRight size={16} aria-hidden="true" />
-      </Button>
-    </nav>
+    <div
+      className="lv-eng-scroll"
+      ref={box}
+      role="region"
+      aria-label={label}
+      tabIndex={0}
+    >
+      {children}
+      <div className="lv-eng-end" ref={last} role="status">
+        {older === 'failed' ? (
+          <>
+            Older entries could not be loaded.{' '}
+            <Button variant="secondary" onClick={() => void loadOlder()}>
+              Try again
+            </Button>
+          </>
+        ) : more ? (
+          'Loading older entries…'
+        ) : (
+          end
+        )}
+      </div>
+    </div>
   );
 }
 

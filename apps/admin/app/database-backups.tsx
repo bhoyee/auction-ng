@@ -13,11 +13,11 @@ import { StaffMessage } from '@auction-ng/ui/web/staff-dashboard-view';
 import {
   EngineeringFreshness,
   EngineeringHeading,
-  EngineeringPager,
+  EngineeringScroll,
   EngineeringPill,
   EngineeringWaiting,
   lagosMoment,
-  useSilentPage,
+  useSilentList,
   type EngineeringCredentials,
 } from './engineering-shared';
 
@@ -85,7 +85,7 @@ export function DatabaseBackupsPage({
 }) {
   const { apiUrl, accessToken, deviceId, online } = credentials;
   const [kind, setKind] = useState<DatabaseBackupKind | ''>('');
-  const list = useSilentPage({
+  const list = useSilentList({
     read: (cursor) =>
       readDatabaseBackups(
         apiUrl,
@@ -231,42 +231,47 @@ export function DatabaseBackupsPage({
                 online={online}
               />
               {data.items.length ? (
-                <table className="lv-eng-table">
-                  <caption className="sr-only">
-                    Database backups, newest first
-                  </caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Made</th>
-                      <th scope="col">Type</th>
-                      <th scope="col">Size</th>
-                      <th scope="col">Off-site copy</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.items.map((backup) => (
-                      <tr key={backup.id}>
-                        <td data-label="Made">{lagosMoment(backup.at)}</td>
-                        <td data-label="Type">
-                          {kinds[backup.kind]}
-                          {backup.kind === 'manual' && (
-                            <small>{backup.label}</small>
-                          )}
-                        </td>
-                        <td data-label="Size">{size(backup.bytes)}</td>
-                        <td data-label="Off-site copy">
-                          <Offsite backup={backup} />
-                        </td>
+                <EngineeringScroll
+                  list={list}
+                  label="Backups"
+                  end="That is every backup on the server."
+                >
+                  <table className="lv-eng-table">
+                    <caption className="sr-only">
+                      Database backups, newest first
+                    </caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Made</th>
+                        <th scope="col">Type</th>
+                        <th scope="col">Size</th>
+                        <th scope="col">Off-site copy</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {data.items.map((backup) => (
+                        <tr key={backup.id}>
+                          <td data-label="Made">{lagosMoment(backup.at)}</td>
+                          <td data-label="Type">
+                            {kinds[backup.kind]}
+                            {backup.kind === 'manual' && (
+                              <small>{backup.label}</small>
+                            )}
+                          </td>
+                          <td data-label="Size">{size(backup.bytes)}</td>
+                          <td data-label="Off-site copy">
+                            <Offsite backup={backup} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </EngineeringScroll>
               ) : (
                 <EmptyState title="No backups of this type">
                   Choose another type to see the rest.
                 </EmptyState>
               )}
-              <EngineeringPager list={list} />
               <p className="lv-sh-muted">
                 This page is view only. Restoring a backup replaces the live
                 database, so the technical team does it on the server.

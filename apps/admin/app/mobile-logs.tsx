@@ -19,11 +19,11 @@ import { StaffMessage } from '@auction-ng/ui/web/staff-dashboard-view';
 import {
   EngineeringFreshness,
   EngineeringHeading,
-  EngineeringPager,
+  EngineeringScroll,
   EngineeringPill,
   EngineeringWaiting,
   lagosMoment,
-  useSilentPage,
+  useSilentList,
   type EngineeringCredentials,
 } from './engineering-shared';
 
@@ -178,7 +178,7 @@ export function MobileLogsPage({
   const [status, setStatus] = useState<MobileLogStatus>('unresolved');
   const [period, setPeriod] = useState<MobileLogPeriod>('14d');
   const [open, setOpen] = useState<MobileLogEntry>();
-  const list = useSilentPage({
+  const list = useSilentList({
     read: (cursor) =>
       readMobileLogs(
         apiUrl,
@@ -250,53 +250,61 @@ export function MobileLogsPage({
               online={online}
             />
             {data.items.length ? (
-              <table className="lv-eng-table">
-                <caption className="sr-only">App errors, newest first</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Last seen</th>
-                    <th scope="col">Type</th>
-                    <th scope="col">Error</th>
-                    <th scope="col">Times</th>
-                    <th scope="col">People</th>
-                    <th scope="col">
-                      <span className="sr-only">Details</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.items.map((entry) => (
-                    <tr key={entry.id}>
-                      <td data-label="Last seen">
-                        {lagosMoment(entry.lastAt)}
-                        <small>first {lagosMoment(entry.firstAt)}</small>
-                      </td>
-                      <td data-label="Type">
-                        <Kind entry={entry} />
-                      </td>
-                      <td className="lv-eng-wide">
-                        <p className="lv-eng-message">{entry.title}</p>
-                        {entry.place && <small>{entry.place}</small>}
-                      </td>
-                      <td data-label="Times">
-                        {entry.count.toLocaleString('en-NG')}
-                      </td>
-                      <td data-label="People">
-                        {entry.people.toLocaleString('en-NG')}
-                      </td>
-                      <td>
-                        <Button
-                          variant="secondary"
-                          onClick={() => setOpen(entry)}
-                          aria-label={`View details: ${entry.title}`}
-                        >
-                          View
-                        </Button>
-                      </td>
+              <EngineeringScroll
+                list={list}
+                label="App errors"
+                end="That is everything for this period."
+              >
+                <table className="lv-eng-table">
+                  <caption className="sr-only">
+                    App errors, newest first
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Last seen</th>
+                      <th scope="col">Type</th>
+                      <th scope="col">Error</th>
+                      <th scope="col">Times</th>
+                      <th scope="col">People</th>
+                      <th scope="col">
+                        <span className="sr-only">Details</span>
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {data.items.map((entry) => (
+                      <tr key={entry.id}>
+                        <td data-label="Last seen">
+                          {lagosMoment(entry.lastAt)}
+                          <small>first {lagosMoment(entry.firstAt)}</small>
+                        </td>
+                        <td data-label="Type">
+                          <Kind entry={entry} />
+                        </td>
+                        <td className="lv-eng-wide">
+                          <p className="lv-eng-message">{entry.title}</p>
+                          {entry.place && <small>{entry.place}</small>}
+                        </td>
+                        <td data-label="Times">
+                          {entry.count.toLocaleString('en-NG')}
+                        </td>
+                        <td data-label="People">
+                          {entry.people.toLocaleString('en-NG')}
+                        </td>
+                        <td>
+                          <Button
+                            variant="secondary"
+                            onClick={() => setOpen(entry)}
+                            aria-label={`View details: ${entry.title}`}
+                          >
+                            View
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </EngineeringScroll>
             ) : (
               <EmptyState
                 title={
@@ -309,7 +317,6 @@ export function MobileLogsPage({
                 later sends reports.
               </EmptyState>
             )}
-            <EngineeringPager list={list} />
           </section>
         )}
       </div>

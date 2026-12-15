@@ -14,11 +14,11 @@ import { StaffMessage } from '@auction-ng/ui/web/staff-dashboard-view';
 import {
   EngineeringFreshness,
   EngineeringHeading,
-  EngineeringPager,
+  EngineeringScroll,
   EngineeringPill,
   EngineeringWaiting,
   lagosMoment,
-  useSilentPage,
+  useSilentList,
   type EngineeringCredentials,
 } from './engineering-shared';
 
@@ -72,7 +72,7 @@ export function SystemLogsPage({
     const timer = setTimeout(() => setSearch(typed.trim()), 400);
     return () => clearTimeout(timer);
   }, [typed]);
-  const list = useSilentPage({
+  const list = useSilentList({
     read: (cursor) =>
       readSystemLogs(
         apiUrl,
@@ -180,54 +180,64 @@ export function SystemLogsPage({
                 online={online}
               />
               {data.items.length ? (
-                <table className="lv-eng-table">
-                  <caption className="sr-only">
-                    Warnings and errors, newest first
-                  </caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Last seen</th>
-                      <th scope="col">Service</th>
-                      <th scope="col">Level</th>
-                      <th scope="col">Message</th>
-                      <th scope="col">Times that day</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.items.map((entry) => (
-                      <tr key={entry.id}>
-                        <td data-label="Last seen">
-                          {lagosMoment(entry.lastAt)}
-                        </td>
-                        <td data-label="Service">{services[entry.service]}</td>
-                        <td data-label="Level">
-                          <EngineeringPill
-                            tone={entry.level === 'error' ? 'down' : 'warning'}
-                          >
-                            {entry.level === 'error' ? 'Error' : 'Warning'}
-                          </EngineeringPill>
-                        </td>
-                        <td className="lv-eng-wide">
-                          <Message entry={entry} />
-                          {entry.slowestMs !== undefined && (
-                            <small>
-                              Slowest{' '}
-                              {entry.slowestMs >= 1000
-                                ? `${(entry.slowestMs / 1000).toFixed(1)} seconds`
-                                : `${entry.slowestMs} ms`}
-                            </small>
-                          )}
-                        </td>
-                        <td data-label="Times that day">
-                          {entry.count.toLocaleString('en-NG')}
-                          {entry.count > 1 && (
-                            <small>since {lagosMoment(entry.firstAt)}</small>
-                          )}
-                        </td>
+                <EngineeringScroll
+                  list={list}
+                  label="Warnings and errors"
+                  end="That is everything. Entries are deleted after 7 days."
+                >
+                  <table className="lv-eng-table">
+                    <caption className="sr-only">
+                      Warnings and errors, newest first
+                    </caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Last seen</th>
+                        <th scope="col">Service</th>
+                        <th scope="col">Level</th>
+                        <th scope="col">Message</th>
+                        <th scope="col">Times that day</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {data.items.map((entry) => (
+                        <tr key={entry.id}>
+                          <td data-label="Last seen">
+                            {lagosMoment(entry.lastAt)}
+                          </td>
+                          <td data-label="Service">
+                            {services[entry.service]}
+                          </td>
+                          <td data-label="Level">
+                            <EngineeringPill
+                              tone={
+                                entry.level === 'error' ? 'down' : 'warning'
+                              }
+                            >
+                              {entry.level === 'error' ? 'Error' : 'Warning'}
+                            </EngineeringPill>
+                          </td>
+                          <td className="lv-eng-wide">
+                            <Message entry={entry} />
+                            {entry.slowestMs !== undefined && (
+                              <small>
+                                Slowest{' '}
+                                {entry.slowestMs >= 1000
+                                  ? `${(entry.slowestMs / 1000).toFixed(1)} seconds`
+                                  : `${entry.slowestMs} ms`}
+                              </small>
+                            )}
+                          </td>
+                          <td data-label="Times that day">
+                            {entry.count.toLocaleString('en-NG')}
+                            {entry.count > 1 && (
+                              <small>since {lagosMoment(entry.firstAt)}</small>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </EngineeringScroll>
               ) : (
                 <EmptyState
                   title={
@@ -241,7 +251,6 @@ export function SystemLogsPage({
                     : 'Nothing was recorded in this period. Choose a longer time to look further back.'}
                 </EmptyState>
               )}
-              <EngineeringPager list={list} />
             </section>
           </>
         )}
