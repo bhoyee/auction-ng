@@ -6,6 +6,7 @@ import { LedgerService } from '../src/ledger/ledger-service';
 import { encryptPii, hashPii } from '../src/security/pii';
 import { BidTimings } from '../src/bids/bid-timings';
 import {
+  jobOutcome,
   SYSTEM_QUEUES,
   SystemHealthService,
   type SystemHealthEnv,
@@ -33,6 +34,13 @@ const healthyEnv: SystemHealthEnv = {
   R2_ACCOUNT_ID: 'acc',
   R2_PUBLIC_BUCKET: 'public',
 };
+const quiet = {
+  waiting: 0,
+  active: 0,
+  delayed: 0,
+  failed: 0,
+  ...jobOutcome(0, 0),
+};
 function probes(over: Partial<SystemHealthProbes> = {}): SystemHealthProbes {
   return {
     pingDatabase: async () => undefined,
@@ -41,8 +49,7 @@ function probes(over: Partial<SystemHealthProbes> = {}): SystemHealthProbes {
     redisMemoryBytes: async () => 32 * 1024 ** 2,
     workerHeartbeat: async () => NOW - 20_000,
     bidBacklog: async () => ({ pending: 0, lag: 0 }),
-    queueCounts: async (ids) =>
-      ids.map(() => ({ waiting: 0, active: 0, delayed: 0, failed: 0 })),
+    queueCounts: async (ids) => ids.map(() => quiet),
     httpOk: async () => true,
     disk: async () => ({ total: 145 * GB, free: 130 * GB }),
     bidSpeed: () => ({ samples: 0, p50Ms: null, p95Ms: null, maxMs: null }),
@@ -171,6 +178,38 @@ describe('System health checks', () => {
     expect(check(h, 'payments')?.summary).toBe('Live mode');
     expect(check(h, 'email')?.status).toBe('down');
     expect(check(h, 'storage')?.summary).toBe('Local folder');
+  });
+
+  it('warns about a job only while its latest run failed', async () => {
+    const jobs = (failedAt: number, completedAt: number) =>
+      read(
+        probes({
+          queueCounts: async (ids) =>
+            ids.map((_, i) =>
+              i
+                ? quiet
+                : {
+                    ...quiet,
+                    failed: 100,
+                    ...jobOutcome(failedAt, completedAt),
+                  },
+            ),
+        }),
+      );
+    const recovered = await jobs(NOW - 60_000, NOW - 1000);
+    expect(recovered.status).toBe('ok');
+    expect(recovered.queues[0]).toMatchObject({
+      failed: 100,
+      failing: false,
+      lastFailedAt: '2026-12-14T09:59:00.000Z',
+    });
+    const failing = await jobs(NOW - 1000, NOW - 60_000);
+    expect(failing.status).toBe('warning');
+    expect(failing.queues[0]?.failing).toBe(true);
+    expect(failing.queues[1]).toMatchObject({
+      failing: false,
+      lastFailedAt: null,
+    });
   });
 
   it('never returns a secret', async () => {

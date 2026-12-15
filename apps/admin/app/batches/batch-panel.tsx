@@ -368,6 +368,8 @@ function WhatsLeft({
 }) {
   const { left, batch } = data;
   const most = Math.max(1, ...left.categories.map((c) => c.items));
+  // About eight show at once; the rest scroll inside the card.
+  const long = left.categories.length > 8;
   return (
     <div className="lv-setup-card">
       <h3>What’s left in {batch.code}</h3>
@@ -378,9 +380,16 @@ function WhatsLeft({
         )}{' '}
         unsold
         {batch.writtenOff > 0 && ` · ${batch.writtenOff} written off`}
+        {long && ` · ${left.categories.length} categories, scroll to see all`}
       </p>
       {left.categories.length ? (
-        <ul className="lv-batch-left">
+        <ul
+          className="lv-batch-left"
+          aria-label="Unsold items by category"
+          data-long={long || undefined}
+          // Arrow keys can scroll a long list.
+          tabIndex={long ? 0 : undefined}
+        >
           {left.categories.map((c) => (
             <li key={c.name}>
               <span>

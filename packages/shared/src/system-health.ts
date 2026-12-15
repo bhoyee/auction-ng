@@ -40,7 +40,11 @@ export const systemHealthQueueSchema = z
     waiting: count,
     active: count,
     delayed: count,
+    /** Old failures kept for review: capped, and not cleared by recovery. */
     failed: count,
+    /** The latest finished run failed. */
+    failing: z.boolean(),
+    lastFailedAt: z.iso.datetime().nullable(),
   })
   .strict();
 

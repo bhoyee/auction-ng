@@ -248,6 +248,8 @@ export class SystemHealthService {
             : 'ok',
       );
     if (server.memoryUsedPercent >= 90) statuses.push('warning');
+    if (queues.ok && queues.value.some((q) => q.failing))
+      statuses.push('warning');
     return systemHealthSchema.parse({
       status: overallSystemStatus(statuses),
       checkedAt: new Date(now).toISOString(),
@@ -260,6 +262,8 @@ export class SystemHealthService {
               active: 0,
               delayed: 0,
               failed: 0,
+              failing: false,
+              lastFailedAt: null,
             }),
           }))
         : [],
@@ -555,15 +559,19 @@ export function liveSystemHealthProbes(
         multi.lLen(k + 'active');
         multi.zCard(k + 'delayed');
         multi.zCard(k + 'failed');
+        // Both sets are scored by the time each run finished.
+        multi.zRangeWithScores(k + 'failed', -1, -1);
+        multi.zRangeWithScores(k + 'completed', -1, -1);
       }
-      const out = (await multi.exec()).map((v) => n0(v));
+      const out: unknown[] = await multi.exec();
       return ids.map((_, i) => {
-        const o = i * 5;
+        const o = i * 7;
         return {
-          waiting: (out[o] ?? 0) + (out[o + 1] ?? 0),
-          active: out[o + 2] ?? 0,
-          delayed: out[o + 3] ?? 0,
-          failed: out[o + 4] ?? 0,
+          waiting: n0(out[o]) + n0(out[o + 1]),
+          active: n0(out[o + 2]),
+          delayed: n0(out[o + 3]),
+          failed: n0(out[o + 4]),
+          ...jobOutcome(lastRun(out[o + 5]), lastRun(out[o + 6])),
         };
       });
     },
@@ -581,6 +589,15 @@ export function liveSystemHealthProbes(
     bidSpeed: () => bidTimings.summary(),
   };
 }
+const lastRun = (v: unknown) => {
+  const row: unknown = Array.isArray(v) ? v[0] : undefined;
+  return row && typeof row === 'object' && 'score' in row ? n0(row.score) : 0;
+};
+/** Old failures stay listed, so only the latest run says if a job works. */
+export const jobOutcome = (failedAt: number, completedAt: number) => ({
+  failing: failedAt > completedAt,
+  lastFailedAt: failedAt ? new Date(failedAt).toISOString() : null,
+});
 const n0 = (v: unknown) => {
   const x = Number(v);
   return Number.isSafeInteger(x) && x > 0 ? x : 0;

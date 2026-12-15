@@ -32,7 +32,7 @@ const rows = Array.from({ length: 15 }, (_, index) => ({
 async function fixture(
   page: Page,
   path = '/batches',
-  options: { listAfterDetails?: boolean } = {},
+  options: { listAfterDetails?: boolean; categories?: number } = {},
 ) {
   let details = 0,
     failedId = '',
@@ -125,7 +125,18 @@ async function fixture(
         closedAt: null,
         closedReason: null,
         recovery: null,
-        left: { unsold: 15, categories: [], stuck: 0 },
+        left: {
+          unsold: 15,
+          categories: Array.from(
+            { length: options.categories ?? 0 },
+            (_, i) => ({
+              name: `Category ${i + 1}`,
+              items: 40 - i,
+              costKobo: null,
+            }),
+          ),
+          stuck: 0,
+        },
         costsAreEstimates: false,
         canManage: false,
         canReceive: false,
@@ -261,4 +272,32 @@ test('a selected batch loading error is revealed with its retry action', async (
   await expect(
     panel.getByRole('button', { name: 'Try again', exact: true }),
   ).toBeVisible();
+});
+
+test('a long list of categories left to sell scrolls inside its card', async ({
+  page,
+}) => {
+  await fixture(page, `/batches/${uuid(1)}`, { categories: 20 });
+  const list = page.getByRole('list', { name: 'Unsold items by category' });
+  await expect(list.getByRole('listitem')).toHaveCount(20);
+  await mkdir('docs/design/batch-categories-left', { recursive: true });
+  for (const width of [1280, 768, 360]) {
+    await page.setViewportSize({ width, height: 900 });
+    const seen = await list.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return Array.from(element.children).filter(
+        (item) => item.getBoundingClientRect().bottom <= box.bottom,
+      ).length;
+    });
+    expect(seen).toBe(8);
+    await list.scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: `docs/design/batch-categories-left/${width}.png`,
+    });
+  }
+  await list.getByText('Category 20').scrollIntoViewIfNeeded();
+  await expect(list.getByText('Category 20')).toBeInViewport();
+  expect(await list.evaluate((element) => element.scrollTop)).toBeGreaterThan(
+    0,
+  );
 });

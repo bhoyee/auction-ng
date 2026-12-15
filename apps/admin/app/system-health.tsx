@@ -81,6 +81,24 @@ const lagosTime = (iso: string) =>
     minute: '2-digit',
     second: '2-digit',
   }).format(new Date(iso));
+const lagosDay = (at: Date) =>
+  new Intl.DateTimeFormat('en-NG', {
+    timeZone: 'Africa/Lagos',
+    day: 'numeric',
+    month: 'short',
+  }).format(at);
+/** "today, 5:27 am" or "29 Nov, 11:18 am". */
+const lagosMoment = (iso: string, now: string) => {
+  const at = new Date(iso);
+  const day = lagosDay(at);
+  const time = new Intl.DateTimeFormat('en-NG', {
+    timeZone: 'Africa/Lagos',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  }).format(at);
+  return `${day === lagosDay(new Date(now)) ? 'today' : day}, ${time}`;
+};
 const gigabytes = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 const duration = (seconds: number) => {
   const d = Math.floor(seconds / 86400);
@@ -95,11 +113,17 @@ const ms = (value: number | null) =>
     ? '–'
     : `${value < 10 ? value.toFixed(1) : Math.round(value)} ms`;
 
-function Pill({ status }: { status: SystemHealthStatus }) {
+function Pill({
+  status,
+  children = statusWords[status],
+}: {
+  status: SystemHealthStatus;
+  children?: string;
+}) {
   return (
     <span className={`lv-sh-pill lv-sh-pill--${status}`}>
       <span className="lv-sh-dot" aria-hidden="true" />
-      {statusWords[status]}
+      {children}
     </span>
   );
 }
@@ -401,7 +425,7 @@ export function SystemHealthPage({
           <div className="lv-sh-panel-head">
             <h2 id="sh-queues">Background jobs</h2>
             <span className="lv-sh-muted">
-              Failed jobs are kept for review.
+              Status shows how each job’s latest run went.
             </span>
           </div>
           {health.queues.length === 0 ? (
@@ -414,28 +438,46 @@ export function SystemHealthPage({
                 <thead>
                   <tr>
                     <th scope="col">Queue</th>
+                    <th scope="col" className="lv-sh-job">
+                      Status
+                    </th>
                     <th scope="col">Waiting</th>
-                    <th scope="col">Running</th>
+                    <th scope="col" className="lv-sh-sched">
+                      Running
+                    </th>
                     <th scope="col" className="lv-sh-sched">
                       Scheduled
                     </th>
-                    <th scope="col">Failed</th>
+                    <th scope="col">Past failures</th>
                   </tr>
                 </thead>
                 <tbody>
                   {health.queues.map((q) => (
                     <tr key={q.id}>
                       <th scope="row">{q.label}</th>
-                      <td>{q.waiting}</td>
-                      <td>{q.active}</td>
-                      <td className="lv-sh-sched">{q.delayed}</td>
-                      <td className={q.failed > 0 ? 'lv-sh-warn' : undefined}>
-                        {q.failed}
+                      <td className="lv-sh-job">
+                        <Pill status={q.failing ? 'warning' : 'ok'}>
+                          {q.failing ? 'Failing' : 'Working'}
+                        </Pill>
+                        {q.lastFailedAt && (
+                          <small>
+                            Last failed{' '}
+                            {lagosMoment(q.lastFailedAt, health.checkedAt)}
+                          </small>
+                        )}
                       </td>
+                      <td>{q.waiting}</td>
+                      <td className="lv-sh-sched">{q.active}</td>
+                      <td className="lv-sh-sched">{q.delayed}</td>
+                      <td>{q.failed}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+              <p className="lv-sh-muted">
+                Past failures are kept for review, so the number stays after a
+                job recovers. Each job keeps only its newest ones.
+              </p>
             </div>
           )}
         </section>

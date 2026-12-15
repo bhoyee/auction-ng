@@ -109,8 +109,12 @@ async function staff(page: Page, answer: (url: URL) => Reply | undefined) {
     });
   });
 }
-async function shots(page: Page, name: string, fullPage = true) {
-  const folder = 'docs/design/admin-engineering-records';
+async function shots(
+  page: Page,
+  name: string,
+  fullPage = true,
+  folder = 'docs/design/admin-engineering-records',
+) {
   await mkdir(folder, { recursive: true });
   for (const width of [360, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
@@ -448,4 +452,81 @@ test('a page visit that could not be recorded never interrupts staff', async ({
   expect(new Set(keys).size).toBe(1);
   await expect(page.getByText(/could not be recorded/)).toHaveCount(0);
   await expect(page.locator('.lv-staff-message')).toHaveCount(0);
+});
+
+test('system health says which jobs work now, apart from old failures', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const job = (id: string, label: string, over: object = {}) => ({
+    id,
+    label,
+    waiting: 0,
+    active: 0,
+    delayed: 1,
+    failed: 0,
+    failing: false,
+    lastFailedAt: null,
+    ...over,
+  });
+  // Fixed, so the day never changes between writing and reading it.
+  const checkedAt = '2026-12-15T12:00:00.000Z';
+  const health = (failing: boolean) => ({
+    status: failing ? 'warning' : 'ok',
+    checkedAt,
+    checks: [
+      { id: 'api', status: 'ok', summary: 'Running' },
+      { id: 'worker', status: 'ok', summary: 'Running' },
+    ],
+    queues: [
+      job('bids', 'Saving bids', {
+        failed: 100,
+        lastFailedAt: '2026-12-15T04:27:15.000Z',
+      }),
+      job('batches', 'Inventory batches', {
+        failed: 20,
+        failing,
+        lastFailedAt: '2026-11-29T10:18:18.000Z',
+      }),
+      job('email', 'Email'),
+    ],
+    bids: {
+      samples: 0,
+      p50Ms: null,
+      p95Ms: null,
+      maxMs: null,
+      targetMs: 50,
+      windowMinutes: 60,
+    },
+    server: {
+      cpus: 8,
+      load: [0.5, 0.8, 0.9],
+      memoryTotalBytes: 24e9,
+      memoryUsedPercent: 12,
+      diskTotalBytes: 145e9,
+      diskFreeBytes: 126e9,
+      diskUsedPercent: 13,
+      uptimeSeconds: 50_000,
+      apiUptimeSeconds: 7200,
+    },
+  });
+  let body = health(false);
+  await staff(page, (url) =>
+    url.pathname === '/admin/system-health' ? { body } : undefined,
+  );
+  await page.goto(staffUrl + '/?section=system-health');
+  const row = (name: string) => page.getByRole('row', { name });
+  await expect(row('Saving bids')).toContainText('Working', {
+    timeout: 90_000,
+  });
+  await expect(row('Saving bids')).toContainText(/Last failed today, 5:27 am/i);
+  await expect(row('Inventory batches')).toContainText(
+    /Last failed 29 Nov, 11:18 am/i,
+  );
+  await expect(row('Email')).not.toContainText('Last failed');
+  await shots(page, 'background-jobs', true, 'docs/design/admin-system-health');
+  body = health(true);
+  await page.getByRole('button', { name: /Refresh/ }).click();
+  await expect(row('Inventory batches')).toContainText('Failing');
+  await expect(row('Saving bids')).toContainText('Working');
 });
