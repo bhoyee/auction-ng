@@ -410,7 +410,7 @@ test('Export Excel from Sales, then build a custom CSV export', async ({
   await expect(
     page.getByRole('heading', { name: 'Custom export', level: 1 }),
   ).toBeVisible({ timeout: 60_000 });
-  await page.getByLabel('Data').selectOption('lots');
+  await page.getByRole('combobox', { name: /^Data/ }).selectOption('lots');
   await page.getByRole('button', { name: 'Preview first 50 rows' }).click();
   const preview = page.locator('section[aria-labelledby="lv-rep-preview"]');
   await expect(preview.locator('tbody tr')).toHaveCount(50, {
@@ -436,7 +436,9 @@ test('Export Excel from Sales, then build a custom CSV export', async ({
   for (const width of [1280, 768, 360]) {
     await page.setViewportSize({ width, height: 1000 });
     await page.goto(staffUrl + '/reports/export');
-    await expect(page.getByLabel('Data')).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByRole('combobox', { name: /^Data/ })).toBeVisible({
+      timeout: 60_000,
+    });
     await shot(page, `admin-reports-builder-${width}`);
     expect(await wide(page), `builder at ${width}`).toEqual([]);
     await page.goto(staffUrl + '/reports/sales');
