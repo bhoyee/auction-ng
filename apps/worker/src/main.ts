@@ -1,3 +1,4 @@
+import { serviceAuthorization } from '@auction-ng/shared';
 import { startWithdrawalWorker } from './withdrawal-worker';
 import { startSupportWorker } from './support-worker';
 import { Queue, Worker } from 'bullmq';
@@ -106,7 +107,12 @@ async function main() {
           {
             method: 'POST',
             redirect: 'error',
-            headers: { Authorization: `Bearer ${token}` },
+            headers: {
+              Authorization: await serviceAuthorization(
+                token,
+                '/payments/reconcile/weekly',
+              ),
+            },
             signal: AbortSignal.timeout(60000),
           },
         );
@@ -117,7 +123,12 @@ async function main() {
       const response = await fetch(new URL('/payments/reconcile', baseUrl), {
         method: 'POST',
         redirect: 'error',
-        headers: { Authorization: `Bearer ${token}` },
+        headers: {
+          Authorization: await serviceAuthorization(
+            token,
+            '/payments/reconcile',
+          ),
+        },
         // Every reference is verified with Paystack; a busy week takes a while.
         signal: AbortSignal.timeout(900000),
       });

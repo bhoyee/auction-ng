@@ -1,3 +1,4 @@
+import { serviceAuthorization } from '@auction-ng/shared';
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
 import { reportJobFailure } from './error-reporting';
 import { BID_MAINTENANCE_MS } from '@auction-ng/shared';
@@ -45,7 +46,11 @@ export async function startBidWorker(
           method: 'POST',
           redirect: 'error',
           headers: {
-            Authorization: `Bearer ${options.token}`,
+            Authorization: await serviceAuthorization(
+              options.token,
+              '/internal/bids/maintain',
+              '{}',
+            ),
             'Content-Type': 'application/json',
           },
           body: '{}',

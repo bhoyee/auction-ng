@@ -5,7 +5,6 @@ import {
   Body,
   Controller,
   Get,
-  Headers,
   HttpCode,
   Inject,
   Param,
@@ -27,7 +26,6 @@ import {
 } from '@nestjs/swagger';
 import type { SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec.interface';
 import type { ServerResponse } from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import {
   pageQuerySchema,
@@ -46,10 +44,11 @@ import {
   bankChangeSchema,
   bankChangeStartSchema,
 } from '@auction-ng/shared';
-import { Public, Roles, type AuthRequest } from '../auth/auth-guard';
+import { Roles, type AuthRequest } from '../auth/auth-guard';
 import { AuthService } from '../auth/auth-service';
 import { WithdrawalService } from './withdrawal-service';
 import { NotificationService } from '../closing/notification-service';
+import { InternalJob } from '../security/internal-job';
 const schema = (input: z.ZodType) =>
   z.toJSONSchema(input, { target: 'openapi-3.0', io: 'input' }) as SchemaObject;
 function parse<T extends z.ZodType>(shape: T, input: unknown): z.output<T> {
@@ -351,26 +350,15 @@ export class WithdrawalWorkerController {
     private readonly notifications: NotificationService,
   ) {}
   @Post('process')
-  @Public()
+  @InternalJob('BID_MAINTENANCE_TOKEN')
   @HttpCode(200)
   @ApiOperation({
     summary:
-      'Private worker-only transfer reconciliation. Requires bid-maintenance bearer secret.',
+      'Private worker-only transfer reconciliation. Requires a signed service key.',
   })
   @ApiOkResponse({ schema: schema(withdrawalProcessReportSchema) })
   @ApiBody({ schema: schema(z.object({}).strict()) })
-  async process(
-    @Headers('authorization') header: unknown,
-    @Body() body: unknown,
-    @Query() query: unknown,
-  ) {
-    const secret = process.env.BID_MAINTENANCE_TOKEN;
-    if (!secret || secret.length < 32 || typeof header !== 'string')
-      throw new UnauthorizedException();
-    const expected = Buffer.from('Bearer ' + secret),
-      actual = Buffer.from(header);
-    if (expected.length !== actual.length || !timingSafeEqual(expected, actual))
-      throw new UnauthorizedException();
+  async process(@Body() body: unknown, @Query() query: unknown) {
     parse(z.object({}).strict(), body ?? {});
     parse(z.object({}).strict(), query);
     const report = await this.withdrawals.maintain();

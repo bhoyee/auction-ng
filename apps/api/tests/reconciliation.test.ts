@@ -9,6 +9,7 @@ import {
   reconciliationMonthSchema,
   reconciliationResultSchema,
   shiftLagosDay,
+  serviceAuthorization,
 } from '@auction-ng/shared';
 import { ConflictException } from '@nestjs/common';
 import { createApi } from '../src/app';
@@ -645,7 +646,11 @@ describe('explaining and closing', () => {
     const nightly = await fetch(`${base}/payments/reconcile`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${'r'.repeat(40)}`,
+        Authorization: await serviceAuthorization(
+          'r'.repeat(40),
+          '/payments/reconcile',
+          JSON.stringify({ day }),
+        ),
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ day }),
@@ -749,16 +754,20 @@ describe('nightly run', () => {
   it('needs the private token, checks the day and tells admins once', async () => {
     const day = freshDay();
     await cardTopup(day, false);
-    const run = (token: string) =>
+    const run = async (token: string) =>
       fetch(`${base}/payments/reconcile`, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${token}`,
+          Authorization: await serviceAuthorization(
+            token,
+            '/payments/reconcile',
+            JSON.stringify({ day }),
+          ),
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ day }),
       });
-    expect((await run('wrong')).status).toBe(401);
+    expect((await run('w'.repeat(40))).status).toBe(401);
     const r = await run('r'.repeat(40));
     expect(r.status).toBe(200);
     expect(await r.json()).toMatchObject({
@@ -1107,12 +1116,17 @@ describe('failed checks, the calendar and files', () => {
   });
 
   it('the Monday summary needs the private token and is queued once a week', async () => {
-    const send = (token: string) =>
+    const send = async (token: string) =>
       fetch(`${base}/payments/reconcile/weekly`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
+        headers: {
+          Authorization: await serviceAuthorization(
+            token,
+            '/payments/reconcile/weekly',
+          ),
+        },
       });
-    expect((await send('wrong')).status).toBe(401);
+    expect((await send('w'.repeat(40))).status).toBe(401);
     expect((await send('r'.repeat(40))).status).toBe(200);
     expect((await send('r'.repeat(40))).status).toBe(200);
     expect(

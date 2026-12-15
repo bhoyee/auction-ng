@@ -1,3 +1,4 @@
+import { serviceAuthorization } from '@auction-ng/shared';
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
 import { reportJobFailure } from './error-reporting';
 import { supportDeliveryReportSchema, supportRules } from '@auction-ng/shared';
@@ -48,7 +49,11 @@ export async function startSupportWorker(
           method: 'POST',
           redirect: 'error',
           headers: {
-            Authorization: `Bearer ${options.token}`,
+            Authorization: await serviceAuthorization(
+              options.token,
+              '/internal/support/deliver',
+              '{}',
+            ),
             'Content-Type': 'application/json',
           },
           body: '{}',

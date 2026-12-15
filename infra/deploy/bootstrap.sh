@@ -24,6 +24,7 @@ if [ ! -f .env.production ]; then
     -e "s|^SEARCH_SYNC_TOKEN=.*|SEARCH_SYNC_TOKEN=$(hex)|" \
     -e "s|^BID_MAINTENANCE_TOKEN=.*|BID_MAINTENANCE_TOKEN=$(hex)|" \
     -e "s|^SUPPORT_DELIVERY_TOKEN=.*|SUPPORT_DELIVERY_TOKEN=$(hex)|" \
+    -e "s|^REDIS_PASSWORD=.*|REDIS_PASSWORD=$(hex)|" \
     -e "s|^MEILI_MASTER_KEY=.*|MEILI_MASTER_KEY=$(hex)|" \
     -e "s|^PAYSTACK_SECRET_KEY=.*|PAYSTACK_SECRET_KEY=|" \
     -e 's|[[:space:]]*#.*$||' \

@@ -3,7 +3,6 @@ import {
   BadRequestException,
   Body,
   Controller,
-  Headers,
   HttpCode,
   Inject,
   Param,
@@ -25,7 +24,6 @@ import {
 } from '@nestjs/swagger';
 import type { SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec.interface';
 import type { ServerResponse } from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import {
   bidPreparationSchema,
@@ -39,6 +37,7 @@ import {
 import { Public, Roles, type AuthRequest } from '../auth/auth-guard';
 import { BidService } from './bid-service';
 import { AuthService } from '../auth/auth-service';
+import { InternalJob } from '../security/internal-job';
 
 const schema = (value: z.ZodType) =>
   z.toJSONSchema(value, { target: 'openapi-3.0' }) as SchemaObject;
@@ -207,45 +206,29 @@ export class BidController {
     return this.bids.snapshot(null, uuid(id));
   }
   @Post('internal/bids/maintain')
-  @Public()
+  @InternalJob('BID_MAINTENANCE_TOKEN')
   @HttpCode(200)
   @ApiExcludeEndpoint()
   maintain(
-    @Headers('authorization') authorization: unknown,
     @Body() body: unknown,
     @Query() query: unknown,
     @Res({ passthrough: true }) response: ServerResponse,
   ) {
     response.setHeader('Cache-Control', 'no-store');
-    const secret = process.env.BID_MAINTENANCE_TOKEN;
-    if (!secret || secret.length < 32 || typeof authorization !== 'string')
-      throw new UnauthorizedException();
-    const expected = Buffer.from(`Bearer ${secret}`),
-      actual = Buffer.from(authorization);
-    if (expected.length !== actual.length || !timingSafeEqual(expected, actual))
-      throw new UnauthorizedException();
     empty(body);
     empty(query);
     return this.bids.maintain();
   }
   @Post('internal/bids/persist')
-  @Public()
+  @InternalJob('BID_MAINTENANCE_TOKEN')
   @HttpCode(200)
   @ApiExcludeEndpoint()
   persist(
-    @Headers('authorization') authorization: unknown,
     @Body() body: unknown,
     @Query() query: unknown,
     @Res({ passthrough: true }) response: ServerResponse,
   ) {
     response.setHeader('Cache-Control', 'no-store');
-    const secret = process.env.BID_MAINTENANCE_TOKEN;
-    if (!secret || secret.length < 32 || typeof authorization !== 'string')
-      throw new UnauthorizedException();
-    const expected = Buffer.from(`Bearer ${secret}`),
-      actual = Buffer.from(authorization);
-    if (expected.length !== actual.length || !timingSafeEqual(expected, actual))
-      throw new UnauthorizedException();
     empty(query);
     const input = persistBidsSchema.safeParse(body);
     if (!input.success) throw new BadRequestException();

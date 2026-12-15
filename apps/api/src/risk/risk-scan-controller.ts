@@ -1,15 +1,7 @@
-import {
-  Controller,
-  Headers,
-  HttpCode,
-  Inject,
-  Post,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { Controller, HttpCode, Inject, Post } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { timingSafeEqual } from 'node:crypto';
-import { Public } from '../auth/auth-guard';
 import { RiskScanService } from './risk-scan';
+import { InternalJob } from '../security/internal-job';
 
 // Fraud and risk, part 2 (2026-11-30): the worker calls this every minute.
 @Controller('internal/risk')
@@ -19,20 +11,13 @@ export class RiskScanController {
     @Inject(RiskScanService) private readonly scanner: RiskScanService,
   ) {}
   @Post('scan')
-  @Public()
+  @InternalJob('BID_MAINTENANCE_TOKEN')
   @HttpCode(200)
   @ApiOperation({
     summary:
-      'Private worker scan of new sign-ins, bids, bid cancellations, refund requests and disputes against the risk rules; requires the maintenance bearer token.',
+      'Private worker scan of new sign-ins, bids, bid cancellations, refund requests and disputes against the risk rules; requires a signed service key.',
   })
-  async scan(@Headers('authorization') authorization: unknown) {
-    const secret = process.env.BID_MAINTENANCE_TOKEN;
-    if (!secret || secret.length < 32 || typeof authorization !== 'string')
-      throw new UnauthorizedException();
-    const expected = Buffer.from('Bearer ' + secret),
-      actual = Buffer.from(authorization);
-    if (expected.length !== actual.length || !timingSafeEqual(expected, actual))
-      throw new UnauthorizedException();
+  async scan() {
     return this.scanner.scan();
   }
 }

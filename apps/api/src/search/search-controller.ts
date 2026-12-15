@@ -4,14 +4,12 @@ import {
   Body,
   Controller,
   Get,
-  Headers,
   HttpCode,
   Inject,
   Post,
   Query,
   Req,
   Res,
-  UnauthorizedException,
 } from '@nestjs/common';
 import {
   ApiExcludeEndpoint,
@@ -22,12 +20,12 @@ import {
 } from '@nestjs/swagger';
 import type { SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec.interface';
 import type { ServerResponse } from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { searchPageSchema, searchQuerySchema } from '@auction-ng/shared';
 import { Public, type AuthRequest } from '../auth/auth-guard';
 import { AuthService } from '../auth/auth-service';
 import { SearchService } from './search-service';
+import { InternalJob } from '../security/internal-job';
 
 @ApiTags('Search')
 @Controller()
@@ -83,23 +81,15 @@ export class SearchController {
     return this.searchService.search(parsed.data);
   }
   @Post('internal/search/sync')
-  @Public()
+  @InternalJob('SEARCH_SYNC_TOKEN')
   @HttpCode(200)
   @ApiExcludeEndpoint()
   async sync(
-    @Headers('authorization') authorization: unknown,
     @Body() body: unknown,
     @Query() query: unknown,
     @Res({ passthrough: true }) response: ServerResponse,
   ) {
     response.setHeader('Cache-Control', 'no-store');
-    const secret = process.env.SEARCH_SYNC_TOKEN;
-    if (!secret || secret.length < 32 || typeof authorization !== 'string')
-      throw new UnauthorizedException();
-    const expected = Buffer.from(`Bearer ${secret}`);
-    const actual = Buffer.from(authorization);
-    if (actual.length !== expected.length || !timingSafeEqual(actual, expected))
-      throw new UnauthorizedException();
     if (
       !z
         .object({})

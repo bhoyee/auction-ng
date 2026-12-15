@@ -29,6 +29,7 @@ import {
   EmailSender,
   unsubscribe,
 } from './email-service';
+import { InternalJob } from '../security/internal-job';
 
 const schema = (value: z.ZodType) =>
   z.toJSONSchema(value, { target: 'openapi-3.0' }) as SchemaObject;
@@ -105,21 +106,13 @@ export class EmailController {
   }
 
   @Post('internal/email/send')
-  @Public()
+  @InternalJob('BID_MAINTENANCE_TOKEN')
   @HttpCode(200)
   @ApiOperation({
     summary:
-      'Private email worker run: sends queued emails within the rate limit; requires the maintenance bearer token.',
+      'Private email worker run: sends queued emails within the rate limit; requires a signed service key.',
   })
-  async send(@Headers('authorization') authorization: unknown) {
-    const secret = process.env.BID_MAINTENANCE_TOKEN;
-    if (
-      !secret ||
-      secret.length < 32 ||
-      typeof authorization !== 'string' ||
-      !sameSecret('Bearer ' + secret, authorization)
-    )
-      throw new UnauthorizedException();
+  async send() {
     return this.sender.run();
   }
 }

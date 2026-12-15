@@ -16,7 +16,8 @@ it('schedules and delivers support mail without depending on active bidding jobs
   const http = createServer((req, res) => {
     if (
       req.url !== '/internal/support/deliver' ||
-      req.headers.authorization !== 'Bearer ' + token
+      !req.headers.authorization?.startsWith('Service v1.') ||
+      req.headers.authorization.includes(token)
     ) {
       res.writeHead(401).end();
       return;

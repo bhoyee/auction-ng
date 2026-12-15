@@ -10,7 +10,11 @@ import {
   type SearchEngine,
 } from '../src/search/meilisearch-engine';
 import { createSearchClient } from '../../../packages/api-client/src/search';
-import { searchInputSchema, searchQuerySchema } from '@auction-ng/shared';
+import {
+  searchInputSchema,
+  searchQuerySchema,
+  serviceAuthorization,
+} from '@auction-ng/shared';
 import { startSearchWorker } from '../../worker/src/search-worker';
 import { ServiceUnavailableException } from '@nestjs/common';
 
@@ -330,7 +334,11 @@ it('serializes sync workers, protects the internal route and fails closed during
   const token = process.env.SEARCH_SYNC_TOKEN;
   if (!token) throw new Error('Missing test token');
   const headers = {
-    Authorization: `Bearer ${token}`,
+    Authorization: await serviceAuthorization(
+      token,
+      '/internal/search/sync',
+      '{"index":"other"}',
+    ),
     'Content-Type': 'application/json',
   };
   expect(

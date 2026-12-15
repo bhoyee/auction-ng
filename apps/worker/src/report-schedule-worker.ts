@@ -1,3 +1,4 @@
+import { serviceAuthorization } from '@auction-ng/shared';
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
 import { reportJobFailure } from './error-reporting';
 
@@ -41,7 +42,12 @@ export async function startReportScheduleWorker(
           {
             method: 'POST',
             redirect: 'error',
-            headers: { Authorization: 'Bearer ' + options.token },
+            headers: {
+              Authorization: await serviceAuthorization(
+                options.token,
+                '/internal/report-schedules/run',
+              ),
+            },
             // Each run renders a few small files and sends a few emails.
             signal: AbortSignal.timeout(600000),
           },

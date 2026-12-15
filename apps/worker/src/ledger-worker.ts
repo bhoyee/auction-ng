@@ -1,3 +1,4 @@
+import { serviceAuthorization } from '@auction-ng/shared';
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
 import { reportJobFailure } from './error-reporting';
 
@@ -52,7 +53,12 @@ export async function startLedgerWorker(
           {
             method: 'POST',
             redirect: 'error',
-            headers: { Authorization: 'Bearer ' + options.token },
+            headers: {
+              Authorization: await serviceAuthorization(
+                options.token,
+                '/internal/finance/ledger/' + job.name,
+              ),
+            },
             // The checks read every entry; a large ledger takes a while.
             signal: AbortSignal.timeout(
               job.name === 'float' ? 30_000 : 600_000,

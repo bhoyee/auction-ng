@@ -1,3 +1,4 @@
+import { serviceAuthorization } from '@auction-ng/shared/service-key';
 import { io } from 'socket.io-client';
 import {
   supportActionSchema,
@@ -70,7 +71,11 @@ export async function deliverSupportNotifications(
     method: 'POST',
     redirect: 'error',
     headers: {
-      Authorization: `Bearer ${token}`,
+      Authorization: await serviceAuthorization(
+        token,
+        '/internal/support/deliver',
+        '{}',
+      ),
       'Content-Type': 'application/json',
     },
     body: '{}',

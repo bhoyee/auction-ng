@@ -1,3 +1,4 @@
+import { serviceAuthorization } from '@auction-ng/shared/service-key';
 import {
   closingReportSchema,
   pickupPassSchema,
@@ -49,7 +50,11 @@ export function createClosingClient(baseUrl: string, token: string) {
       method: 'POST',
       redirect: 'error',
       headers: {
-        Authorization: `Bearer ${token}`,
+        Authorization: await serviceAuthorization(
+          token,
+          '/internal/lots/close',
+          '{}',
+        ),
         'Content-Type': 'application/json',
       },
       body: '{}',

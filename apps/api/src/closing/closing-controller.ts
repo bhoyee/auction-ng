@@ -2,19 +2,16 @@ import {
   BadRequestException,
   Body,
   Controller,
-  Headers,
   HttpCode,
   Inject,
   Post,
   Query,
-  UnauthorizedException,
 } from '@nestjs/common';
-import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { ApiBody, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Public } from '../auth/auth-guard';
 import { ClosingService } from './closing-service';
 import { NotificationService } from './notification-service';
+import { InternalJob } from '../security/internal-job';
 
 @ApiTags('Internal settlement')
 @Controller('internal/lots')
@@ -25,11 +22,11 @@ export class ClosingController {
     private readonly notifications: NotificationService,
   ) {}
   @Post('close')
-  @Public()
+  @InternalJob('BID_MAINTENANCE_TOKEN')
   @HttpCode(200)
   @ApiOperation({
     summary:
-      'Private worker-only closing batch. Requires the bid maintenance bearer secret.',
+      'Private worker-only closing batch. Requires a signed service key.',
   })
   @ApiBody({ schema: { type: 'object', additionalProperties: false } })
   @ApiOkResponse({
@@ -43,18 +40,7 @@ export class ClosingController {
       },
     },
   })
-  async run(
-    @Headers('authorization') authorization: unknown,
-    @Body() body: unknown,
-    @Query() query: unknown,
-  ) {
-    const secret = process.env.BID_MAINTENANCE_TOKEN;
-    if (!secret || secret.length < 32 || typeof authorization !== 'string')
-      throw new UnauthorizedException();
-    const expected = Buffer.from(`Bearer ${secret}`),
-      actual = Buffer.from(authorization);
-    if (expected.length !== actual.length || !timingSafeEqual(expected, actual))
-      throw new UnauthorizedException();
+  async run(@Body() body: unknown, @Query() query: unknown) {
     if (
       !z
         .object({})

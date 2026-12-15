@@ -7,23 +7,14 @@ import {
   Inject,
   Post,
   Query,
-  Req,
-  UnauthorizedException,
 } from '@nestjs/common';
-import {
-  ApiBearerAuth,
-  ApiBody,
-  ApiOkResponse,
-  ApiOperation,
-  ApiTags,
-} from '@nestjs/swagger';
-import { timingSafeEqual } from 'node:crypto';
+import { ApiBody, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
-import { Public, type AuthRequest } from '../auth/auth-guard';
 import { NotificationService } from '../closing/notification-service';
 import { SupportService } from './support-service';
 import { SupportRetentionService } from './support-retention';
 import { SupportTicketService } from './support-ticket-service';
+import { InternalJob } from '../security/internal-job';
 @Controller('internal/support')
 @ApiTags('Support delivery worker')
 export class SupportDeliveryController {
@@ -37,10 +28,9 @@ export class SupportDeliveryController {
     private readonly retention: SupportRetentionService,
   ) {}
   @Post('deliver')
-  @Public()
+  @InternalJob('SUPPORT_DELIVERY_TOKEN')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  @ApiBearerAuth()
   @ApiOperation({
     summary:
       'Private worker only: deliver the bounded support email outbox independently of deal activity.',
@@ -54,21 +44,7 @@ export class SupportDeliveryController {
       properties: { ok: { type: 'boolean', enum: [true] } },
     },
   })
-  async deliver(
-    @Req() req: AuthRequest,
-    @Body() body: unknown,
-    @Query() query: unknown,
-  ) {
-    const expected = process.env.SUPPORT_DELIVERY_TOKEN ?? '',
-      actual = req.headers.authorization?.startsWith('Bearer ')
-        ? req.headers.authorization.slice(7)
-        : '';
-    if (
-      expected.length < 32 ||
-      Buffer.byteLength(actual) !== Buffer.byteLength(expected) ||
-      !timingSafeEqual(Buffer.from(actual), Buffer.from(expected))
-    )
-      throw new UnauthorizedException();
+  async deliver(@Body() body: unknown, @Query() query: unknown) {
     if (
       !z
         .object({})

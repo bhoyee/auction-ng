@@ -2,7 +2,6 @@ import {
   Body,
   Controller,
   Get,
-  Headers,
   HttpCode,
   Inject,
   Post,
@@ -23,7 +22,6 @@ import {
 } from '@nestjs/swagger';
 import type { SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec.interface';
 import type { ServerResponse } from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import {
   buyerDetailSchema,
@@ -49,7 +47,7 @@ import {
   strikeReasonSaveSchema,
   staffMutationResultSchema,
 } from '@auction-ng/shared';
-import { Capabilities, Public, type AuthRequest } from '../auth/auth-guard';
+import { Capabilities, type AuthRequest } from '../auth/auth-guard';
 import { AuthService } from '../auth/auth-service';
 import { clientIp } from '../security/client-ip';
 import { BuyersAdminService } from './buyers-admin-service';
@@ -58,6 +56,7 @@ import { BuyerDetailService } from './buyer-detail-service';
 import { BuyerEmailService } from './buyer-email-service';
 import { StrikeReasonService } from './strike-reason-service';
 import { StaffAdminService } from '../staff-admin/staff-admin-service';
+import { InternalJob } from '../security/internal-job';
 
 const schema = (value: z.ZodType) =>
   z.toJSONSchema(value, { target: 'openapi-3.0', io: 'input' }) as SchemaObject;
@@ -430,20 +429,13 @@ export class BuyerStatsController {
     @Inject(StaffAdminService) private readonly staff: StaffAdminService,
   ) {}
   @Post('stats')
-  @Public()
+  @InternalJob('BID_MAINTENANCE_TOKEN')
   @HttpCode(200)
   @ApiOperation({
     summary:
-      'Private worker run: end suspensions whose date has passed, then recompute buyer figures that changed; requires the maintenance bearer token.',
+      'Private worker run: end suspensions whose date has passed, then recompute buyer figures that changed; requires a signed service key.',
   })
-  async run(@Headers('authorization') authorization: unknown) {
-    const secret = process.env.BID_MAINTENANCE_TOKEN;
-    if (!secret || secret.length < 32 || typeof authorization !== 'string')
-      throw new UnauthorizedException();
-    const expected = Buffer.from('Bearer ' + secret),
-      actual = Buffer.from(authorization);
-    if (expected.length !== actual.length || !timingSafeEqual(expected, actual))
-      throw new UnauthorizedException();
+  async run() {
     // Suspensions with an end date end on time (owner brief, 2026-12-01).
     // Figures still refresh if ending suspensions fails.
     const ended = await this.staff
