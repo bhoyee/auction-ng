@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createApi } from '../src/app';
+import { listenToQueries } from '../src/database/client';
 import { CatalogueService } from '../src/catalogue/catalogue-service';
 import { SearchService } from '../src/search/search-service';
 import {
@@ -146,7 +147,7 @@ it('checks several saved searches in one Meilisearch request, limited to the giv
 });
 it('hydrates one or 50 matches with the same four catalogue queries', async () => {
   const queries: string[] = [];
-  catalogue.db.$on('query', (event) => queries.push(event.query));
+  listenToQueries(catalogue.db, (query) => queries.push(query));
   await client().search({ q: 'iphone', limit: 1 });
   expect(queries).toHaveLength(4);
   queries.length = 0;

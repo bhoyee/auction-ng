@@ -9,6 +9,9 @@ import { withAuditOrigin } from '../security/request-context';
 export const DATABASE_POOL_SIZE = 10;
 const WAIT_FOR_CONNECTION_MS = 10_000;
 
+// An extended Prisma client has no $on, so the original is kept beside it.
+const queryEvents = new WeakMap<object, PrismaClient<'query'>>();
+
 export function createDatabase(
   connectionString: string | undefined,
   onQuery?: (query: string) => void,
@@ -28,7 +31,7 @@ export function createDatabase(
   if (onQuery) client.$on('query', (event) => onQuery(event.query));
   // Every audited action records where it came from without each of the many
   // writers having to pass it along. Nothing else is changed.
-  return client.$extends({
+  const extended = client.$extends({
     query: {
       auditLog: {
         create: ({ args, query }) =>
@@ -43,4 +46,16 @@ export function createDatabase(
       },
     },
   }) as unknown as PrismaClient<'query'>;
+  queryEvents.set(extended, client);
+  return extended;
+}
+
+/** Hears every query of a client from createDatabase, to count them. */
+export function listenToQueries(
+  database: PrismaClient<'query'>,
+  listener: (query: string) => void,
+) {
+  const source = queryEvents.get(database);
+  if (!source) throw new Error('Use a client made by createDatabase.');
+  source.$on('query', (event) => listener(event.query));
 }
