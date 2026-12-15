@@ -6,9 +6,16 @@ import {
   type SystemLogPage,
   type SystemLogQuery,
 } from '@auction-ng/shared/engineering-records';
+import {
+  mobileLogDetailSchema,
+  mobileLogPageSchema,
+  type MobileLogDetail,
+  type MobileLogPage,
+  type MobileLogQuery,
+} from '@auction-ng/shared/mobile-logs';
 import { apiErrorFromResponse } from './auth';
 
-// Engineering › System logs and Database backups (2026-12-15). Read-only,
+// Engineering › System logs, Mobile logs and Database backups (2026-12-15). Read-only,
 // system.view only.
 type Credentials = { accessToken: string; deviceId: string };
 
@@ -16,7 +23,7 @@ async function read(
   baseUrl: string,
   path: string,
   credentials: Credentials,
-  query: Record<string, string | number | undefined>,
+  query: Record<string, string | number | undefined> = {},
 ) {
   const url = new URL(path, baseUrl);
   for (const [key, value] of Object.entries(query))
@@ -57,5 +64,29 @@ export async function readDatabaseBackups(
       ...query,
       limit: query.limit === undefined ? undefined : Number(query.limit),
     }),
+  );
+}
+
+export async function readMobileLogs(
+  baseUrl: string,
+  credentials: Credentials,
+  query: MobileLogQuery = {},
+): Promise<MobileLogPage> {
+  return mobileLogPageSchema.parse(
+    await read(baseUrl, '/admin/mobile-logs', credentials, query),
+  );
+}
+
+export async function readMobileLog(
+  baseUrl: string,
+  credentials: Credentials,
+  id: string,
+): Promise<MobileLogDetail> {
+  return mobileLogDetailSchema.parse(
+    await read(
+      baseUrl,
+      '/admin/mobile-logs/' + encodeURIComponent(id),
+      credentials,
+    ),
   );
 }

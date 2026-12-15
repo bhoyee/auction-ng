@@ -84,6 +84,76 @@
   font-size: 14px;
 }
 
+.lv-eng-detail {
+  display: grid;
+  align-content: start;
+  gap: 20px;
+}
+.lv-eng-detail h3 {
+  margin: 0 0 8px;
+  color: var(--color-ink);
+  font-size: 16px;
+  font-weight: 700;
+}
+.lv-eng-detail .lv-eng-message {
+  margin-top: 8px;
+}
+.lv-eng-detail dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+.lv-eng-detail dl > div {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 8px;
+}
+.lv-eng-detail dt {
+  color: var(--color-slate-600);
+  font-size: 14px;
+}
+.lv-eng-detail dd {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.lv-eng-steps {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lv-eng-steps li {
+  padding: 8px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  color: var(--color-slate-600);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+/* Our own code stands out from the phone's and libraries' lines. */
+.lv-eng-steps .lv-eng-ours {
+  background: var(--color-indigo-50);
+  color: var(--color-ink);
+  font-weight: 600;
+}
+.lv-eng-steps small {
+  display: block;
+  color: var(--color-slate-600);
+  font-size: 13px;
+  font-weight: 400;
+}
+.lv-eng-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--color-indigo-700);
+  font-weight: 600;
+}
+
 @media (max-width: 900px) {
   .lv-eng-filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));

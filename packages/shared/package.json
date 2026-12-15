@@ -85,6 +85,7 @@
     "./reports": "./src/reports.ts",
     "./system-health": "./src/system-health.ts",
     "./engineering-records": "./src/engineering-records.ts",
+    "./mobile-logs": "./src/mobile-logs.ts",
     "./error-report-scrub": "./src/error-report-scrub.ts",
     "./report-exports": "./src/report-exports.ts",
     "./report-schedules": "./src/report-schedules.ts",

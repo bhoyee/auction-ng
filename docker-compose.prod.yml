@@ -112,6 +112,11 @@ services:
       REALTIME_INTERNAL_URL: http://realtime:4001
       SENTRY_SERVER_DSN: ${SENTRY_SERVER_DSN:-}
       OPS_STATUS_DIR: /ops
+      # Mobile logs page: a Sentry token that can only read issues.
+      SENTRY_READ_TOKEN: ${SENTRY_READ_TOKEN:-}
+      SENTRY_ORG: ${SENTRY_ORG:-giddydral}
+      SENTRY_MOBILE_PROJECT: ${SENTRY_MOBILE_PROJECT:-giddydeal-app}
+      SENTRY_API_URL: ${SENTRY_API_URL:-https://de.sentry.io}
       AUTH_MODE: ${AUTH_MODE:-}
       AUTH_WEB_ORIGINS: https://${WEB_DOMAIN},https://${STAFF_DOMAIN}
       STAFF_WEB_ORIGINS: https://${STAFF_DOMAIN}

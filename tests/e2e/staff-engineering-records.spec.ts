@@ -268,3 +268,105 @@ test('database backups show the last backup, problems and no risky buttons', asy
   await expect(page.getByText('Late', { exact: true })).toBeVisible();
   await shots(page, 'database-backups-problem');
 });
+
+test('mobile logs list app errors, open the details and explain a missing token', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const crash = {
+    id: '101',
+    title: 'TypeError: cannot read the bid amount',
+    place: 'PlaceBid(screens/lot)',
+    status: 'unresolved',
+    crash: true,
+    count: 12,
+    people: 4,
+    firstAt: at(3000),
+    lastAt: at(20),
+  };
+  const list = (over: object = {}) => ({
+    state: 'ok',
+    checkedAt: at(0),
+    items: [
+      crash,
+      {
+        ...crash,
+        id: '102',
+        title: 'Network request failed',
+        place: '',
+        crash: false,
+        count: 1,
+        people: 1,
+      },
+    ],
+    nextCursor: null,
+    ...over,
+  });
+  let body: unknown = list();
+  let detailFails = true;
+  await staff(page, (url) => {
+    if (url.pathname === '/admin/mobile-logs')
+      return url.searchParams.get('status') === 'resolved'
+        ? { body: list({ items: [] }) }
+        : { body };
+    if (url.pathname !== '/admin/mobile-logs/101') return;
+    if (detailFails) return { status: 503, body: { statusCode: 503 } };
+    return {
+      body: {
+        ...crash,
+        latest: {
+          at: at(20),
+          appVersion: '1.2.0',
+          phone: 'TECNO KG5j',
+          system: 'Android 13',
+          steps: [
+            {
+              where: 'placeBid',
+              file: 'app:///screens/lot.tsx',
+              line: 42,
+              ours: true,
+            },
+            {
+              where: 'run',
+              file: 'node_modules/react-native/index.js',
+              line: 8,
+              ours: false,
+            },
+          ],
+        },
+        link: 'https://example.sentry.io/issues/101/',
+      },
+    };
+  });
+  await page.goto(staffUrl + '/?section=mobile-logs');
+  await expect(
+    page.getByRole('heading', { name: 'Mobile logs', level: 1 }),
+  ).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByText('Network request failed')).toBeVisible();
+  await shots(page, 'mobile-logs');
+  await page
+    .getByRole('button', { name: 'View details: TypeError' })
+    .first()
+    .click();
+  const drawer = page.getByRole('dialog', { name: 'App error' });
+  await expect(drawer.getByText('could not be loaded')).toBeVisible();
+  detailFails = false;
+  await drawer.getByRole('button', { name: 'Try again' }).click();
+  await expect(drawer.getByText('TECNO KG5j')).toBeVisible();
+  await expect(drawer.getByText('placeBid', { exact: true })).toBeVisible();
+  await expect(
+    drawer.getByRole('link', { name: 'Open in Sentry' }),
+  ).toHaveAttribute('href', 'https://example.sentry.io/issues/101/');
+  await shots(page, 'mobile-logs-detail');
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
+  await page.getByLabel('Status').selectOption('resolved');
+  await expect(page.getByText('No resolved app errors')).toBeVisible();
+  body = list({ state: 'refused', checkedAt: null, items: [] });
+  await page.getByLabel('Status').selectOption('unresolved');
+  await page.getByRole('button', { name: 'Refresh now' }).click();
+  await expect(page.getByText(/no longer accepts/)).toBeVisible();
+  body = list({ state: 'not-set-up', checkedAt: null, items: [] });
+  await page.getByRole('button', { name: 'Refresh now' }).click();
+  await expect(page.getByText('Mobile logs are not connected')).toBeVisible();
+});

@@ -28,6 +28,7 @@ import {
   HeartPulse,
   DatabaseBackup,
   FileWarning,
+  Smartphone,
 } from 'lucide-react';
 import { Dialog } from './dialog';
 import { StaffNavigation } from '../admin/staff-navigation';
@@ -57,6 +58,7 @@ const icons = {
   reports: BarChart3,
   'system-health': HeartPulse,
   'system-logs': FileWarning,
+  'mobile-logs': Smartphone,
   'database-backups': DatabaseBackup,
 };
 export type StaffSection = keyof typeof icons;
@@ -162,6 +164,7 @@ export const staffNavigation: {
   { id: 'trash', label: 'Archived records', permission: 'records.archive' },
   { id: 'system-health', label: 'System health', permission: 'system.view' },
   { id: 'system-logs', label: 'System logs', permission: 'system.view' },
+  { id: 'mobile-logs', label: 'Mobile logs', permission: 'system.view' },
   {
     id: 'database-backups',
     label: 'Database backups',

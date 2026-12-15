@@ -158,6 +158,7 @@ import { DiskCheckService } from './alerts/disk-check';
 import { BackupCheckService } from './engineering/backup-check';
 import { EngineeringController } from './engineering/engineering-controller';
 import { EngineeringService } from './engineering/engineering-service';
+import { MobileLogsService } from './engineering/mobile-logs-service';
 import { RiskScanService } from './risk/risk-scan';
 import {
   BuyerInvoiceController,
@@ -233,6 +234,8 @@ export async function createApi(
     systemHealth?: SystemHealthService;
     /** Tests point Engineering at their own server reports. */
     engineering?: EngineeringService;
+    /** Tests replace Sentry. */
+    mobileLogs?: MobileLogsService;
   } = {},
 ) {
   const auth = new AuthService(options);
@@ -611,6 +614,10 @@ export async function createApi(
       {
         provide: EngineeringService,
         useValue: options.engineering ?? new EngineeringService(),
+      },
+      {
+        provide: MobileLogsService,
+        useValue: options.mobileLogs ?? new MobileLogsService(),
       },
       {
         provide: SystemHealthService,

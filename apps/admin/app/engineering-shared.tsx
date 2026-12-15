@@ -223,16 +223,18 @@ export function EngineeringWaiting({
 /** How fresh the rows are, in words; nothing is ever shown as newer. */
 export function EngineeringFreshness({
   collectedAt,
+  source = 'Last updated by the server',
   failed,
   online,
 }: {
   collectedAt: string | null;
+  source?: string;
   failed?: 'forbidden' | 'error';
   online: boolean;
 }) {
   return (
     <p className="lv-sh-muted">
-      {collectedAt && `Last updated by the server ${lagosClock(collectedAt)}`}
+      {collectedAt && `${source} ${lagosClock(collectedAt)}`}
       {failed && ' · the latest refresh failed, showing the last results'}
       {!online && ' · you are offline'}
     </p>

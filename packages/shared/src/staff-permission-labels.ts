@@ -313,7 +313,7 @@ export const STAFF_PERMISSION_GROUPS: readonly StaffPermissionGroup[] = [
       item(
         'system.view',
         'See system health, logs and backups',
-        'Service status, job queues, server errors and database backups. View only.',
+        'Service status, job queues, server and app errors, and database backups. View only.',
       ),
     ],
   },
