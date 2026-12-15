@@ -422,4 +422,6 @@ Mobile app 1.1.0 (2026-11-28): recent searches, save search, no-results card, Sa
 
 Engineering logs and backups (2026-12-15): System logs and Database backups pages, the server collector and the daily backup alert. Tested by `tests/ops-collector.test.ts` (the real script against a stand-in Docker), `apps/api/tests/engineering-records.test.ts` and `tests/e2e/staff-engineering-records.spec.ts`; screenshots in `docs/design/admin-engineering-records/`. Mobile logs follows once a read-only Sentry token exists.
 
+Engineering lists scroll (2026-12-15): older rows load while scrolling on System logs, Mobile logs and Database backups. Tested by `tests/silent-list.test.ts` and `tests/e2e/staff-engineering-records.spec.ts`.
+
 Mobile logs (2026-12-15): app crashes and errors from Sentry in the staff portal's Engineering menu. Tested by `apps/api/tests/mobile-logs.test.ts` and `tests/e2e/staff-engineering-records.spec.ts`; screenshots in `docs/design/admin-engineering-records/`.

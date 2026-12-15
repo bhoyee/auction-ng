@@ -5,8 +5,10 @@ import { STAFF_PERMISSIONS } from '../../packages/shared/src/staff-permissions';
 // Engineering › System logs and Database backups (2026-12-15). Synthetic
 // staff responses only.
 const staffUrl = process.env.STAFF_BROWSER_URL ?? 'http://localhost:3301';
+// Fixed, so a row keeps its time from one refresh to the next.
+const started = Date.now();
 const at = (minutesAgo: number) =>
-  new Date(Date.now() - minutesAgo * 60_000).toISOString();
+  new Date(started - minutesAgo * 60_000).toISOString();
 const entry = (id: string, over: object = {}) => ({
   id,
   service: 'api',
@@ -107,7 +109,7 @@ async function staff(page: Page, answer: (url: URL) => Reply | undefined) {
     });
   });
 }
-async function shots(page: Page, name: string) {
+async function shots(page: Page, name: string, fullPage = true) {
   const folder = 'docs/design/admin-engineering-records';
   await mkdir(folder, { recursive: true });
   for (const width of [360, 768, 1280]) {
@@ -121,25 +123,45 @@ async function shots(page: Page, name: string) {
     ).toBeLessThanOrEqual(0);
     await page.screenshot({
       path: `${folder}/${name}-${width}.png`,
-      fullPage: true,
+      fullPage,
     });
   }
 }
 
-test('system logs filter, page, refresh by themselves and keep rows on failure', async ({
+test('system logs filter, scroll, refresh by themselves and keep rows on failure', async ({
   page,
 }) => {
   test.setTimeout(180_000);
   await page.clock.install();
   let mode: 'ok' | 'fail' = 'ok';
   let newest = 'Queue unavailable.';
+  // Older rows fail once, so the pages above are seen before they load.
+  let olderFails = true;
   const seen: URLSearchParams[] = [];
   await staff(page, (url) => {
     if (url.pathname !== '/admin/system-logs') return;
     seen.push(url.searchParams);
     if (mode === 'fail') return { status: 500, body: { statusCode: 500 } };
-    if (url.searchParams.get('cursor'))
-      return { body: logs([entry('old', { message: 'An older problem' })]) };
+    if (url.searchParams.get('cursor') === 'next') {
+      if (olderFails) return { status: 500, body: { statusCode: 500 } };
+      return {
+        body: logs(
+          Array.from({ length: 50 }, (_, i) =>
+            entry('old' + i, {
+              message: `Older problem ${i + 1}`,
+              lastAt: at(60 + i),
+            }),
+          ),
+          { nextCursor: 'last' },
+        ),
+      };
+    }
+    if (url.searchParams.get('cursor') === 'last')
+      return {
+        body: logs([
+          entry('end', { message: 'The oldest problem', lastAt: at(600) }),
+        ]),
+      };
     if (url.searchParams.get('search') === 'nothing') return { body: logs([]) };
     return {
       body: logs(
@@ -192,13 +214,36 @@ test('system logs filter, page, refresh by themselves and keep rows on failure',
   await page.getByRole('button', { name: 'Refresh now' }).click();
   await expect(page.getByText(/the latest refresh failed/)).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Older' }).click();
-  await expect(page.getByText('An older problem')).toBeVisible();
-  await expect(page.getByText('Page 2')).toBeVisible();
+  // A failed load waits for the button; it never repeats by itself.
+  const rows = page.getByRole('region', { name: 'Warnings and errors' });
+  await expect(rows.getByText('could not be loaded')).toBeVisible();
+  expect(seen.filter((q) => q.get('cursor')).length).toBe(1);
+  olderFails = false;
+  await rows.getByRole('button', { name: 'Try again' }).click();
+  await expect(
+    rows.getByText('Older problem 1', { exact: true }),
+  ).toBeVisible();
+  expect(seen.some((q) => q.get('cursor') === 'last')).toBe(false);
+  await shots(page, 'system-logs-scrolled', false);
+
+  // Scrolling to the end loads the rest; a silent refresh keeps all of it.
+  await rows.getByText('Older problem 50').scrollIntoViewIfNeeded();
+  await expect(rows.getByText('The oldest problem')).toBeVisible();
+  await expect(rows.getByText(/deleted after 7 days/)).toBeVisible();
+  const scrolled = await rows.evaluate((e) => e.scrollTop);
+  expect(scrolled).toBeGreaterThan(0);
+  newest = 'Search is slow.';
+  await page.clock.fastForward(31_000);
+  await expect(rows.getByText('Search is slow.')).toHaveCount(1);
+  await expect(rows.getByText('The oldest problem')).toHaveCount(1);
+  expect(await rows.evaluate((e) => e.scrollTop)).toBe(scrolled);
+
   await page.getByLabel('Service').selectOption('worker');
-  await expect(page.getByText('Page 1')).toBeVisible();
-  expect(seen.at(-1)?.get('service')).toBe('worker');
-  expect(seen.at(-1)?.get('cursor')).toBeNull();
+  await expect.poll(() => seen.some((q) => q.get('service'))).toBe(true);
+  await expect(rows.getByText('The oldest problem')).toHaveCount(0);
+  const first = seen.find((q) => q.get('service'));
+  expect(first?.get('service')).toBe('worker');
+  expect(first?.get('cursor')).toBeNull();
   await page.getByLabel('Search messages').fill('nothing');
   await page.clock.fastForward(1000);
   await expect(page.getByText('No messages match these filters')).toBeVisible();
