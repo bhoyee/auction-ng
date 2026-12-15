@@ -14,6 +14,7 @@ import { LedgerService } from '../src/ledger/ledger-service';
 import { OverviewMaintenance } from '../src/staff-admin/overview-maintenance';
 import { encryptPii, hashPii } from '../src/security/pii';
 import { seedFinanceFixtures } from './finance-fixtures';
+import { confirmStaffFixture } from './confirmed-staff';
 
 // Finance overview (Finance part 3): every P&L line ties back to invoices,
 // refunds, batch costs, expenses and the wallet ledger, and reading it never
@@ -106,6 +107,7 @@ async function person(role: string, permissions?: string[]): Promise<Who> {
       expiresAt: new Date(Date.now() + 3600000),
     },
   });
+  await confirmStaffFixture(ledger.db, user.id);
   return { token, device, userId: user.id };
 }
 async function overview(who: Who, from = month, to = month) {

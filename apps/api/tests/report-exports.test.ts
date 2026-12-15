@@ -24,6 +24,7 @@ import {
   reportXlsx,
 } from '../src/reports/exports/render-report';
 import { decryptPii, encryptPii, hashPii } from '../src/security/pii';
+import { confirmStaffFixture } from './confirmed-staff';
 
 // Insights › Reports part 3 (2026-12-11): report files and custom exports run
 // in the background, keep to the requester's permissions, and download only
@@ -348,6 +349,7 @@ async function person(role: string, permissions?: string[]): Promise<Who> {
       expiresAt: new Date(Date.now() + 3600000),
     },
   });
+  await confirmStaffFixture(ledger.db, user.id);
   return { token, device, userId: user.id };
 }
 

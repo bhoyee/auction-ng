@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, it } from 'vitest';
 import { STAFF_PERMISSIONS, staffRoles } from '@auction-ng/shared';
+import { staffRouteSensitivity } from '../src/policy/staff-route-sensitivity';
 
 // Default deny for staff (Staff and roles, 2026-12-11): every endpoint a staff
 // account can call names the permission it needs. The only exceptions are a
@@ -21,6 +22,9 @@ const OWN_ACCOUNT = new Set([
   'POST auth/security/email',
   'POST auth/security/start',
   'POST auth/security/finish',
+  'GET auth/staff/confirm',
+  'POST auth/staff/confirm/start',
+  'POST auth/staff/confirm/finish',
   'GET staff/me',
   'GET staff/preferences',
   'POST staff/preferences',
@@ -101,4 +105,25 @@ it('every staff endpoint needs a named permission', async () => {
     if (r.capability)
       for (const p of [r.capability.permission].flat())
         expect(STAFF_PERMISSIONS as readonly string[]).toContain(p);
+
+  // Staff access policy (2026-12-15): every endpoint where staff change
+  // something, and every export or reveal, has a chosen sensitivity.
+  const forStaff = routes
+    .filter(
+      (r) =>
+        !r.open &&
+        (r.capability || !r.roles || r.roles.some((role) => staff.has(role))),
+    )
+    .map((r) => r.route);
+  expect(
+    forStaff.filter(
+      (r) =>
+        (!r.startsWith('GET ') || /export$|reveal|download/.test(r)) &&
+        !staffRouteSensitivity.has(r),
+    ),
+  ).toEqual([]);
+  for (const r of staffRouteSensitivity.keys()) expect(forStaff).toContain(r);
+  // Only a person's own pages may be left open to an unconfirmed sign-in.
+  for (const [r, level] of staffRouteSensitivity)
+    if (level === 'account') expect(OWN_ACCOUNT).toContain(r);
 });

@@ -5,6 +5,7 @@ import { encryptPii, hashPii } from '../src/security/pii';
 import { decryptPii } from '../src/security/pii';
 import type { LedgerService } from '../src/ledger/ledger-service';
 import { LedgerService as Ledger } from '../src/ledger/ledger-service';
+import { confirmStaffFixture } from './confirmed-staff';
 
 // Lot setup API: every endpoint as each staff role, unique-name errors,
 // delete rules, and the main behaviours (inheritance, bins, merge, audit).
@@ -73,6 +74,7 @@ async function staff(role: string): Promise<Who> {
       expiresAt: new Date(Date.now() + 3600000),
     },
   });
+  await confirmStaffFixture(ledger.db, user.id);
   return { token, device, userId: user.id };
 }
 

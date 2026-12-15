@@ -10,6 +10,8 @@ import { ledgerHttpError } from '../ledger/ledger-errors';
 import { NOT_ALLOWED } from './not-allowed';
 import {
   PURCHASE_UNLOCK_REQUIRED,
+  STAFF_CONFIRM_REQUIRED,
+  STAFF_TWO_STEP_SETUP,
   storageErrorCodeSchema,
   withdrawalConflictCode,
   withdrawalConflictMessages,
@@ -25,6 +27,13 @@ function reportUnexpected(error: unknown, host: ArgumentsHost) {
   }
   reportError(error, { method: request?.method, url: request?.url });
 }
+
+/** 403 answers that tell the page to ask for something first. */
+const askFirst: unknown[] = [
+  PURCHASE_UNLOCK_REQUIRED,
+  STAFF_CONFIRM_REQUIRED,
+  STAFF_TWO_STEP_SETUP,
+];
 
 @Catch()
 export class SafeExceptionFilter implements ExceptionFilter {
@@ -68,16 +77,17 @@ export class SafeExceptionFilter implements ExceptionFilter {
         detail.code === 'TWO_FACTOR_INVALID')
         ? detail.code
         : undefined;
-    // Bids and Buy Now ask the buyer to confirm it's them first.
+    // Bids and Buy Now ask the buyer to confirm it's them first, and the staff
+    // access policy asks staff.
     const unlock =
       status === 403 &&
       detail &&
       typeof detail === 'object' &&
       'code' in detail &&
-      detail.code === PURCHASE_UNLOCK_REQUIRED &&
+      askFirst.includes(detail.code) &&
       'message' in detail &&
       typeof detail.message === 'string'
-        ? { code: PURCHASE_UNLOCK_REQUIRED, message: detail.message }
+        ? { code: detail.code, message: detail.message }
         : undefined;
     // Refusals written for the reader with notAllowed() say what to do next.
     const notAllowed =

@@ -18,6 +18,7 @@ import {
   lotListSetupSchema,
   lotSavedViewSchema,
 } from '@auction-ng/shared';
+import { confirmStaffFixture } from './confirmed-staff';
 
 // Lots inventory API (T15e): each role, tab counts, filters, delete/restore,
 // edit locks, duplicate, bulk and CSV import.
@@ -173,6 +174,7 @@ async function staff(role: string): Promise<Who> {
       expiresAt: new Date(Date.now() + 3600000),
     },
   });
+  await confirmStaffFixture(ledger.db, userId);
   return { token, device, userId };
 }
 async function call(who: Who, path: string, method = 'GET', body?: unknown) {

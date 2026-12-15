@@ -21,6 +21,7 @@ import { PaymentService } from '../src/payments/payment-service';
 import { ReconciliationService } from '../src/reconciliation/reconciliation-service';
 import { topupKey } from '../src/reconciliation/collect';
 import { encryptPii, hashPii } from '../src/security/pii';
+import { confirmStaffFixture } from './confirmed-staff';
 
 // Daily Paystack reconciliation (Finance part 4, owner 2026-12-03): what is
 // matched, what is reported, who can act, and that applying a missing
@@ -177,6 +178,7 @@ async function person(role: string): Promise<Who> {
       expiresAt: new Date(Date.now() + 3600000),
     },
   });
+  await confirmStaffFixture(ledger.db, user.id);
   return { token, device, userId: user.id };
 }
 async function call(who: Who, path: string, body?: unknown) {

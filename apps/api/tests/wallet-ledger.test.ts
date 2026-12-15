@@ -15,6 +15,7 @@ import { BuyerStatsService } from '../src/buyers/buyer-stats';
 import { WalletFrozenError } from '../src/ledger/ledger-errors';
 import { topupKey } from '../src/reconciliation/collect';
 import { encryptPii, hashPii } from '../src/security/pii';
+import { confirmStaffFixture } from './confirmed-staff';
 
 // Finance › Wallets and ledger and one buyer's wallet (owner mockups,
 // 2026-12-03). Every journal gets a number and the balances after it in the
@@ -140,6 +141,7 @@ async function person(role: string): Promise<Who> {
       expiresAt: new Date(Date.now() + 3600000),
     },
   });
+  await confirmStaffFixture(ledger.db, user.id);
   return { token, device, userId: user.id };
 }
 

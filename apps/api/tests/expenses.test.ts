@@ -14,6 +14,7 @@ import { createApi } from '../src/app';
 import { LedgerService } from '../src/ledger/ledger-service';
 import { StaffActivityService } from '../src/staff-admin/staff-activity-service';
 import { encryptPii, hashPii } from '../src/security/pii';
+import { confirmStaffFixture } from './confirmed-staff';
 
 // Expenses (Finance part 2): who can do what, approval by someone else only,
 // exact retries, budgets, rules, receipts, and no wallet ledger effects.
@@ -91,6 +92,7 @@ async function person(role: string): Promise<Who> {
       expiresAt: new Date(Date.now() + 3600000),
     },
   });
+  await confirmStaffFixture(ledger.db, user.id);
   return { token, device, userId: user.id };
 }
 async function call(who: Who, path: string, body?: unknown) {

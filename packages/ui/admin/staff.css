@@ -275,3 +275,39 @@ fieldset.lv-staff-hubs label.lv-staff-hub-chip input {
   border-radius: var(--radius-control);
   background: var(--color-canvas);
 }
+
+@layer components {
+  /* Before the portal opens: confirm it's you, or set up two-step sign-in. */
+  .lv-staff-gate {
+    display: grid;
+    justify-items: center;
+    align-content: start;
+    gap: 24px;
+    min-height: 100dvh;
+    padding: 48px 16px;
+  }
+  .lv-staff-gate > section {
+    display: grid;
+    gap: 16px;
+    width: min(470px, 100%);
+    padding: 24px;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-card);
+    background: var(--color-surface);
+  }
+  .lv-staff-gate h1 {
+    margin: 0;
+    font-size: 24px;
+    line-height: 32px;
+    font-weight: 700;
+  }
+  .lv-staff-gate > section > p {
+    margin: 0;
+    color: var(--color-slate-600);
+  }
+  .lv-staff-confirm {
+    display: grid;
+    gap: 16px;
+    width: min(420px, 100%);
+  }
+}

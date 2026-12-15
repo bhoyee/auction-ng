@@ -9,6 +9,7 @@ import { LedgerService } from '../src/ledger/ledger-service';
 import { SupportService } from '../src/support/support-service';
 import { SupportTicketService } from '../src/support/support-ticket-service';
 import { encryptPii, hashPii } from '../src/security/pii';
+import { confirmStaffFixture } from './confirmed-staff';
 
 async function main() {
   const url = process.env.DATABASE_URL ?? '';
@@ -68,6 +69,7 @@ async function main() {
         expiresAt: new Date(Date.now() + 3600000),
       },
     });
+    await confirmStaffFixture(db, user.id);
     const identity = await auth.authenticate(token, device);
     return { token, device, id: user.id, email, identity };
   }

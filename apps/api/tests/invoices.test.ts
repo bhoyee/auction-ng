@@ -16,6 +16,7 @@ import { InvoiceService } from '../src/invoices/invoice-service';
 import { storageCaseCharge } from '../src/pickup/storage-collection';
 import { LedgerService } from '../src/ledger/ledger-service';
 import { encryptPii, hashPii } from '../src/security/pii';
+import { confirmStaffFixture } from './confirmed-staff';
 
 // Invoices: every role, refunds asked for by one person and approved by
 // another, exact wallet credits, PDFs and receipts.
@@ -122,6 +123,7 @@ async function person(role: string): Promise<Who> {
       expiresAt: new Date(Date.now() + 3600000),
     },
   });
+  await confirmStaffFixture(ledger.db, user.id);
   return { token, device, userId: user.id };
 }
 async function call(who: Who, path: string, body?: unknown) {

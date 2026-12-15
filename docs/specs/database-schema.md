@@ -30,7 +30,7 @@ Relations and constraints:
 
 - `account_security_challenges_attempts_check`: `CHECK (attempts >= 0 AND attempts <= 5)`
 - `account_security_challenges_pkey`: `PRIMARY KEY (id)`
-- `account_security_challenges_purpose_check`: `CHECK (purpose::text = ANY (ARRAY['enable'::character varying, 'disable'::character varying, 'rotate'::character varying, 'recovery'::character varying, 'change-password'::character varying, 'purchase-unlock'::character varying]::text[]))`
+- `account_security_challenges_purpose_check`: `CHECK (purpose::text = ANY (ARRAY['enable'::character varying, 'disable'::character varying, 'rotate'::character varying, 'recovery'::character varying, 'change-password'::character varying, 'purchase-unlock'::character varying, 'staff-confirm'::character varying]::text[]))`
 - `account_security_challenges_session_id_fkey`: `FOREIGN KEY (session_id) REFERENCES auth_sessions(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 - `account_security_challenges_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 
@@ -266,6 +266,9 @@ Indexes (including those backing primary/unique keys):
 | before_ciphertext | bytea                       | Yes      | —                 |
 | after_ciphertext  | bytea                       | Yes      | —                 |
 | created_at        | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP |
+| ip_masked         | character varying(48)       | Yes      | —                 |
+| country           | character varying(2)        | Yes      | —                 |
+| session_id        | uuid                        | Yes      | —                 |
 
 Relations and constraints:
 
@@ -3819,7 +3822,7 @@ Indexes (including those backing primary/unique keys):
 
 Relations and constraints:
 
-- `staff_activity_events_kind_check`: `CHECK (kind::text = ANY (ARRAY['withdrawal.review'::character varying, 'bid-cancellation.review'::character varying, 'support.open'::character varying, 'support.reply'::character varying, 'sale.completed'::character varying, 'workspace.changed'::character varying, 'bidding.paused'::character varying, 'bidding.resumed'::character varying, 'risk.flag'::character varying, 'email-group.review'::character varying, 'system.disk'::character varying, 'expense.review'::character varying, 'reconciliation.exceptions'::character varying, 'ledger.integrity'::character varying, 'refund.review'::character varying, 'withdrawal.failed'::character varying, 'payouts.low_balance'::character varying, 'reconciliation.failed'::character varying, 'reconciliation.weekly'::character varying, 'support.sla'::character varying]::text[]))`
+- `staff_activity_events_kind_check`: `CHECK (kind::text = ANY (ARRAY['withdrawal.review'::character varying, 'bid-cancellation.review'::character varying, 'support.open'::character varying, 'support.reply'::character varying, 'sale.completed'::character varying, 'workspace.changed'::character varying, 'bidding.paused'::character varying, 'bidding.resumed'::character varying, 'risk.flag'::character varying, 'email-group.review'::character varying, 'system.disk'::character varying, 'expense.review'::character varying, 'reconciliation.exceptions'::character varying, 'ledger.integrity'::character varying, 'refund.review'::character varying, 'withdrawal.failed'::character varying, 'payouts.low_balance'::character varying, 'reconciliation.failed'::character varying, 'reconciliation.weekly'::character varying, 'support.sla'::character varying, 'system.backup'::character varying]::text[]))`
 - `staff_activity_events_pkey`: `PRIMARY KEY (id)`
 - `staff_activity_events_source_key_key`: `UNIQUE (source_key)`
 
@@ -3846,6 +3849,7 @@ END), created_at, id) WHERE (processed_at IS NULL)`
 | failed_attempts        | integer                     | No       | 0                 |
 | locked_until           | timestamp(3) with time zone | Yes      | —                 |
 | password_changed_at    | timestamp(3) with time zone | Yes      | —                 |
+| two_step_due_at        | timestamp(3) with time zone | Yes      | —                 |
 
 Relations and constraints:
 
@@ -4010,16 +4014,19 @@ Indexes (including those backing primary/unique keys):
 
 ## staff_sign_ins
 
-| Column       | PostgreSQL type             | Nullable | Default |
-| ------------ | --------------------------- | -------- | ------- |
-| family_id    | uuid                        | No       | —       |
-| user_id      | uuid                        | No       | —       |
-| device_hash  | character varying(64)       | No       | —       |
-| device_label | character varying(80)       | No       | —       |
-| ip_masked    | character varying(48)       | No       | —       |
-| method       | character varying(16)       | No       | —       |
-| new_device   | boolean                     | No       | false   |
-| created_at   | timestamp(3) with time zone | No       | now()   |
+| Column          | PostgreSQL type             | Nullable | Default                   |
+| --------------- | --------------------------- | -------- | ------------------------- |
+| family_id       | uuid                        | No       | —                         |
+| user_id         | uuid                        | No       | —                         |
+| device_hash     | character varying(64)       | No       | —                         |
+| device_label    | character varying(80)       | No       | —                         |
+| ip_masked       | character varying(48)       | No       | —                         |
+| method          | character varying(16)       | No       | —                         |
+| new_device      | boolean                     | No       | false                     |
+| created_at      | timestamp(3) with time zone | No       | now()                     |
+| countries       | character varying(2)[]      | No       | '{}'::character varying[] |
+| attention       | character varying(16)[]     | No       | '{}'::character varying[] |
+| confirmed_until | timestamp(3) with time zone | Yes      | —                         |
 
 Relations and constraints:
 

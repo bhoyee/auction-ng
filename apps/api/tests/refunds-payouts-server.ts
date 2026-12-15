@@ -7,6 +7,7 @@ import { createApi } from '../src/app';
 import { LedgerService } from '../src/ledger/ledger-service';
 import { encryptPii, hashPii } from '../src/security/pii';
 import type { PaymentProvider } from '../src/payments/payment-provider';
+import { confirmStaffFixture } from './confirmed-staff';
 
 async function main() {
   const url = process.env.DATABASE_URL ?? '';
@@ -114,6 +115,7 @@ async function main() {
         expiresAt: new Date(Date.now() + 3600000),
       },
     });
+    await confirmStaffFixture(db, user.id);
     return { token, device, id: user.id, sessionId: session.id };
   }
   const admin = await person('Olumide Sanni', 'admin');

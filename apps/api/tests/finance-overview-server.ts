@@ -7,6 +7,7 @@ import { OverviewMaintenance } from '../src/staff-admin/overview-maintenance';
 import { encryptPii, hashPii } from '../src/security/pii';
 import { seedWalletDemo } from '../prisma/wallet-demo-seed';
 import { seedFinanceFixtures } from './finance-fixtures';
+import { confirmStaffFixture } from './confirmed-staff';
 
 async function main() {
   const url = process.env.DATABASE_URL ?? '';
@@ -56,6 +57,7 @@ async function main() {
         expiresAt: new Date(Date.now() + 3600000),
       },
     });
+    await confirmStaffFixture(db, user.id);
     return { token, device, id: user.id };
   }
   sessions.admin = await person('Olumide Sanni', 'admin');

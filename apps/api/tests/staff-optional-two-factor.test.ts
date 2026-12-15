@@ -307,7 +307,7 @@ it('allows admin and staff password-only sign-in before personal 2FA enrollment'
     const f = await account(role);
     expect(await security.status(f.identity)).toMatchObject({
       enabled: false,
-      mandatory: false,
+      mandatory: true,
     });
     expect(f.identity.permissions?.length).toBeGreaterThan(0);
   }
@@ -749,7 +749,7 @@ it('resends an invite with a new link and changes an invite email; set-up accoun
     await ledger.close();
   }
 });
-it('enables and disables only the signed-in account and enforces enrolled codes', async () => {
+it('enables only the signed-in account, enforces its codes and refuses to turn it off', async () => {
   const admin = await account(),
     other = await account('support');
   const start = await security.start(
@@ -773,7 +773,7 @@ it('enables and disables only the signed-in account and enforces enrolled codes'
   );
   expect(await security.status(other.identity)).toMatchObject({
     enabled: false,
-    mandatory: false,
+    mandatory: true,
   });
   await expect(admin.signIn()).rejects.toMatchObject({ status: 422 });
   await expect(
@@ -799,33 +799,15 @@ it('enables and disables only the signed-in account and enforces enrolled codes'
     randomUUID(),
   );
   const identity = await auth.authenticate(token.accessToken, admin.deviceId);
-  const disable = await security.start(
-    identity,
-    { purpose: 'disable', password: admin.password },
-    randomUUID(),
-  );
-  await security.verifyEmail(
-    identity,
-    { id: disable.id, code: inbox.get(admin.email) ?? '' },
-    randomUUID(),
-  );
-  clock += 30000;
-  await security.finish(
-    identity,
-    {
-      id: disable.id,
-      factor: {
-        method: 'authenticator',
-        code: totpCode(setup.secret, Math.floor(clock / 30000)),
-      },
-    },
-    randomUUID(),
-  );
-  const fresh = await admin.signIn();
-  expect(
-    (await auth.authenticate(fresh.accessToken, admin.deviceId)).user
-      .twoFactorEnabled,
-  ).toBe(false);
+  // Required for staff since 2026-12-15: change the authenticator instead.
+  await expect(
+    security.start(
+      identity,
+      { purpose: 'disable', password: admin.password },
+      randomUUID(),
+    ),
+  ).rejects.toMatchObject({ status: 403 });
+  await expect(admin.signIn()).rejects.toMatchObject({ status: 422 });
   expect(await security.status(other.identity)).toMatchObject({
     enabled: false,
   });

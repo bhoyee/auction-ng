@@ -14,6 +14,7 @@ import { LedgerService } from '../src/ledger/ledger-service';
 import { recalculateQueued } from '../src/batches/batch-recalc';
 import { purgeDeletedBatches } from '../src/batches/batch-deletion';
 import { encryptPii, hashPii } from '../src/security/pii';
+import { confirmStaffFixture } from './confirmed-staff';
 
 // Inventory batches API: every role, batch-required lots, cost shares, money
 // back, relists counted once, write-offs, attachments and suppliers.
@@ -118,6 +119,7 @@ async function staff(role: string): Promise<Who> {
       expiresAt: new Date(Date.now() + 3600000),
     },
   });
+  await confirmStaffFixture(ledger.db, id);
   return { token, device, userId: id };
 }
 async function call(who: Who, path: string, body?: unknown, method?: string) {

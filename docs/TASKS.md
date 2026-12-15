@@ -352,6 +352,8 @@ The admin is built in eight smaller tasks. Every one follows `docs/ADMIN_DESIGN.
 
 **Bid and Buy Now confirmation (2026-11-27):** password, email code and authenticator (when on) before bids, automatic limits, pre-bids and Buy Now, then 30 minutes free per sign-in and device; checked before any money is reserved. Wallet-funded and "your bid is live" emails. API tests cover every refusal, the 30-minute window, retries, devices, sign-out and simultaneous codes; browser test covers the website flow. **MONEY/BID CHANGE — needs human review.**
 
+**Staff access policy, part 1 of 4 (2026-12-15):** security audit done against context-based access, Zero Trust and session risk. Built: a policy check on every staff request, confirmation for sensitive actions, two-step sign-in required after 7 days, usual countries and hours per person, and address, country and session on audit entries. Next: 2) internal connections, 3) session risk scoring, 4) database protection.
+
 ### [ ] T21 — Private beta readiness
 
 **Depends on:** T18, T19, T20

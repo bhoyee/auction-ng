@@ -620,7 +620,7 @@ it('keeps enrolled staff protected and recovers only with password, email and an
     randomUUID(),
   );
   const identity = await auth.authenticate(tokens.accessToken, deviceId);
-  expect((await security.status(identity)).mandatory).toBe(false);
+  expect((await security.status(identity)).mandatory).toBe(true);
   const request = await security.start(
     identity,
     { purpose: 'recovery', password },

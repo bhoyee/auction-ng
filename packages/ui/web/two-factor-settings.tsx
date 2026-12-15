@@ -94,7 +94,11 @@ export function TwoFactorSettings({
     <ProfileSection
       id="two-factor"
       title="Two-factor authentication"
-      description="An extra check from your authenticator app protects your account and wallet."
+      description={
+        status?.mandatory
+          ? 'An extra check from your authenticator app protects your account.'
+          : 'An extra check from your authenticator app protects your account and wallet.'
+      }
       security
     >
       <BuyerStack>

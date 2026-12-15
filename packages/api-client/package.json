@@ -18,6 +18,7 @@
     "./staff-auth": "./src/staff-auth.ts",
     "./two-factor": "./src/two-factor.ts",
     "./purchase-unlock": "./src/purchase-unlock.ts",
+    "./staff-confirm": "./src/staff-confirm.ts",
     "./clock": "./src/clock.ts",
     "./wallet": "./src/wallet.ts",
     "./wallet-balance": "./src/wallet-balance.ts",

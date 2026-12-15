@@ -97,6 +97,9 @@ www.{$APEX_DOMAIN} {
 			import copies
 		}
 		header_up X-Client-IP {client_ip}
+		# The visitor's country, worked out by Cloudflare. Always overwritten,
+		# like the address; the staff access policy reads it.
+		header_up X-Client-Country {header.CF-IPCountry}
 		import wait_for_restart
 	}
 }

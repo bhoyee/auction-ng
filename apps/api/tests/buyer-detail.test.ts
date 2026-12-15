@@ -14,6 +14,7 @@ import { BuyerStatsService } from '../src/buyers/buyer-stats';
 import { LedgerService } from '../src/ledger/ledger-service';
 import { readEmailContent } from '../src/email/email-service';
 import { encryptPii, hashPii } from '../src/security/pii';
+import { confirmStaffFixture } from './confirmed-staff';
 
 // Buyer page (owner decisions 2026-12-01): header, cards, tabs, notes with
 // mentions, logged phone reveals, strikes with a reason and suspensions
@@ -108,6 +109,7 @@ async function person(role: string, name = `Test ${role}`): Promise<Who> {
       expiresAt: new Date(Date.now() + HOUR),
     },
   });
+  await confirmStaffFixture(ledger.db, user.id);
   return { token, device, userId: user.id, email, phone };
 }
 async function call(

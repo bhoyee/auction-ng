@@ -14,6 +14,7 @@ import {
   REPORT_CATEGORIES,
   seedReportHistory,
 } from '../prisma/report-history-seed';
+import { confirmStaffFixture } from './confirmed-staff';
 
 // Insights › Reports part 1 (2026-12-10): the Sales report reads the same
 // aggregates as the Overview, shows the owner's mockup numbers for the seeded
@@ -81,6 +82,7 @@ async function person(role: string): Promise<Who> {
       expiresAt: new Date(Date.now() + 3600000),
     },
   });
+  await confirmStaffFixture(ledger.db, user.id);
   return { token, device, userId: user.id };
 }
 const get = (who: Who, path: string) =>

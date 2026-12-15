@@ -4,7 +4,6 @@ import { mkdir } from 'node:fs/promises';
 // Two-step sign-in reminder (owner request 2026-12-11): calm, hidden for a
 // week when closed, gone once 2FA is on. Synthetic responses only.
 const buyerOrigin = process.env.BUYER_BROWSER_URL ?? 'http://localhost:3310';
-const staffOrigin = process.env.STAFF_BROWSER_URL ?? 'http://localhost:3301';
 const id = '12345678-1234-4234-8234-123456789012';
 const shots = 'docs/design/two-factor-reminder';
 
@@ -114,30 +113,4 @@ test('buyer with two-step sign-in on sees no reminder', async ({ page }) => {
   await expect(
     page.getByRole('complementary', { name: 'Two-step sign-in reminder' }),
   ).toHaveCount(0);
-});
-
-test('staff reminder opens Account security and goes once 2FA is on', async ({
-  page,
-}) => {
-  const enabled = { value: false };
-  await mockApi(page, 'admin', enabled);
-  await page.goto(staffOrigin + '/');
-  const reminder = page.getByRole('complementary', {
-    name: 'Two-step sign-in reminder',
-  });
-  await expect(reminder).toBeVisible({ timeout: 60_000 });
-  await mkdir(shots, { recursive: true });
-  for (const width of [360, 768, 1280]) {
-    await page.setViewportSize({ width, height: 900 });
-    await page.screenshot({ path: `${shots}/staff-${width}.png` });
-  }
-  await reminder
-    .getByRole('button', { name: 'Turn on two-step sign-in' })
-    .click();
-  const security = page.getByRole('dialog', { name: 'Account security' });
-  await expect(security).toBeVisible();
-  // Pretend setup finished, then close: the status is read again.
-  enabled.value = true;
-  await security.getByRole('button', { name: /close/i }).first().click();
-  await expect(reminder).toBeHidden();
 });

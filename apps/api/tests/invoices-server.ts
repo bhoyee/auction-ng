@@ -4,6 +4,7 @@ import { calculateInvoiceLine } from '@auction-ng/shared';
 import { createApi } from '../src/app';
 import { LedgerService } from '../src/ledger/ledger-service';
 import { encryptPii, hashPii } from '../src/security/pii';
+import { confirmStaffFixture } from './confirmed-staff';
 
 const buyers = [
   ['Chiamaka Obi', '+2348035558841'],
@@ -79,6 +80,7 @@ async function main() {
         expiresAt: new Date(Date.now() + 3600000),
       },
     });
+    await confirmStaffFixture(db, user.id);
     return { token, device, id: user.id };
   }
   sessions.admin = await person('Olumide Sanni', 'admin');

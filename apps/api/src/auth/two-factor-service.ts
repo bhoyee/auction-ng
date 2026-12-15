@@ -25,6 +25,7 @@ import type { AuthService, AuthIdentity } from './auth-service';
 import { newTotpSecret, verifyStaffPassword, verifyTotp } from './staff-crypto';
 import { consumeTwoFactor, factorError } from './two-factor-proof';
 import { encryptPii, decryptPii, hashPii } from '../security/pii';
+import { confirmStaffSignIn } from '../policy/staff-confirmation';
 
 type Tx = Prisma.TransactionClient;
 const payloadSchema = z
@@ -51,7 +52,8 @@ export class TwoFactorService {
     });
     return securityStatusSchema.parse({
       enabled: user.authenticatorEnabled,
-      mandatory: false,
+      // Staff need it after their first week (owner, 2026-12-15).
+      mandatory: user.role !== 'buyer',
       recoveryCodesRemaining: await this.auth.db.authRecoveryCode.count({
         where: { userId: user.id, usedAt: null },
       }),
@@ -103,6 +105,10 @@ export class TwoFactorService {
       const user = await this.lock(tx, identity);
       if (passwordHash(user) !== encoded) throw new UnauthorizedException();
       const enabled = user.authenticatorEnabled;
+      if (value.purpose === 'disable' && user.role !== 'buyer')
+        throw new ForbiddenException(
+          'Two-step sign-in is required for staff. Change your authenticator instead.',
+        );
       if (
         value.purpose !== 'change-password' &&
         (value.purpose === 'enable') === enabled
@@ -148,7 +154,7 @@ export class TwoFactorService {
     });
     if (
       !row ||
-      row.purpose === 'purchase-unlock' ||
+      ['purchase-unlock', 'staff-confirm'].includes(row.purpose) ||
       row.consumedAt ||
       row.expiresAt.getTime() <= this.auth.time() ||
       row.attempts >= 5
@@ -320,6 +326,9 @@ export class TwoFactorService {
         identity.sessionId,
         version,
       );
+      // Password, email and authenticator were all just checked.
+      if (user.role !== 'buyer')
+        await confirmStaffSignIn(tx, identity.sessionId, this.auth.time());
       await tx.auditLog.create({
         data: {
           actorId: user.id,

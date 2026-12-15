@@ -11,7 +11,7 @@ import { Gavel, Package, ScanLine } from '@auction-ng/ui/web/icons';
 import { Toast } from '@auction-ng/ui/web/toast';
 import { StaffAccountSecurity } from './staff-account-security';
 import { StaffInactivity } from './staff-inactivity';
-import { StaffTwoFactorReminder } from './staff-two-factor-reminder';
+import { StaffAccessGate } from './staff-access-gate';
 import { Dialog } from '@auction-ng/ui/web/dialog';
 import { StaffMessage } from '@auction-ng/ui/web/staff-dashboard-view';
 import { StaffRecovery } from './staff-recovery';
@@ -382,38 +382,43 @@ function Workspace({ pickupOnly }: { pickupOnly: boolean }) {
   return (
     <>
       {error && <StaffMessage>{error}</StaffMessage>}
-      {pickupOnly ? (
-        <PickupWorkspace
-          session={session}
-          deviceId={device}
-          online={online}
-          onSignOut={() => void signOut()}
-        />
-      ) : (
-        <AdminDashboard
-          key={session.user.id}
-          apiUrl={apiUrl}
-          session={session}
-          deviceId={device}
-          online={online}
-          onSession={setSession}
-          onUnauthorized={(token: string) => {
-            void renew(token, true);
-          }}
-          onSignOut={() => void signOut()}
-          onSecurity={() => setSecurity(true)}
-          notice={
-            <StaffTwoFactorReminder
+      <StaffAccessGate
+        key={session.user.id}
+        apiUrl={apiUrl}
+        accessToken={session.accessToken}
+        deviceId={device}
+        securityOpen={security}
+        onSetUp={() => setSecurity(true)}
+        onSignOut={() => void signOut()}
+      >
+        {(notice) =>
+          pickupOnly ? (
+            <>
+              {notice}
+              <PickupWorkspace
+                session={session}
+                deviceId={device}
+                online={online}
+                onSignOut={() => void signOut()}
+              />
+            </>
+          ) : (
+            <AdminDashboard
               apiUrl={apiUrl}
-              accessToken={session.accessToken}
+              session={session}
               deviceId={device}
-              userId={session.user.id}
-              securityOpen={security}
-              onSetUp={() => setSecurity(true)}
+              online={online}
+              onSession={setSession}
+              onUnauthorized={(token: string) => {
+                void renew(token, true);
+              }}
+              onSignOut={() => void signOut()}
+              onSecurity={() => setSecurity(true)}
+              notice={notice}
             />
-          }
-        />
-      )}
+          )
+        }
+      </StaffAccessGate>
       <StaffInactivity
         apiUrl={apiUrl}
         accessToken={session.accessToken}
