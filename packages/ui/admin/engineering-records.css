@@ -1,0 +1,130 @@
+/* Engineering › System logs and Database backups (2026-12-15). Cards, panels
+   and pills come from system-health.css. */
+.lv-eng-loading {
+  display: grid;
+  gap: 12px;
+}
+.lv-eng-loading > div {
+  height: 64px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+}
+.lv-eng-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.5fr);
+  gap: 12px;
+}
+.lv-eng-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+.lv-eng-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.lv-eng-table th,
+.lv-eng-table td {
+  padding: 12px;
+  border-bottom: 1px solid var(--color-line);
+  text-align: left;
+  vertical-align: top;
+}
+.lv-eng-table th {
+  color: var(--color-slate-600);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.lv-eng-table td {
+  color: var(--color-ink);
+}
+.lv-eng-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.lv-eng-table small {
+  display: block;
+  margin-top: 2px;
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
+.lv-eng-wide {
+  width: 50%;
+}
+.lv-eng-message {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.lv-eng-message summary {
+  min-height: 24px;
+  cursor: pointer;
+}
+.lv-eng-message summary:focus-visible {
+  outline: 2px solid var(--color-indigo-700);
+  outline-offset: 2px;
+}
+.lv-eng-message pre {
+  margin: 8px 0 0;
+  padding: 12px;
+  border-radius: var(--radius-control);
+  background: var(--color-canvas);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre-wrap;
+}
+.lv-eng-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--color-slate-600);
+  font-size: 14px;
+}
+
+@media (max-width: 900px) {
+  .lv-eng-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* Each row becomes a labelled block, so nothing scrolls sideways. */
+  .lv-eng-table,
+  .lv-eng-table tbody,
+  .lv-eng-table tr,
+  .lv-eng-table td {
+    display: block;
+    width: auto;
+  }
+  .lv-eng-table thead {
+    display: none;
+  }
+  .lv-eng-table tbody tr {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--color-line);
+  }
+  .lv-eng-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .lv-eng-table td {
+    padding: 4px 0;
+    border-bottom: 0;
+  }
+  .lv-eng-table td[data-label] {
+    display: grid;
+    grid-template-columns: 120px minmax(0, 1fr);
+    justify-items: start;
+    gap: 0 8px;
+  }
+  .lv-eng-table td[data-label]::before {
+    content: attr(data-label);
+    color: var(--color-slate-600);
+    font-size: 13px;
+  }
+  .lv-eng-table td[data-label] > small {
+    grid-column: 2;
+  }
+  .lv-eng-message summary {
+    min-height: 44px;
+  }
+}

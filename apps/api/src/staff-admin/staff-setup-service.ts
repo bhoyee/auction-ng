@@ -489,6 +489,8 @@ export class StaffSetupService {
       support: 'support.manage',
       reports: 'reports.view',
       'system-health': 'system.view',
+      'system-logs': 'system.view',
+      'database-backups': 'system.view',
       finance: 'finance.read',
       staff: 'staff.manage',
       audit: 'audit.read',

@@ -419,3 +419,5 @@ Saved-search alerts (2026-11-28, search & retention step 3): in-app alert per sa
 Ending-soon reminders (2026-11-28, search & retention step 5): bell notice per watched item not bid on about an hour before it ends, one phone notification and one combined email per check, Watchlist switch to turn them off. Tests in apps/api/tests/watch-ending.test.ts, native-push.test.ts and buyers.test.ts. Step 4 (guest email alerts) parked.
 
 Mobile app 1.1.0 (2026-11-28): recent searches, save search, no-results card, Saved searches screen, Watchlist reminder switch and Account badge in the app. Tests in tests/native-mobile-search.test.ts; Android/iOS bundle export passes. APK built from main after merge.
+
+Engineering logs and backups (2026-12-15): System logs and Database backups pages, the server collector and the daily backup alert. Tested by `tests/ops-collector.test.ts` (the real script against a stand-in Docker), `apps/api/tests/engineering-records.test.ts` and `tests/e2e/staff-engineering-records.spec.ts`; screenshots in `docs/design/admin-engineering-records/`. Mobile logs follows once a read-only Sentry token exists.

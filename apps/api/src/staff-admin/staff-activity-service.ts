@@ -31,6 +31,7 @@ import {
   readServerDisk,
   type ReadDisk,
 } from '../alerts/disk-check';
+import { backupMessage, backupProblemOf } from '../engineering/backup-check';
 type Tx = Prisma.TransactionClient;
 export const staffNoticeMessageSchema = z
   .object({
@@ -495,6 +496,13 @@ export class StaffActivityService {
         permission: 'staff.manage',
         message: diskMessage(await this.readDisk()),
       };
+    // Database backups (2026-12-15): whoever can open Engineering.
+    if (kind === 'system.backup') {
+      const problem = backupProblemOf(id);
+      return problem
+        ? { permission: 'system.view', message: backupMessage(problem) }
+        : undefined;
+    }
     // Fraud and risk (2026-11-30): every admin hears about a high-risk flag
     // straight away, with what the system already did about it.
     if (kind === 'risk.flag') {

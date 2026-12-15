@@ -79,6 +79,8 @@ import type { PickupVisit } from '@auction-ng/shared/pickup-visit-schemas';
 import { SupportArea } from './support/support-area';
 import { ReportsArea } from './reports/reports-area';
 import { SystemHealthPage } from './system-health';
+import { SystemLogsPage } from './system-logs';
+import { DatabaseBackupsPage } from './database-backups';
 import { StaffNotificationBell } from '@auction-ng/ui/web/staff-notification-bell';
 import { connectStaffActivity } from '@auction-ng/api-client/staff-admin';
 import { WalletControlsSettings } from './wallet-controls';
@@ -250,6 +252,9 @@ const descriptions: Record<StaffSection, string> = {
   reports: 'Reports with filters, comparisons and exports.',
   'system-health':
     'Live status of the services, queues and server behind GiddyDeal.',
+  'system-logs': 'Warnings and errors from every service, last 7 days.',
+  'database-backups':
+    'When the database was last backed up, tested and copied off the server.',
   invoices: 'What buyers paid, refunds and pickups.',
   batches: 'Stock you bought, what it cost and how much has come back.',
   overview: 'A clear view of today’s auctions, sales and warehouse work.',
@@ -1125,8 +1130,10 @@ export function AdminDashboard({
         section !== 'support' &&
         // Each report has its own heading (2026-12-10).
         section !== 'reports' &&
-        // System health has its own heading with a Refresh button.
+        // Engineering pages have their own headings with a Refresh button.
         section !== 'system-health' &&
+        section !== 'system-logs' &&
+        section !== 'database-backups' &&
         // Wallets and ledger, the wallet page, Refunds and payouts and
         // Reconciliation have their own headings.
         !(
@@ -1462,6 +1469,20 @@ export function AdminDashboard({
         )}
       {section === 'system-health' && can('system.view') && (
         <SystemHealthPage
+          key={owner}
+          credentials={credentials}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
+      {section === 'system-logs' && can('system.view') && (
+        <SystemLogsPage
+          key={owner}
+          credentials={credentials}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
+      {section === 'database-backups' && can('system.view') && (
+        <DatabaseBackupsPage
           key={owner}
           credentials={credentials}
           onUnauthorized={onUnauthorized}

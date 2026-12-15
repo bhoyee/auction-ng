@@ -111,4 +111,6 @@ export {
   Cpu,
   HeartPulse,
   Gauge,
+  DatabaseBackup,
+  FileWarning,
 } from 'lucide-react';
