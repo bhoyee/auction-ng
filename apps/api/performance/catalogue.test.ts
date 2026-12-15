@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { createApi } from '../src/app';
+import { listenToQueries } from '../src/database/client';
 import { CatalogueService } from '../src/catalogue/catalogue-service';
 import { createCatalogueClient } from '../../../packages/api-client/src/catalogue';
 
@@ -22,7 +23,7 @@ beforeAll(async () => {
   await app.listen(0, '127.0.0.1');
   baseUrl = await app.getUrl();
   service = app.get(CatalogueService);
-  service.db.$on('query', (event) => queries.push(event.query));
+  listenToQueries(service.db, (query) => queries.push(query));
   await service.db.category.create({
     data: {
       id: categoryId,
