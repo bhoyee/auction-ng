@@ -130,6 +130,44 @@ describe('System logs', () => {
     expect(new Set(seen).size).toBe(120);
   });
 
+  it('pages across a month and reads only the days a page needs', async () => {
+    writeStatus();
+    for (let day = 0; day < 30; day++)
+      writeLogs(
+        ago(day * 24).slice(0, 10),
+        Array.from({ length: 10 }, (_, i) =>
+          log({
+            message: day === 29 && i === 0 ? 'Rare problem' : `Day ${day}`,
+            lastAt: ago(day * 24 + i / 100),
+          }),
+        ),
+      );
+    let opened = 0;
+    class Counting extends OpsReports {
+      override async *logDays(from: string, to?: string) {
+        for await (const day of super.logDays(from, to)) {
+          opened++;
+          yield day;
+        }
+      }
+    }
+    const s = new EngineeringService(new Counting(dir), () => NOW);
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    do {
+      opened = 0;
+      const page = await s.systemLogs({ period: '720', cursor });
+      expect(opened).toBeLessThanOrEqual(7);
+      seen.push(...page.items.map((i) => i.id));
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
+    expect(seen).toHaveLength(300);
+    expect(new Set(seen).size).toBe(300);
+    const rare = { period: '720', search: 'rare' };
+    expect((await s.systemLogs(rare)).items).toHaveLength(1);
+    expect((await s.systemLogs({ ...rare, period: '168' })).items).toEqual([]);
+  });
+
   it('refuses unknown filters, big pages and made-up cursors', async () => {
     writeStatus();
     for (const query of [

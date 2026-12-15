@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   databaseBackupSchema,
   scrubText,
+  systemLogKeepDays,
   systemLogEntrySchema,
   type DatabaseBackup,
   type SystemLogEntry,
@@ -38,6 +39,10 @@ const statusSchema = z.object({
 });
 export type OpsStatus = z.infer<typeof statusSchema>;
 
+/** Files are named by the day in Lagos, UTC+1 all year. */
+const lagosDay = (iso: string) =>
+  new Date(Date.parse(iso) + 3_600_000).toISOString().slice(0, 10);
+
 type CachedDay = { version: string; entries: Promise<SystemLogEntry[]> };
 
 export class OpsReports {
@@ -57,22 +62,35 @@ export class OpsReports {
     }
   }
 
-  /** Every kept entry, newest first. Unchanged days stay in memory. */
-  async logs(): Promise<SystemLogEntry[]> {
-    if (!this.folder) return [];
+  /**
+   * Kept entries one day at a time, newest first, so a reader can stop early:
+   * a month is never loaded to show one page. Unchanged days stay in memory.
+   */
+  async *logDays(
+    from: string,
+    to?: string,
+  ): AsyncGenerator<readonly SystemLogEntry[]> {
+    if (!this.folder) return;
     const folder = join(this.folder, 'logs');
     const names = (await readdir(folder).catch(() => [] as string[]))
       .filter((name) => /^\d{4}-\d\d-\d\d\.jsonl$/.test(name))
       .sort()
       .reverse()
-      .slice(0, 8);
+      // The oldest day can still be there until the next clean-up.
+      .slice(0, systemLogKeepDays + 1);
     for (const name of this.days.keys())
       if (!names.includes(name)) this.days.delete(name);
-    const days = await Promise.all(
-      names.map((name) => this.day(folder, name).catch(() => [])),
-    );
+    const first = lagosDay(from);
+    const last = to && lagosDay(to);
     // Days never overlap, and each is already newest first.
-    return days.flat();
+    for (const name of names) {
+      const day = name.slice(0, 10);
+      if (last && day > last) continue;
+      if (day < first) return;
+      yield await this.day(folder, name).catch(() => []);
+      // Searching many days must not hold up bids either.
+      await yieldToBids();
+    }
   }
 
   private async day(folder: string, name: string) {

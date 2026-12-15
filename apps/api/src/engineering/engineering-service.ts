@@ -6,6 +6,7 @@ import {
   systemLogPageSchema,
   systemLogQuerySchema,
   type DatabaseBackupPage,
+  type SystemLogEntry,
   type SystemLogPage,
 } from '@auction-ng/shared';
 import { findBackupProblems } from './backup-check';
@@ -58,22 +59,27 @@ export class EngineeringService {
   async systemLogs(input: unknown): Promise<SystemLogPage> {
     const q = parse(systemLogQuerySchema, input);
     const after = q.cursor ? decode(logCursorSchema, q.cursor) : undefined;
-    const [status, all] = await Promise.all([
-      this.reports.status(),
-      this.reports.logs(),
-    ]);
+    const status = await this.reports.status();
     const since = new Date(
       this.now() - Number(q.period) * HOUR_MS,
     ).toISOString();
     const search = q.search?.toLocaleLowerCase('en-NG');
-    const matches = all.filter(
-      (e) =>
-        e.lastAt >= since &&
-        (!q.service || e.service === q.service) &&
-        (!q.level || e.level === q.level) &&
-        (!search || e.message.toLocaleLowerCase('en-NG').includes(search)) &&
-        (!after || newestFirst(after, e) < 0),
-    );
+    const matches: SystemLogEntry[] = [];
+    for await (const day of this.reports.logDays(since, after?.lastAt)) {
+      matches.push(
+        ...day.filter(
+          (e) =>
+            e.lastAt >= since &&
+            (!q.service || e.service === q.service) &&
+            (!q.level || e.level === q.level) &&
+            (!search ||
+              e.message.toLocaleLowerCase('en-NG').includes(search)) &&
+            (!after || newestFirst(after, e) < 0),
+        ),
+      );
+      // One more than a page is enough to know there is an older one.
+      if (matches.length > q.limit) break;
+    }
     const items = matches.slice(0, q.limit);
     const last = items.at(-1);
     return systemLogPageSchema.parse({

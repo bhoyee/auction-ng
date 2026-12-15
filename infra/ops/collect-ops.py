@@ -30,7 +30,7 @@ READER_GID = int(os.environ.get("OPS_READER_GID", "1000"))
 DOCKER = json.loads(os.environ.get("OPS_DOCKER", '["docker"]'))
 SYSTEMCTL = json.loads(os.environ.get("OPS_SYSTEMCTL", '["systemctl"]'))
 
-KEEP_DAYS = 7
+KEEP_DAYS = 30  # as systemLogKeepDays in packages/shared
 MAX_ENTRIES = 300  # different messages per service per day
 MAX_MESSAGE = 800
 MAX_STACK_LINES = 8

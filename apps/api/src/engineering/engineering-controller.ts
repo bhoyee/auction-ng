@@ -65,7 +65,7 @@ export class EngineeringController {
   @Get('system-logs')
   @ApiOperation({
     summary:
-      'Warnings and errors from every service over the last 7 days, newest first, repeats grouped per day. Personal data and secrets are masked. Cursor pages, max 50.',
+      'Warnings and errors from every service over the last 30 days, newest first, repeats grouped per day. Personal data and secrets are masked. Cursor pages, max 50.',
   })
   @ApiQuery({ name: 'service', required: false, enum: systemLogServices })
   @ApiQuery({ name: 'level', required: false, enum: systemLogLevels })
