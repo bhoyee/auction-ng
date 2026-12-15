@@ -5,6 +5,7 @@ import { overviewRange, type OverviewResponse } from '@auction-ng/shared';
 import { ApiError } from '@auction-ng/api-client/auth';
 import { createStaffAdminClient } from '@auction-ng/api-client/staff-admin';
 import { createRefundsPayoutsClient } from '@auction-ng/api-client/refunds-payouts';
+import { oneAtATime } from '../lib/one-at-a-time';
 
 const REFRESH_EVENTS = ['giddydeal:staff-refresh', 'focus', 'online'] as const;
 /** Sent by Refunds and payouts after every approve, reject or other action. */
@@ -44,9 +45,9 @@ export function NavCounts({
       accessToken,
       deviceId,
     });
-    const read = () => {
+    const read = oneAtATime(async () => {
       if (document.hidden || !navigator.onLine) return;
-      client
+      await client
         .list({ limit: 1 })
         .then((page) => {
           if (active) setWaiting(page.counts.waiting);
@@ -55,8 +56,8 @@ export function NavCounts({
           if (cause instanceof ApiError && cause.status === 401)
             window.dispatchEvent(new Event('giddydeal:staff-unauthorized'));
         });
-    };
-    read();
+    });
+    void read();
     const timer = setInterval(read, 60000);
     const events = [...REFRESH_EVENTS, QUEUE_CHANGED_EVENT];
     for (const event of events) window.addEventListener(event, read);
@@ -70,9 +71,9 @@ export function NavCounts({
     if (!enabled) return;
     let active = true;
     const client = createStaffAdminClient(apiUrl, { accessToken, deviceId });
-    const read = () => {
+    const read = oneAtATime(async () => {
       if (document.hidden || !navigator.onLine) return;
-      client
+      await client
         .overviewWidget('attention', {
           ...overviewRange('30'),
           compare: 'none',
@@ -89,8 +90,8 @@ export function NavCounts({
           if (cause instanceof ApiError && cause.status === 401)
             window.dispatchEvent(new Event('giddydeal:staff-unauthorized'));
         });
-    };
-    read();
+    });
+    void read();
     const timer = setInterval(read, 60000);
     for (const event of REFRESH_EVENTS) window.addEventListener(event, read);
     return () => {
