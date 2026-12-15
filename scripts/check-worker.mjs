@@ -15,8 +15,8 @@ const queue = new Queue('auction-ng-skeleton', {
   connection: {
     host: url.hostname,
     port: Number(url.port || 6379),
-    username: url.username || undefined,
-    password: url.password || undefined,
+    username: decodeURIComponent(url.username) || undefined,
+    password: decodeURIComponent(url.password) || undefined,
     db: Number(url.pathname.slice(1) || 0),
     maxRetriesPerRequest: 1,
     ...(url.protocol === 'rediss:' ? { tls: {} } : {}),
@@ -28,8 +28,8 @@ const searchQueue = process.env.SEARCH_SYNC_TOKEN
       connection: {
         host: url.hostname,
         port: Number(url.port || 6379),
-        username: url.username || undefined,
-        password: url.password || undefined,
+        username: decodeURIComponent(url.username) || undefined,
+        password: decodeURIComponent(url.password) || undefined,
         db: Number(url.pathname.slice(1) || 0),
         maxRetriesPerRequest: 1,
         ...(url.protocol === 'rediss:' ? { tls: {} } : {}),
@@ -43,8 +43,8 @@ const bidQueue =
         connection: {
           host: url.hostname,
           port: Number(url.port || 6379),
-          username: url.username || undefined,
-          password: url.password || undefined,
+          username: decodeURIComponent(url.username) || undefined,
+          password: decodeURIComponent(url.password) || undefined,
           db: Number(url.pathname.slice(1) || 0),
           maxRetriesPerRequest: 1,
           ...(url.protocol === 'rediss:' ? { tls: {} } : {}),

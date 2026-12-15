@@ -147,11 +147,13 @@ rollout() {
   docker stop -t 30 "${old[@]}" >/dev/null
   docker rm "${old[@]}" >/dev/null
 }
-for service in api realtime web admin; do
+rollout api
+# The worker serves no one directly; a plain restart is enough. It follows the
+# API at once because the two must agree on how private calls are signed.
+"${C[@]}" up -d --no-build --no-deps --wait worker
+for service in realtime web admin; do
   rollout "$service"
 done
-# The worker serves no one directly; a plain restart is enough.
-"${C[@]}" up -d --no-build --no-deps --wait worker
 "${C[@]}" up -d --no-build --wait --remove-orphans
 
 # Caddy mounts infra/Caddyfile as a single file. The checkout above replaces

@@ -38,7 +38,9 @@ Redis holds live bids and had no password. It only listens on the private Docker
 
 `REDIS_PASSWORD` is used by the API, live prices and the worker. It is turned on in two releases, because Redis starts before the apps in a deploy and a one-step change would cut off the running ones:
 
+Set `REDIS_PASSWORD` in the server's `.env.production` before release A is merged (`openssl rand -hex 32`; done on the live server 2026-12-15). Without it every `docker compose` command stops, including the nightly backup.
+
 1. **Release A:** the apps sign in as `default` with the password. An open Redis accepts any password for that user, so nothing changes yet.
-2. **Release B:** Redis requires the password.
+2. **Release B:** Redis requires the password. Its health check and `infra/backup/backup.sh` must sign in too.
 
 The plain `Bearer` key is accepted until release B for the same reason: the API is updated some minutes before the worker, and bids must keep saving in between.

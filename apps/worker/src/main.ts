@@ -32,8 +32,8 @@ async function main() {
   const connection = {
     host: url.hostname,
     port: Number(url.port || 6379),
-    username: url.username || undefined,
-    password: url.password || undefined,
+    username: decodeURIComponent(url.username) || undefined,
+    password: decodeURIComponent(url.password) || undefined,
     db: Number(url.pathname.slice(1) || 0),
     ...(url.protocol === 'rediss:' ? { tls: {} } : {}),
   };
@@ -150,8 +150,8 @@ async function main() {
       connection: {
         host: url.hostname,
         port: Number(url.port || 6379),
-        username: url.username || undefined,
-        password: url.password || undefined,
+        username: decodeURIComponent(url.username) || undefined,
+        password: decodeURIComponent(url.password) || undefined,
         db: Number(url.pathname.slice(1) || 0),
         ...(url.protocol === 'rediss:' ? { tls: {} } : {}),
       },

@@ -30,6 +30,12 @@ const same = (expected: string, actual: string) => {
   return a.length === b.length && timingSafeEqual(a, b);
 };
 
+const keepMs = serviceKeyRules.maxAgeMs + serviceKeyRules.maxAheadMs;
+const sinceNow = () => {
+  const start = performance.now();
+  return () => performance.now() - start;
+};
+
 /**
  * Remembers used signatures until they expire. It is kept in memory so the bid
  * path gains no new dependency; keys made before this process started are
@@ -37,7 +43,11 @@ const same = (expected: string, actual: string) => {
  */
 export class UsedServiceKeys {
   private readonly used = new Map<string, number>();
-  constructor(readonly startedAt = Date.now()) {}
+  /** Uptime comes from a clock that corrections to the time never move. */
+  constructor(
+    private readonly startedAt = Date.now(),
+    private readonly uptime: () => number = sinceNow(),
+  ) {}
 
   get size() {
     return this.used.size;
@@ -45,7 +55,10 @@ export class UsedServiceKeys {
 
   accept(nonce: string, issuedAt: number, now = Date.now()) {
     if (
-      issuedAt < this.startedAt - serviceKeyRules.maxAheadMs ||
+      // Only while a key from before the start could still be young enough: a
+      // server clock set back later must not stop every job.
+      (this.uptime() < keepMs &&
+        issuedAt < this.startedAt - serviceKeyRules.maxAheadMs) ||
       issuedAt < now - serviceKeyRules.maxAgeMs ||
       issuedAt > now + serviceKeyRules.maxAheadMs
     )
@@ -56,10 +69,7 @@ export class UsedServiceKeys {
       this.used.delete(key);
     }
     if (this.used.has(nonce)) return false;
-    this.used.set(
-      nonce,
-      now + serviceKeyRules.maxAgeMs + serviceKeyRules.maxAheadMs,
-    );
+    this.used.set(nonce, now + keepMs);
     return true;
   }
 }

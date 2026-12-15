@@ -100,6 +100,19 @@ it('refuses forged, damaged and missing keys, and an unset or short secret', asy
   await expect(serviceAuthorization('short', path)).rejects.toThrow('32');
 });
 
+it('keeps working when the server clock is set back after a start', async () => {
+  const now = Date.now();
+  const key = await serviceAuthorization(secret, path, '', now);
+  const startedFast = now + 600_000;
+  expect(
+    await internalCallAllowed(
+      call(key),
+      secret,
+      new UsedServiceKeys(startedFast, () => 70_000),
+    ),
+  ).toBe(true);
+});
+
 it('forgets used keys once they have expired', () => {
   const start = Date.now();
   const used = new UsedServiceKeys(start);
