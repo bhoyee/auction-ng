@@ -312,6 +312,18 @@
 .lv-sh-table th:first-child {
   text-align: left;
 }
+.lv-sh-table + p {
+  margin: 12px 0 0;
+}
+.lv-sh-table .lv-sh-job {
+  text-align: left;
+}
+.lv-sh-table small {
+  display: block;
+  margin-top: 4px;
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
 .lv-sh-table thead th {
   color: var(--color-slate-600);
   font-size: 13px;
@@ -324,15 +336,6 @@
 .lv-sh-table tbody tr:last-child th,
 .lv-sh-table tbody tr:last-child td {
   border-bottom: 0;
-}
-.lv-sh-table td.lv-sh-warn {
-  background: color-mix(
-    in srgb,
-    var(--color-danfo-400) 25%,
-    var(--color-surface)
-  );
-  color: var(--color-ink);
-  font-weight: 700;
 }
 
 @media (max-width: 480px) {
