@@ -24,6 +24,7 @@ import {
   AdminAlertService,
   ALERT_MAX_ATTEMPTS,
 } from '../src/alerts/admin-alert-service';
+import { StaffPolicyService } from '../src/policy/staff-policy-service';
 let ledger: LedgerService, activity: StaffActivityService;
 const priorRedis = process.env.REDIS_URL;
 beforeAll(() => {
@@ -377,6 +378,8 @@ it('protects the typed HTTP inbox and strictly validates read requests', async (
     mode: 'local',
     emailProvider: { async sendCode() {} },
   });
+  // The substituted identity has no real session for the staff policy to read.
+  vi.spyOn(app.get(StaffPolicyService), 'enforce').mockResolvedValue();
   vi.spyOn(app.get(AuthService), 'authenticate').mockImplementation(
     async (token) => {
       if (token === 'synthetic-staff') return staff.who;

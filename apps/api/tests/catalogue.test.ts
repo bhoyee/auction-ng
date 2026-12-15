@@ -10,6 +10,7 @@ import { createCatalogueClient } from '../../../packages/api-client/src/catalogu
 import { createAuthClient } from '../../../packages/api-client/src/auth';
 import { type CreateLotInput, type ImageUploadInput } from '@auction-ng/shared';
 import { decryptPii, encryptPii, hashPii } from '../src/security/pii';
+import { StaffPolicyService } from '../src/policy/staff-policy-service';
 it('returns the configured public warehouse address on lot details', async () => {
   const id = publicIds[0];
   if (!id) throw new Error('Public lot fixture missing.');
@@ -612,6 +613,8 @@ it('enforces HTTP roles without enabling staff email login, and documents every 
     createCatalogueClient(baseUrl).createDraft(input()),
   ).rejects.toMatchObject({ status: 401 });
   // Only this test substitutes a verified identity; there is no runtime staff bypass.
+  // The substituted identity has no real session for the staff policy to read.
+  vi.spyOn(app.get(StaffPolicyService), 'enforce').mockResolvedValue();
   const identity = vi
     .spyOn(app.get(AuthService), 'authenticate')
     .mockResolvedValue({

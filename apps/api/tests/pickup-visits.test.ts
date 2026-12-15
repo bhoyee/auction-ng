@@ -14,6 +14,7 @@ import {
   collectionHistoryInputSchema,
 } from '@auction-ng/shared';
 import { createPickupVisitClient } from '../../../packages/api-client/src/pickup-visits';
+import { StaffPolicyService } from '../src/policy/staff-policy-service';
 let ledger: LedgerService,
   service: VisitService,
   staff: string,
@@ -506,6 +507,8 @@ it('protects HTTP roles, strictly validates requests and keeps QR secrets out of
         process.env.LEDGER_TEST_DATABASE_URL,
       mode: 'local',
     });
+  // The substituted identity has no real session for the staff policy to read.
+  vi.spyOn(app.get(StaffPolicyService), 'enforce').mockResolvedValue();
   vi.spyOn(app.get(AuthService), 'authenticate').mockImplementation(
     async (token) => {
       if (!token || !['buyer', 'warehouse', 'support'].includes(token))

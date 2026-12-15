@@ -12,6 +12,7 @@ import {
   arrivalPageInputSchema,
 } from '@auction-ng/shared/pickup-arrival-schemas';
 import { createArrivalClient } from '../../../packages/api-client/src/pickup-arrivals';
+import { StaffPolicyService } from '../src/policy/staff-policy-service';
 let ledger: LedgerService,
   service: ArrivalService,
   buyer: string,
@@ -297,6 +298,8 @@ it('protects HTTP ownership and staff roles, documents routes and supports the t
     mode: 'local',
   });
   const auth = app.get(AuthService);
+  // The substituted identity has no real session for the staff policy to read.
+  vi.spyOn(app.get(StaffPolicyService), 'enforce').mockResolvedValue();
   vi.spyOn(auth, 'authenticate').mockImplementation(async (token) => {
     if (!token || !['buyer', 'other', 'staff', 'support'].includes(token))
       throw new UnauthorizedException();

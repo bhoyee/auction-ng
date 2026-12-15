@@ -15,6 +15,7 @@ import {
   walletControlsUpdateSchema,
   quoteTransferFunding,
 } from '@auction-ng/shared';
+import { StaffPolicyService } from '../src/policy/staff-policy-service';
 
 let ledger: LedgerService, controls: WalletControlsService;
 let adminId: string;
@@ -250,6 +251,8 @@ it('enforces authenticated buyer/admin roles and strict API request validation',
         passwordSet: true,
       }),
     });
+    // The substituted identity has no real session for the staff policy to read.
+    vi.spyOn(app.get(StaffPolicyService), 'enforce').mockResolvedValue();
     const authentication = vi
       .spyOn(auth, 'authenticate')
       .mockResolvedValue(identity('buyer'));
