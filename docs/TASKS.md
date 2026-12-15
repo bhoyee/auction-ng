@@ -436,4 +436,4 @@ Engineering lists scroll (2026-12-15): older rows load while scrolling on System
 
 Mobile logs (2026-12-15): app crashes and errors from Sentry in the staff portal's Engineering menu. Tested by `apps/api/tests/mobile-logs.test.ts` and `tests/e2e/staff-engineering-records.spec.ts`; screenshots in `docs/design/admin-engineering-records/`.
 
-Internal connections, release A (2026-12-15): signed service keys, Caddy block and Redis sign-in. Tested by `tests/service-key.test.ts` and `apps/api/tests/internal-jobs.test.ts`. Open: release B removes the plain key and makes Redis require the password. See docs/specs/internal-connections.md. **MONEY/BID CHANGE — needs human review.**
+Internal connections, release A (2026-12-15): signed service keys, Caddy block and Redis sign-in. Tested by `tests/service-key.test.ts` and `apps/api/tests/internal-jobs.test.ts`. Release B removes the plain key and makes Redis require the password. See docs/specs/internal-connections.md. **MONEY/BID CHANGE — needs human review.**

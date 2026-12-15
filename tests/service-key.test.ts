@@ -88,6 +88,8 @@ it('refuses forged, damaged and missing keys, and an unset or short secret', asy
     key + '0',
     'Service v1',
     'Service ' + secret,
+    // The plain key of earlier versions.
+    'Bearer ' + secret,
     'Bearer ' + 'x'.repeat(40),
     '',
     undefined,

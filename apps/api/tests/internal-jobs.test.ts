@@ -122,6 +122,8 @@ it('refuses no key, a wrong key and a key signed for a different job', async () 
     for (const key of [
       undefined,
       'Bearer ' + 'z'.repeat(40),
+      // The plain key of earlier versions.
+      'Bearer ' + value,
       await serviceAuthorization('z'.repeat(40), path, '{}'),
       await serviceAuthorization(value, elsewhere, '{}'),
       await serviceAuthorization(value, path, '{"changed":true}'),
