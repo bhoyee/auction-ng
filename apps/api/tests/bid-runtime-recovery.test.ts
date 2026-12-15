@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createHash, randomUUID } from 'node:crypto';
 import { createClient } from 'redis';
 import { LedgerService } from '../src/ledger/ledger-service';
-import { BidService } from '../src/bids/bid-service';
+import { BidService, bidStartRetryMs } from '../src/bids/bid-service';
 import { BidRuntimeRecovery } from '../src/bids/runtime-recovery';
 import { encryptPii, hashPii } from '../src/security/pii';
 import { PurchaseService } from '../src/purchases/purchase-service';
@@ -492,6 +492,88 @@ it('stays paused when restart state does not verify, and keeps retrying safely f
       where: { entityId: f.prefix, action: 'bid.runtime.recovered' },
     }),
   ).toBe(0);
+});
+it('waits longer between repeated failed starts, tells staff, and resumes by itself once the state is correct', async () => {
+  expect([0, 1, 2, 3, 4, 5, 6, 50].map(bidStartRetryMs)).toEqual([
+    0, 1000, 2000, 4000, 8000, 15000, 15000, 15000,
+  ]);
+  const f = await fixture(),
+    before = await f.balances();
+  // An event Redis has and the database does not, as after an incomplete
+  // clean-up: the 2026-12-15 outage.
+  const extra = await redis.xAdd(f.prefix + 'accepted', '*', {
+    intentId: randomUUID(),
+  });
+  const audits = vi.spyOn(BidRuntimeRecovery.prototype, 'audit');
+  const paused = new BidService(ledger, { prefix: f.prefix, enabled: true });
+  services.push(paused);
+  expect(paused.systemPausedSince()).toBeNull();
+  await expect(paused.start()).rejects.toThrow();
+  const start = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
+  try {
+    expect(audits).toHaveBeenCalledTimes(1);
+    expect(paused.systemPausedSince()).toBeNull();
+    // Pings inside the wait are refused without reading the bid state.
+    for (let i = 0; i < 5; i++)
+      await expect(paused.maintain()).rejects.toThrow('Bidding is unavailable');
+    expect(audits).toHaveBeenCalledTimes(1);
+    clock.mockReturnValue(start + 1100);
+    await expect(paused.maintain()).rejects.toThrow();
+    expect(audits).toHaveBeenCalledTimes(2);
+    clock.mockReturnValue(start + 2200);
+    await expect(paused.maintain()).rejects.toThrow('Bidding is unavailable');
+    expect(audits).toHaveBeenCalledTimes(2);
+    clock.mockReturnValue(start + 12_000);
+    expect(paused.systemPausedSince()).toBeInstanceOf(Date);
+    // A clock set backwards never blocks a retry.
+    clock.mockReturnValue(start - 60_000);
+    await expect(paused.maintain()).rejects.toThrow();
+    expect(audits).toHaveBeenCalledTimes(3);
+  } finally {
+    clock.mockRestore();
+    audits.mockRestore();
+  }
+  await redis.xDel(f.prefix + 'accepted', extra);
+  const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 20_000);
+  try {
+    await paused.maintain();
+  } finally {
+    later.mockRestore();
+  }
+  expect(paused.systemPausedSince()).toBeNull();
+  expect((await paused.snapshot(null, f.lot.id)).currentPriceKobo).toBe(300000);
+  expect(await f.balances()).toEqual(before);
+});
+it('reports a pause from the moment Redis drops, and clears it only after a complete start', async () => {
+  const f = await fixture();
+  const engine = new BidService(ledger, { prefix: f.prefix, enabled: true });
+  services.push(engine);
+  await engine.start();
+  const inner = engine as unknown as {
+    redis: { destroy(): void };
+    loadOpenLots(): Promise<void>;
+  };
+  inner.redis.destroy();
+  const dropped = Date.now();
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(dropped + 11_000);
+  const load = vi
+    .spyOn(inner, 'loadOpenLots')
+    .mockRejectedValueOnce(Error('Synthetic last step failure'));
+  try {
+    const since = engine.systemPausedSince();
+    expect(since).toBeInstanceOf(Date);
+    // The last step fails: still the same pause, and the wait applies.
+    await expect(engine.maintain()).rejects.toThrow();
+    expect(engine.systemPausedSince()).toEqual(since);
+    await expect(engine.maintain()).rejects.toThrow('Bidding is unavailable');
+    clock.mockReturnValue(dropped + 13_000);
+    await engine.maintain();
+    expect(engine.systemPausedSince()).toBeNull();
+  } finally {
+    clock.mockRestore();
+    load.mockRestore();
+  }
 });
 it('keeps uncertain prepared funds paused on every maintenance retry', async () => {
   const f = await fixture(true);

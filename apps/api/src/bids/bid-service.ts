@@ -72,6 +72,12 @@ type EngineResult = {
 const digest = (value: string) =>
   createHash('sha256').update(value).digest('hex');
 
+/** Wait after a failed start: 1, 2, 4, 8, then 15 seconds. */
+export const bidStartRetryMs = (failures: number) =>
+  failures <= 0 ? 0 : Math.min(1000 * 2 ** (failures - 1), 15_000);
+/** A pause shorter than this is a hiccup and is not shown to staff. */
+const BID_PAUSE_NOTICE_MS = 10_000;
+
 export class BidService {
   readonly fees: AuctionFeeService;
   readonly prefix: string;
@@ -83,6 +89,9 @@ export class BidService {
   /** First failed start of the current pause, and pauses ended so far. */
   private pausedSince: number | undefined;
   private pauseEpisode = 0;
+  /** Failed starts in a row, and when the last one ended (slower retries). */
+  private failedStarts = 0;
+  private lastFailedStart: number | undefined;
   private started = false;
   private scriptSha: string | undefined;
   private cursor: string | undefined;
@@ -113,16 +122,17 @@ export class BidService {
       commandOptions: { timeout: 5000 },
       socket: { reconnectStrategy: false, connectTimeout: 5000 },
     });
-    this.redis.on('error', () => {
-      this.connectionEpoch++;
-      this.ready = false;
-    });
-    this.redis.on('end', () => {
-      this.connectionEpoch++;
-      this.ready = false;
-    });
+    this.redis.on('error', () => this.connectionLost());
+    this.redis.on('end', () => this.connectionLost());
     this.fees = new AuctionFeeService(ledger, this.redis, this.prefix);
     this.issues = new LiveIssues(this.redis, this.prefix);
+  }
+  private connectionLost() {
+    this.connectionEpoch++;
+    // The pause starts when Redis drops, not at the first failed restart:
+    // with Redis fully down nothing asks for a restart.
+    if (this.ready) this.pausedSince ??= Date.now();
+    this.ready = false;
   }
   private starting: Promise<void> | undefined;
   async start() {
@@ -257,16 +267,23 @@ export class BidService {
         throw new Error('Redis changed during startup.');
       this.ready = true;
       this.started = true;
-      if (this.pausedSince !== undefined) this.pauseEpisode++;
-      this.pausedSince = undefined;
       await this.issues.heartbeat();
       await this.loadOpenLots();
+      // Only a start that finished every step, still connected, ends the pause.
+      if (this.ready) {
+        if (this.pausedSince !== undefined) this.pauseEpisode++;
+        this.pausedSince = undefined;
+        this.failedStarts = 0;
+        this.lastFailedStart = undefined;
+      }
     } catch {
       if (this.redis.isOpen) this.redis.destroy();
       // Alert only when the pause lasts a minute (a brief start hiccup
       // retries and clears), then once per pause per Redis process (or per
       // six hours while Redis is unreachable), however often it retries.
       this.pausedSince ??= Date.now();
+      this.failedStarts++;
+      this.lastFailedStart = Date.now();
       if (Date.now() - this.pausedSince >= 60_000)
         await this.reportHealth(
           'bidding.paused',
@@ -370,6 +387,23 @@ export class BidService {
     } catch {
       if (this.redis.isOpen) this.redis.destroy();
     }
+  }
+  private retryTooSoon() {
+    if (this.lastFailedStart === undefined) return false;
+    const elapsed = Date.now() - this.lastFailedStart;
+    // A clock set backwards must never delay a retry.
+    return elapsed >= 0 && elapsed < bidStartRetryMs(this.failedStarts);
+  }
+  /**
+   * When the engine stopped itself (not a staff "Pause all bidding"), for the
+   * staff pages. Null while running, switched off, or for a brief hiccup.
+   */
+  systemPausedSince(): Date | null {
+    if (!this.enabled || this.ready || this.pausedSince === undefined)
+      return null;
+    return Date.now() - this.pausedSince >= BID_PAUSE_NOTICE_MS
+      ? new Date(this.pausedSince)
+      : null;
   }
   private available() {
     if (!this.enabled || !this.ready || !this.redis.isReady)
@@ -928,6 +962,11 @@ export class BidService {
     // A paused engine retries its start (and verified restart recovery) on
     // each maintenance ping instead of waiting for the next deploy.
     if (this.enabled && !this.ready) {
+      // Each failed start reads the whole bid state. Retrying on every ping
+      // used up the database connections other staff pages need (2026-12-15),
+      // so repeated failures wait longer, up to 15 seconds.
+      if (!this.starting && this.retryTooSoon())
+        throw new ServiceUnavailableException('Bidding is unavailable.');
       this.started = false;
       await this.start();
     }

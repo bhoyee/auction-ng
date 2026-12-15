@@ -24,6 +24,11 @@ export const staffAccessSchema = z
     name: z.string(),
     roleName: z.string(),
     permissions: knownStaffPermissionsSchema,
+    /**
+     * When the bid engine stopped itself (2026-12-15). Sent only during such a
+     * pause, so staff pages opened before a deploy keep working.
+     */
+    biddingPausedSince: z.iso.datetime().optional(),
   })
   .strict();
 const reason = z.string().trim().min(5).max(1000);
