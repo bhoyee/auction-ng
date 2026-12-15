@@ -196,9 +196,10 @@ export function createStaffAdminClient(
         reason: 'Personal workspace preferences',
         preferences: v,
       }),
-    visit: (page: s.StaffPage) =>
+    /** A retry must send the same key, so a visit is recorded once. */
+    visit: (page: s.StaffPage, idempotencyKey: string = crypto.randomUUID()) =>
       post('activity', s.staffPageVisitSchema, {
-        idempotencyKey: crypto.randomUUID(),
+        idempotencyKey,
         page,
       }),
     auditDetail: (id: string) =>

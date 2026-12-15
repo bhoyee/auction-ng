@@ -27,6 +27,7 @@ import { Select } from '@auction-ng/ui/web/select';
 import { Textarea } from '@auction-ng/ui/web/textarea';
 import { Input } from '@auction-ng/ui/web/input';
 import { Info, ShieldAlert } from '@auction-ng/ui/web/icons';
+import { oneAtATime } from '../lib/one-at-a-time';
 
 type Credentials = { apiUrl: string; accessToken: string; deviceId: string };
 type Client = ReturnType<typeof createRiskClient>;
@@ -79,14 +80,14 @@ export function useRiskCount(
     if (!enabled) return;
     let active = true;
     const client = createRiskClient(apiUrl, { accessToken, deviceId });
-    const read = () => {
+    const read = oneAtATime(async () => {
       if (document.hidden || !navigator.onLine) return;
-      client
+      await client
         .counts()
         .then((value) => active && setCounts(value))
         .catch(unauthorized);
-    };
-    read();
+    });
+    void read();
     const timer = setInterval(read, 60000);
     for (const e of REFRESH_EVENTS) window.addEventListener(e, read);
     return () => {

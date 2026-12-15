@@ -358,6 +358,18 @@ describe('Engineering endpoints', () => {
     await ledger?.close();
     await app?.close();
   });
+  it('waits for a database connection when the staff portal opens', async () => {
+    // The portal sends about thirty reads at once; none may give up waiting.
+    const answers = await Promise.all(
+      Array.from({ length: 34 }, () =>
+        ledger.db.$transaction(async (tx) => {
+          await tx.$executeRaw`SELECT pg_sleep(0.8)`;
+          return true;
+        }),
+      ),
+    );
+    expect(answers).toHaveLength(34);
+  }, 30_000);
   async function person(role: string) {
     const email = `${randomUUID()}@example.test`;
     const token = randomBytes(32).toString('base64url');

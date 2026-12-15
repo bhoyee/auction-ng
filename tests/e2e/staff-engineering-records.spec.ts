@@ -415,3 +415,37 @@ test('mobile logs list app errors, open the details and explain a missing token'
   await page.getByRole('button', { name: 'Refresh now' }).click();
   await expect(page.getByText('Mobile logs are not connected')).toBeVisible();
 });
+
+test('a page visit that could not be recorded never interrupts staff', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const keys: string[] = [];
+  page.on('request', (request) => {
+    if (
+      new URL(request.url()).pathname === '/staff/activity' &&
+      request.method() === 'POST'
+    )
+      keys.push(
+        (request.postDataJSON() as { idempotencyKey: string }).idempotencyKey,
+      );
+  });
+  await staff(page, (url) => {
+    if (url.pathname === '/staff/activity')
+      return { status: 500, body: { statusCode: 500 } };
+    if (url.pathname === '/admin/system-logs')
+      return { body: logs([entry('1')]) };
+    return;
+  });
+  await page.goto(staffUrl + '/?section=system-logs');
+  await expect(page.getByText(/GET \/staff\/me/)).toBeVisible({
+    timeout: 90_000,
+  });
+  // Tried again by itself with the same key, and nothing is shown.
+  await expect
+    .poll(() => keys.length, { timeout: 15_000 })
+    .toBeGreaterThanOrEqual(2);
+  expect(new Set(keys).size).toBe(1);
+  await expect(page.getByText(/could not be recorded/)).toHaveCount(0);
+  await expect(page.locator('.lv-staff-message')).toHaveCount(0);
+});

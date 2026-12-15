@@ -26,6 +26,7 @@ import {
   scheduleText,
   wat,
 } from './unsold-schedule';
+import { oneAtATime } from '../lib/one-at-a-time';
 
 type Credentials = {
   apiUrl: string;
@@ -46,9 +47,9 @@ export function useUnsoldCount(
     if (!enabled) return;
     let active = true;
     const client = createRelistClient(apiUrl, { accessToken, deviceId });
-    const read = () => {
+    const read = oneAtATime(async () => {
       if (document.hidden || !navigator.onLine) return;
-      client
+      await client
         .unsoldCount()
         .then((value) => active && setCount(value.count))
         .catch((cause: unknown) => {
@@ -57,8 +58,8 @@ export function useUnsoldCount(
           if (cause instanceof ApiError && cause.status === 401)
             window.dispatchEvent(new Event('giddydeal:staff-unauthorized'));
         });
-    };
-    read();
+    });
+    void read();
     // Fallback if a socket signal is missed; the socket is the main trigger.
     const timer = setInterval(read, 60000);
     for (const event of REFRESH_EVENTS) window.addEventListener(event, read);

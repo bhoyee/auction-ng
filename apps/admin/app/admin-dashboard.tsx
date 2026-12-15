@@ -35,6 +35,7 @@ import {
   type StaffQuickResult,
 } from '@auction-ng/ui/web/staff-dashboard-view';
 import { OverviewDashboard } from './overview-dashboard';
+import { recordVisit } from '../lib/record-visit';
 import { UnsoldNavBadge, UnsoldReview, useUnsoldCount } from './unsold-review';
 import { FraudRisk, RiskNavBadge, useRiskCount } from './fraud-risk';
 import { NavCounts } from './nav-counts';
@@ -464,6 +465,9 @@ export function AdminDashboard({
             ? 'company'
             : 'email-templates';
   const lastPage = useRef('');
+  // Retries use the newest sign-in pass, not the one that just expired.
+  const visitClient = useRef(client);
+  visitClient.current = client;
   useEffect(() => {
     if (
       !access.data ||
@@ -472,14 +476,10 @@ export function AdminDashboard({
     )
       return;
     lastPage.current = owner + ':' + section;
-    void client
-      .visit(section)
-      .catch(() =>
-        setError(
-          'This page visit could not be recorded. Reconnect before making changes.',
-        ),
-      );
-  }, [owner, section, client, access.data]);
+    void recordVisit((key) => visitClient.current.visit(section, key));
+  }, [owner, section, access.data]);
+  // A message belongs to the page it appeared on.
+  useEffect(() => setError(''), [section]);
   const navigate = useCallback((requested: StaffSection) => {
     const next =
       requested === 'categories' || requested === 'centres'
