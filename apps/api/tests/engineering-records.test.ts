@@ -16,6 +16,7 @@ import {
   backupProblemOf,
 } from '../src/engineering/backup-check';
 import { EngineeringService } from '../src/engineering/engineering-service';
+import { MobileLogsService } from '../src/engineering/mobile-logs-service';
 import { OpsReports } from '../src/engineering/ops-reports';
 import { errorLogLine } from '../src/error-reporting';
 import { LedgerService } from '../src/ledger/ledger-service';
@@ -309,6 +310,7 @@ describe('Engineering endpoints', () => {
       origins: ['http://localhost:3301'],
       emailProvider: { async sendCode() {} },
       engineering: service(),
+      mobileLogs: new MobileLogsService({}),
     });
     await app.listen(0, '127.0.0.1');
     base = await app.getUrl();
@@ -358,7 +360,12 @@ describe('Engineering endpoints', () => {
     writeStatus();
     writeLogs('2026-12-15', [log()]);
     const admin = await person('admin');
-    const paths = ['/admin/system-logs', '/admin/database-backups'];
+    const paths = [
+      '/admin/system-logs',
+      '/admin/database-backups',
+      '/admin/mobile-logs',
+      '/admin/mobile-logs/101',
+    ];
     const [logs, backups] = await Promise.all(paths.map((p) => admin.get(p)));
     expect(logs?.status).toBe(200);
     expect(logs?.headers.get('cache-control')).toBe('no-store');
@@ -368,6 +375,10 @@ describe('Engineering endpoints', () => {
       databaseBackupPageSchema.parse(await backups?.json()).summary?.lastDaily,
     ).toBeTruthy();
     expect((await admin.get('/admin/system-logs?service=x')).status).toBe(400);
+    const mobile = await admin.get('/admin/mobile-logs');
+    expect(mobile.headers.get('cache-control')).toBe('no-store');
+    expect(await mobile.json()).toMatchObject({ state: 'not-set-up' });
+    expect((await admin.get('/admin/mobile-logs/101')).status).toBe(404);
     for (const role of ['manager', 'finance', 'support', 'intake', 'warehouse'])
       for (const path of paths)
         expect((await (await person(role)).get(path)).status).toBe(403);

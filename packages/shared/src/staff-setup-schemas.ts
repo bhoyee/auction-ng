@@ -138,6 +138,7 @@ export const staffPageSchema = z.enum([
   'reports',
   'system-health',
   'system-logs',
+  'mobile-logs',
   'database-backups',
   'finance',
   'staff',

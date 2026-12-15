@@ -490,6 +490,7 @@ export class StaffSetupService {
       reports: 'reports.view',
       'system-health': 'system.view',
       'system-logs': 'system.view',
+      'mobile-logs': 'system.view',
       'database-backups': 'system.view',
       finance: 'finance.read',
       staff: 'staff.manage',

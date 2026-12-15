@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Inject,
+  Param,
   Query,
   Req,
   Res,
@@ -21,6 +22,10 @@ import { z } from 'zod';
 import {
   databaseBackupKinds,
   databaseBackupPageSchema,
+  mobileLogDetailSchema,
+  mobileLogPageSchema,
+  mobileLogPeriods,
+  mobileLogStatuses,
   systemLogLevels,
   systemLogPageSchema,
   systemLogPeriods,
@@ -30,11 +35,12 @@ import { Capabilities, type AuthRequest } from '../auth/auth-guard';
 import { AuthService } from '../auth/auth-service';
 import { clientIp } from '../security/client-ip';
 import { EngineeringService } from './engineering-service';
+import { MobileLogsService } from './mobile-logs-service';
 
 const schema = (value: z.ZodType) =>
   z.toJSONSchema(value, { target: 'openapi-3.0' }) as SchemaObject;
 
-// Engineering › System logs and Database backups (2026-12-15). Read-only,
+// Engineering › System logs, Mobile logs and Database backups (2026-12-15). Read-only,
 // system.view only: nothing here can restore, delete or download a backup.
 @ApiTags('Engineering')
 @ApiBearerAuth()
@@ -44,6 +50,7 @@ const schema = (value: z.ZodType) =>
 export class EngineeringController {
   constructor(
     @Inject(EngineeringService) private readonly service: EngineeringService,
+    @Inject(MobileLogsService) private readonly mobile: MobileLogsService,
     @Inject(AuthService) private readonly auth: AuthService,
   ) {}
   private async prepare(request: AuthRequest, response: ServerResponse) {
@@ -74,6 +81,39 @@ export class EngineeringController {
   ) {
     await this.prepare(request, response);
     return this.service.systemLogs(query);
+  }
+
+  @Get('mobile-logs')
+  @ApiOperation({
+    summary:
+      'Crashes and errors from the mobile app, newest first, read from Sentry and remembered for a minute. Never who reported them. Cursor pages of 25.',
+  })
+  @ApiQuery({ name: 'status', required: false, enum: mobileLogStatuses })
+  @ApiQuery({ name: 'period', required: false, enum: mobileLogPeriods })
+  @ApiQuery({ name: 'cursor', required: false })
+  @ApiOkResponse({ schema: schema(mobileLogPageSchema) })
+  async mobileLogs(
+    @Query() query: Record<string, string>,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    await this.prepare(request, response);
+    return this.mobile.list(query);
+  }
+
+  @Get('mobile-logs/:id')
+  @ApiOperation({
+    summary:
+      'One mobile app error with its newest report: app version, phone model, system version and where it failed.',
+  })
+  @ApiOkResponse({ schema: schema(mobileLogDetailSchema) })
+  async mobileLog(
+    @Param('id') id: string,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    await this.prepare(request, response);
+    return this.mobile.detail(id);
   }
 
   @Get('database-backups')

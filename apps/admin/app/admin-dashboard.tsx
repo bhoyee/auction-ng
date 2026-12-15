@@ -80,6 +80,7 @@ import { SupportArea } from './support/support-area';
 import { ReportsArea } from './reports/reports-area';
 import { SystemHealthPage } from './system-health';
 import { SystemLogsPage } from './system-logs';
+import { MobileLogsPage } from './mobile-logs';
 import { DatabaseBackupsPage } from './database-backups';
 import { StaffNotificationBell } from '@auction-ng/ui/web/staff-notification-bell';
 import { connectStaffActivity } from '@auction-ng/api-client/staff-admin';
@@ -253,6 +254,7 @@ const descriptions: Record<StaffSection, string> = {
   'system-health':
     'Live status of the services, queues and server behind GiddyDeal.',
   'system-logs': 'Warnings and errors from every service, last 7 days.',
+  'mobile-logs': 'Crashes and errors from the app on people’s phones.',
   'database-backups':
     'When the database was last backed up, tested and copied off the server.',
   invoices: 'What buyers paid, refunds and pickups.',
@@ -1133,6 +1135,7 @@ export function AdminDashboard({
         // Engineering pages have their own headings with a Refresh button.
         section !== 'system-health' &&
         section !== 'system-logs' &&
+        section !== 'mobile-logs' &&
         section !== 'database-backups' &&
         // Wallets and ledger, the wallet page, Refunds and payouts and
         // Reconciliation have their own headings.
@@ -1476,6 +1479,13 @@ export function AdminDashboard({
       )}
       {section === 'system-logs' && can('system.view') && (
         <SystemLogsPage
+          key={owner}
+          credentials={credentials}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
+      {section === 'mobile-logs' && can('system.view') && (
+        <MobileLogsPage
           key={owner}
           credentials={credentials}
           onUnauthorized={onUnauthorized}
