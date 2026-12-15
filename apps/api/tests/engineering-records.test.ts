@@ -25,6 +25,7 @@ import {
   StaffActivityService,
   staffNoticeMessageSchema,
 } from '../src/staff-admin/staff-activity-service';
+import { confirmStaffFixture } from './confirmed-staff';
 
 // Engineering › System logs and Database backups (2026-12-15).
 const NOW = Date.parse('2026-12-15T12:00:00.000Z');
@@ -397,6 +398,7 @@ describe('Engineering endpoints', () => {
         expiresAt: new Date(Date.now() + 3600000),
       },
     });
+    await confirmStaffFixture(ledger.db, user.id);
     return {
       id: user.id,
       get: (path: string) =>

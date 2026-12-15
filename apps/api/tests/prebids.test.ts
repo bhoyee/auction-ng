@@ -19,6 +19,7 @@ import {
   type AuctionFeeUpdate,
 } from '@auction-ng/shared';
 import type { AuthIdentity } from '../src/auth/auth-service';
+import { confirmStaffFixture } from './confirmed-staff';
 let ledger: LedgerService,
   bids: BidService,
   categoryId: string,
@@ -78,6 +79,7 @@ beforeAll(async () => {
       expiresAt: new Date(Date.now() + 900000),
     },
   });
+  await confirmStaffFixture(ledger.db, user.id);
   admin = {
     user: {
       id: user.id,

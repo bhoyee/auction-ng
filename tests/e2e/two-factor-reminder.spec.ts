@@ -4,7 +4,6 @@ import { mkdir } from 'node:fs/promises';
 // Two-step sign-in reminder (owner request 2026-12-11): calm, hidden for a
 // week when closed, gone once 2FA is on. Synthetic responses only.
 const buyerOrigin = process.env.BUYER_BROWSER_URL ?? 'http://localhost:3310';
-const staffOrigin = process.env.STAFF_BROWSER_URL ?? 'http://localhost:3301';
 const id = '12345678-1234-4234-8234-123456789012';
 const shots = 'docs/design/two-factor-reminder';
 

@@ -12,6 +12,7 @@ import {
   type SystemHealthEnv,
   type SystemHealthProbes,
 } from '../src/system-health/system-health-service';
+import { confirmStaffFixture } from './confirmed-staff';
 
 // Engineering › System health (2026-12-14).
 const NOW = Date.parse('2026-12-14T10:00:00Z');
@@ -330,6 +331,7 @@ describe('System health endpoint', () => {
         expiresAt: new Date(Date.now() + 3600000),
       },
     });
+    await confirmStaffFixture(ledger.db, user.id);
     return (path: string) =>
       fetch(base + path, {
         headers: { Authorization: `Bearer ${token}`, 'X-Device-Id': device },

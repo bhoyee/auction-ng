@@ -13,6 +13,7 @@ import {
 } from '@auction-ng/shared';
 import { createStaffAdminClient } from '../../../packages/api-client/src/staff-admin';
 import { createApi } from '../src/app';
+import { confirmStaffFixture } from './confirmed-staff';
 let ledger: LedgerService,
   auth: AuthService,
   staff: StaffAdminService,
@@ -65,6 +66,7 @@ async function actor(role = 'admin') {
       expiresAt: new Date(Date.now() + 900000),
     },
   });
+  await confirmStaffFixture(ledger.db, user.id);
   const who: AuthIdentity = {
     sessionId: session.id,
     permissions: staffPermissionsFor(role),
