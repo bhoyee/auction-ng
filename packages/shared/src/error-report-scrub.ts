@@ -3,7 +3,10 @@
 // leave our servers or buyers' phones. Kept free of any Sentry import so the
 // rules are shared and tested in one place.
 
+// infra/ops/collect-ops.py applies the same rules on the server; change both.
 const patterns: readonly [RegExp, string][] = [
+  // Logins inside URLs, such as a database connection string.
+  [/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, '$1[login]@'],
   // Bearer and other auth tokens, before the generic long-token rule.
   [/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 [token]'],
   // Paystack and similar secret/public keys.

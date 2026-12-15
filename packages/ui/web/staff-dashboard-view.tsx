@@ -26,6 +26,8 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   HeartPulse,
+  DatabaseBackup,
+  FileWarning,
 } from 'lucide-react';
 import { Dialog } from './dialog';
 import { StaffNavigation } from '../admin/staff-navigation';
@@ -54,6 +56,8 @@ const icons = {
   'lot-setup': Tags,
   reports: BarChart3,
   'system-health': HeartPulse,
+  'system-logs': FileWarning,
+  'database-backups': DatabaseBackup,
 };
 export type StaffSection = keyof typeof icons;
 export type StaffQuickResult = {
@@ -157,6 +161,12 @@ export const staffNavigation: {
   { id: 'audit', label: 'Audit log', permission: 'audit.read' },
   { id: 'trash', label: 'Archived records', permission: 'records.archive' },
   { id: 'system-health', label: 'System health', permission: 'system.view' },
+  { id: 'system-logs', label: 'System logs', permission: 'system.view' },
+  {
+    id: 'database-backups',
+    label: 'Database backups',
+    permission: 'system.view',
+  },
 ];
 export function staffSectionAllowed(
   item: { permission: string; alsoPermission?: string | readonly string[] },

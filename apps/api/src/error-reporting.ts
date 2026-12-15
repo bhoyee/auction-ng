@@ -31,11 +31,43 @@ export function startErrorReporting(service: 'api' | 'realtime' | 'worker') {
   return true;
 }
 
+/**
+ * One safe line for the server log, which staff read in Engineering › System
+ * logs: what failed and the kind of error. Never the error's message, which
+ * can hold names, emails or query values.
+ */
+export function errorLogLine(
+  error: unknown,
+  context: { method?: string; url?: string } = {},
+) {
+  const named = error instanceof Error ? error.name : typeof error;
+  const code =
+    typeof error === 'object' && error && 'code' in error ? error.code : '';
+  return [
+    'Request error:',
+    context.method ?? '',
+    context.url ? scrubUrl(context.url).slice(0, 200) : '',
+    `(${named.slice(0, 80)}${
+      typeof code === 'string' && /^[A-Z0-9_]{1,40}$/.test(code)
+        ? ' ' + code
+        : ''
+    })`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
 /** Reports an unexpected error; never throws, never blocks the caller. */
 export function reportError(
   error: unknown,
   context: { method?: string; url?: string; job?: string } = {},
 ) {
+  try {
+    if (context.url && process.env.NODE_ENV !== 'test')
+      console.error(errorLogLine(error, context));
+  } catch {
+    // Logging must never break the request that failed.
+  }
   if (!enabled) return;
   try {
     Sentry.withScope((scope) => {

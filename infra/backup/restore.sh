@@ -12,17 +12,27 @@ cd "$APP_DIR"
 C=(docker compose -f docker-compose.prod.yml --env-file .env.production)
 psql_c() { "${C[@]}" exec -T postgres sh -c "psql -v ON_ERROR_STOP=1 -U \"\$POSTGRES_USER\" -d ${1} -Atc \"${2}\""; }
 
+# Records the result for the staff Database backups page (infra/ops/collect-ops.py).
+record_check() {
+  printf '{"at":"%s","ok":%s,"backup":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" "$1" \
+    "$(basename "${DUMP:-none}" | tr -cd 'A-Za-z0-9._-')" > "$DIR/last-restore-check.json.new" &&
+    mv "$DIR/last-restore-check.json.new" "$DIR/last-restore-check.json" || true
+}
+CHECK_OK=false
+[ "$MODE" = check ] && trap 'record_check "$CHECK_OK"' EXIT
+
 [ -f "$DUMP" ] || { echo "No backup file found: ${DUMP:-none}" >&2; exit 1; }
 if [ -f "$DUMP.sha256" ]; then sha256sum --quiet -c "$DUMP.sha256"; fi
 
 if [ "$MODE" = check ]; then
   SCRATCH=restore_check_$(date -u +%s)
   psql_c postgres "CREATE DATABASE $SCRATCH"
-  trap 'psql_c postgres "DROP DATABASE IF EXISTS $SCRATCH" >/dev/null' EXIT
+  trap 'psql_c postgres "DROP DATABASE IF EXISTS $SCRATCH" >/dev/null || true; record_check "$CHECK_OK"' EXIT
   "${C[@]}" exec -T postgres sh -c "pg_restore -U \"\$POSTGRES_USER\" -d $SCRATCH --no-owner --exit-on-error" < "$DUMP"
   TABLES=$(psql_c "$SCRATCH" "select count(*) from information_schema.tables where table_schema='public'")
   MIGRATIONS=$(psql_c "$SCRATCH" "select count(*) from _prisma_migrations where finished_at is not null")
   [ "$TABLES" -gt 10 ] && [ "$MIGRATIONS" -gt 0 ] || { echo "Restore check FAILED: $TABLES tables, $MIGRATIONS migrations" >&2; exit 1; }
+  CHECK_OK=true
   echo "Restore check passed: $(basename "$DUMP") -> $TABLES tables, $MIGRATIONS migrations"
   exit 0
 fi

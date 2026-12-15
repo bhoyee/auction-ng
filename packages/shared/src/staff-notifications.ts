@@ -54,6 +54,7 @@ export const staffActivityKinds = [
   'reconciliation.failed',
   'reconciliation.weekly',
   'support.sla',
+  'system.backup',
 ] as const;
 export const staffActivityKindSchema = z.enum(staffActivityKinds);
 export const staffInboxItemSchema = z

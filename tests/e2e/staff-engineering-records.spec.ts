@@ -1,0 +1,270 @@
+import { test, expect, type Page } from '@playwright/test';
+import { mkdir } from 'node:fs/promises';
+import { STAFF_PERMISSIONS } from '../../packages/shared/src/staff-permissions';
+
+// Engineering › System logs and Database backups (2026-12-15). Synthetic
+// staff responses only.
+const staffUrl = process.env.STAFF_BROWSER_URL ?? 'http://localhost:3301';
+const at = (minutesAgo: number) =>
+  new Date(Date.now() - minutesAgo * 60_000).toISOString();
+const entry = (id: string, over: object = {}) => ({
+  id,
+  service: 'api',
+  level: 'error',
+  message: 'Request error: GET /staff/me (TypeError)',
+  count: 1,
+  firstAt: at(30),
+  lastAt: at(30),
+  ...over,
+});
+const logs = (items: object[], over: object = {}) => ({
+  state: 'ok',
+  collectedAt: at(0),
+  complete: true,
+  items,
+  nextCursor: null,
+  ...over,
+});
+const backup = (hours: number, over: object = {}) => ({
+  id: 'b' + hours,
+  at: at(hours * 60),
+  kind: 'daily',
+  label: 'daily',
+  bytes: 4_369_546,
+  checksum: true,
+  offsite: 'yes',
+  ...over,
+});
+const backups = (over: object = {}, summary: object = {}) => ({
+  state: 'ok',
+  collectedAt: at(0),
+  summary: {
+    problems: [],
+    running: false,
+    lastDaily: backup(5),
+    nextDailyAt: at(-19 * 60),
+    restoreTest: { at: at(48 * 60), ok: true, backup: 'x.dump' },
+    nextRestoreTestAt: at(-120 * 60),
+    usedBytes: 638_417_716,
+    keepDays: 14,
+    ...summary,
+  },
+  items: [
+    backup(1, { kind: 'pre-deploy', label: 'pre-deploy' }),
+    backup(5),
+    backup(8, { kind: 'manual', label: 'before-bid-fix', offsite: 'unknown' }),
+  ],
+  nextCursor: null,
+  ...over,
+});
+
+type Reply = { status?: number; body: unknown };
+async function staff(page: Page, answer: (url: URL) => Reply | undefined) {
+  await page.route(/http:\/\/localhost:(4000|4400)\//, async (route) => {
+    const url = new URL(route.request().url());
+    const special = answer(url);
+    let body: unknown = special?.body ?? { items: [], nextCursor: null };
+    if (['/auth/refresh', '/auth/staff/refresh'].includes(url.pathname))
+      body = {
+        accessToken: 'x'.repeat(43),
+        expiresInSeconds: 900,
+        user: {
+          id: '10000000-0000-4000-8000-000000000999',
+          name: 'Adaeze Okafor',
+          role: 'admin',
+          status: 'active',
+          email: 'adaeze@example.test',
+          emailVerified: true,
+          phone: null,
+          phoneVerified: false,
+          twoFactorEnabled: true,
+        },
+      };
+    else if (url.pathname === '/staff/me')
+      body = {
+        name: 'Adaeze Okafor',
+        roleName: 'Admin',
+        permissions: STAFF_PERMISSIONS,
+      };
+    else if (url.pathname === '/staff/preferences')
+      body = { compactTables: false, reduceMotion: false };
+    else if (url.pathname === '/staff/activity')
+      body = {
+        id: '10000000-0000-4000-8000-000000000998',
+        message: 'Recorded',
+      };
+    else if (url.pathname === '/staff/notifications')
+      body = {
+        items: [],
+        nextCursor: null,
+        unreadCount: 0,
+        serverTime: new Date().toISOString(),
+      };
+    await route.fulfill({
+      status: special?.status ?? 200,
+      contentType: 'application/json',
+      body: JSON.stringify(body),
+    });
+  });
+}
+async function shots(page: Page, name: string) {
+  const folder = 'docs/design/admin-engineering-records';
+  await mkdir(folder, { recursive: true });
+  for (const width of [360, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(0);
+    await page.screenshot({
+      path: `${folder}/${name}-${width}.png`,
+      fullPage: true,
+    });
+  }
+}
+
+test('system logs filter, page, refresh by themselves and keep rows on failure', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await page.clock.install();
+  let mode: 'ok' | 'fail' = 'ok';
+  let newest = 'Queue unavailable.';
+  const seen: URLSearchParams[] = [];
+  await staff(page, (url) => {
+    if (url.pathname !== '/admin/system-logs') return;
+    seen.push(url.searchParams);
+    if (mode === 'fail') return { status: 500, body: { statusCode: 500 } };
+    if (url.searchParams.get('cursor'))
+      return { body: logs([entry('old', { message: 'An older problem' })]) };
+    if (url.searchParams.get('search') === 'nothing') return { body: logs([]) };
+    return {
+      body: logs(
+        [
+          entry('1', {
+            service: 'worker',
+            level: 'warning',
+            message: newest,
+            count: 21,
+            firstAt: at(200),
+          }),
+          entry('2', {
+            message:
+              'TypeError: cannot read the lot\n    at close (/workspace/apps/api/src/closing.ts:20:4)',
+          }),
+          entry('3', {
+            service: 'caddy',
+            level: 'warning',
+            message:
+              'GET api.giddydeal.ng/staff/live-monitor/summary answered 503',
+            count: 68,
+            firstAt: at(240),
+            slowestMs: 3403,
+          }),
+        ],
+        { nextCursor: 'next' },
+      ),
+    };
+  });
+  await page.goto(staffUrl + '/?section=system-logs');
+  await expect(
+    page.getByRole('heading', { name: 'System logs', level: 1 }),
+  ).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByText('Queue unavailable.')).toBeVisible();
+  await expect(page.getByText('Slowest 3.4 seconds')).toBeVisible();
+  await page.getByText('TypeError: cannot read the lot').first().click();
+  await expect(page.getByText(/closing\.ts:20:4/)).toBeVisible();
+  await shots(page, 'system-logs');
+
+  // A silent refresh brings new rows in without a loading state.
+  newest = 'Email queue unavailable.';
+  await page.clock.fastForward(31_000);
+  await expect(page.getByText('Email queue unavailable.')).toBeVisible();
+
+  mode = 'fail';
+  await page.getByRole('button', { name: 'Refresh now' }).click();
+  await expect(page.getByText(/the latest refresh failed/)).toBeVisible();
+  await expect(page.getByText('Email queue unavailable.')).toBeVisible();
+  mode = 'ok';
+  await page.getByRole('button', { name: 'Refresh now' }).click();
+  await expect(page.getByText(/the latest refresh failed/)).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Older' }).click();
+  await expect(page.getByText('An older problem')).toBeVisible();
+  await expect(page.getByText('Page 2')).toBeVisible();
+  await page.getByLabel('Service').selectOption('worker');
+  await expect(page.getByText('Page 1')).toBeVisible();
+  expect(seen.at(-1)?.get('service')).toBe('worker');
+  expect(seen.at(-1)?.get('cursor')).toBeNull();
+  await page.getByLabel('Search messages').fill('nothing');
+  await page.clock.fastForward(1000);
+  await expect(page.getByText('No messages match these filters')).toBeVisible();
+  await shots(page, 'system-logs-empty');
+});
+
+test('engineering pages explain a missing, late or refused report', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  let reply: Reply = {
+    body: logs([], { state: 'not-set-up', collectedAt: null, complete: false }),
+  };
+  await staff(page, (url) =>
+    url.pathname === '/admin/system-logs' ? reply : undefined,
+  );
+  await page.goto(staffUrl + '/?section=system-logs');
+  await expect(page.getByText('Log collection is not set up here')).toBeVisible(
+    { timeout: 90_000 },
+  );
+  const refresh = page.getByRole('button', { name: 'Refresh now' });
+  reply = { body: logs([entry('1')], { state: 'stale', collectedAt: at(90) }) };
+  await refresh.click();
+  await expect(page.getByText(/The server last sent logs on/)).toBeVisible();
+  reply = { body: logs([entry('1')], { complete: false }) };
+  await refresh.click();
+  await expect(page.getByText(/Some logs could not be read/)).toBeVisible();
+  reply = { status: 403, body: { statusCode: 403, message: 'No' } };
+  await page.reload();
+  await expect(
+    page.getByText(/do not have permission to see system logs/),
+  ).toBeVisible({ timeout: 60_000 });
+});
+
+test('database backups show the last backup, problems and no risky buttons', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  let body = backups();
+  await staff(page, (url) =>
+    url.pathname === '/admin/database-backups' ? { body } : undefined,
+  );
+  await page.goto(staffUrl + '/?section=database-backups');
+  await expect(
+    page.getByRole('heading', { name: 'Database backups', level: 1 }),
+  ).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByText('On time')).toBeVisible();
+  await expect(page.getByText('Passed')).toBeVisible();
+  await expect(page.getByText('608.8 MB')).toBeVisible();
+  await expect(page.getByText('before-bid-fix')).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: /restore|delete|download/i }),
+  ).toHaveCount(0);
+  await shots(page, 'database-backups');
+  body = backups(
+    {},
+    {
+      problems: ['late', 'restore-failed'],
+      lastDaily: backup(30, { offsite: 'failed' }),
+      restoreTest: { at: at(60), ok: false, backup: 'x.dump' },
+    },
+  );
+  await page.getByRole('button', { name: 'Refresh now' }).click();
+  await expect(page.locator('.lv-staff-message')).toContainText(
+    'No daily backup has finished in the last 26 hours.',
+  );
+  await expect(page.getByText('Late', { exact: true })).toBeVisible();
+  await shots(page, 'database-backups-problem');
+});

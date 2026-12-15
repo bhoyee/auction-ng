@@ -1,0 +1,11 @@
+[Unit]
+Description=Collect log and backup summaries for the staff portal
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/lotvanta/infra/ops/collect-ops.py
+TimeoutStartSec=600
+Nice=10
+IOSchedulingClass=idle
+# Runs every minute; keep routine start and finish lines out of the journal.
+LogLevelMax=notice

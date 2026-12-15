@@ -44,7 +44,7 @@ export function diskMessage(usage: DiskUsage) {
 }
 
 /** Lagos date (UTC+1). */
-function lagosDay(now: Date) {
+export function lagosDay(now: Date) {
   return new Date(now.getTime() + 3_600_000).toISOString().slice(0, 10);
 }
 

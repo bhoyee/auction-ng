@@ -20,6 +20,10 @@ DUMP="$DIR/postgres-$TS-$LABEL.dump"
 "${C[@]}" exec -T postgres pg_restore --list < "$DUMP.partial" > /dev/null
 mv "$DUMP.partial" "$DUMP"
 sha256sum "$DUMP" > "$DUMP.sha256"
+BUCKET=$(setting BACKUP_R2_BUCKET || true)
+# Read by infra/ops/collect-ops.py for the staff Database backups page. It
+# stays "pending" when the upload below fails.
+if [ -n "$BUCKET" ]; then echo pending > "$DUMP.offsite"; else echo off > "$DUMP.offsite"; fi
 
 if "${C[@]}" exec -T redis redis-cli --rdb /data/backup.rdb > /dev/null 2>&1; then
   "${C[@]}" cp redis:/data/backup.rdb "$DIR/redis-$TS-$LABEL.rdb" > /dev/null
@@ -28,7 +32,6 @@ fi
 find "$DIR" -type f -mtime +"$KEEP_DAYS" -name 'postgres-*' -delete
 find "$DIR" -type f -mtime +"$KEEP_DAYS" -name 'redis-*' -delete
 
-BUCKET=$(setting BACKUP_R2_BUCKET || true)
 if [ -n "$BUCKET" ]; then
   ACCOUNT=$(setting R2_ACCOUNT_ID)
   docker run --rm -v "$DIR:/backups:ro" \
@@ -38,6 +41,7 @@ if [ -n "$BUCKET" ]; then
     amazon/aws-cli:2.27.50 s3 cp "/backups/$(basename "$DUMP")" \
     "s3://$BUCKET/postgres/$(basename "$DUMP")" \
     --endpoint-url "https://$ACCOUNT.r2.cloudflarestorage.com" --only-show-errors
+  echo yes > "$DUMP.offsite"
   echo "Uploaded $(basename "$DUMP") to R2 bucket $BUCKET"
 else
   echo "R2 not configured: backup kept on this server only." >&2

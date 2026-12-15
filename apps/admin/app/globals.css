@@ -19,6 +19,7 @@
 @import '../../../packages/ui/admin/support.css';
 @import '../../../packages/ui/admin/reports.css';
 @import '../../../packages/ui/admin/system-health.css';
+@import '../../../packages/ui/admin/engineering-records.css';
 @source '../../../packages/ui/web';
 
 @layer base {

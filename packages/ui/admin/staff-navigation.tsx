@@ -21,6 +21,8 @@ import {
   Mail,
   Undo2,
   HeartPulse,
+  DatabaseBackup,
+  FileWarning,
 } from 'lucide-react';
 import type { StaffSection } from '../web/staff-dashboard-view';
 
@@ -233,8 +235,7 @@ const groups: { label: string; items: Entry[] }[] = [
     ],
   },
   {
-    // Engineering (2026-12-14): System logs, Mobile logs and Database backups
-    // will join System health here later.
+    // Engineering (2026-12-14); Mobile logs will join here later.
     label: 'Engineering',
     items: [
       {
@@ -242,6 +243,18 @@ const groups: { label: string; items: Entry[] }[] = [
         section: 'system-health',
         permission: 'system.view',
         icon: HeartPulse,
+      },
+      {
+        label: 'System logs',
+        section: 'system-logs',
+        permission: 'system.view',
+        icon: FileWarning,
+      },
+      {
+        label: 'Database backups',
+        section: 'database-backups',
+        permission: 'system.view',
+        icon: DatabaseBackup,
       },
     ],
   },

@@ -111,6 +111,7 @@ services:
       MEILISEARCH_INDEX: ${MEILISEARCH_INDEX:-lotvanta_open_lots_v1}
       REALTIME_INTERNAL_URL: http://realtime:4001
       SENTRY_SERVER_DSN: ${SENTRY_SERVER_DSN:-}
+      OPS_STATUS_DIR: /ops
       AUTH_MODE: ${AUTH_MODE:-}
       AUTH_WEB_ORIGINS: https://${WEB_DOMAIN},https://${STAFF_DOMAIN}
       STAFF_WEB_ORIGINS: https://${STAFF_DOMAIN}
@@ -142,6 +143,10 @@ services:
       ADMIN_WHATSAPP_PHONE: ${ADMIN_WHATSAPP_PHONE:-}
       CALLMEBOT_API_KEY: ${CALLMEBOT_API_KEY:-}
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+    # Log and backup summaries from infra/ops/collect-ops.py, read-only. Never
+    # mount the Docker socket here: it would give the API control of the server.
+    volumes:
+      - /var/lib/giddydeal-ops:/ops:ro
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }

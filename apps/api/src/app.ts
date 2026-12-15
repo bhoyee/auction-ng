@@ -155,6 +155,9 @@ import {
 } from './reconciliation/reconciliation-controller';
 import { ReconciliationService } from './reconciliation/reconciliation-service';
 import { DiskCheckService } from './alerts/disk-check';
+import { BackupCheckService } from './engineering/backup-check';
+import { EngineeringController } from './engineering/engineering-controller';
+import { EngineeringService } from './engineering/engineering-service';
 import { RiskScanService } from './risk/risk-scan';
 import {
   BuyerInvoiceController,
@@ -228,6 +231,8 @@ export async function createApi(
     reportMail?: MailDelivery;
     /** Tests replace the live System health probes. */
     systemHealth?: SystemHealthService;
+    /** Tests point Engineering at their own server reports. */
+    engineering?: EngineeringService;
   } = {},
 ) {
   const auth = new AuthService(options);
@@ -345,6 +350,7 @@ export async function createApi(
       RiskScanController,
       DiskCheckController,
       SystemHealthController,
+      EngineeringController,
       ExpenseController,
       FinanceOverviewController,
       ReportController,
@@ -598,6 +604,14 @@ export async function createApi(
         ),
       },
       { provide: DiskCheckService, useValue: new DiskCheckService(ledger.db) },
+      {
+        provide: BackupCheckService,
+        useValue: new BackupCheckService(ledger.db),
+      },
+      {
+        provide: EngineeringService,
+        useValue: options.engineering ?? new EngineeringService(),
+      },
       {
         provide: SystemHealthService,
         useValue:

@@ -235,7 +235,7 @@ export function SystemHealthPage({
         {heading}
         <StaffMessage>
           You do not have permission to see system health. Ask an admin to give
-          your role “See system health”.
+          your role “See system health, logs and backups”.
         </StaffMessage>
       </>
     );

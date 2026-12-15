@@ -90,6 +90,7 @@ export * from './expenses';
 export * from './finance-overview';
 export * from './reports';
 export * from './system-health';
+export * from './engineering-records';
 export * from './error-report-scrub';
 export * from './report-exports';
 export * from './report-schedules';
