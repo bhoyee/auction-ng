@@ -9,7 +9,7 @@ copy here in step with the server.
 `/var/lib/giddydeal-ops`, which the API container mounts read-only at `/ops`:
 
 - `logs/<Lagos day>.jsonl`: warnings and errors from every container, masked
-  and grouped, kept 7 days, at most 300 different messages per service a day;
+  and grouped, kept 30 days, at most 300 different messages per service a day;
 - `status.json`: backups, off-site copies, the weekly restore test and when
   the script last ran.
 

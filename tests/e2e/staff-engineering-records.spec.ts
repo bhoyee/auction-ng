@@ -229,7 +229,7 @@ test('system logs filter, scroll, refresh by themselves and keep rows on failure
   // Scrolling to the end loads the rest; a silent refresh keeps all of it.
   await rows.getByText('Older problem 50').scrollIntoViewIfNeeded();
   await expect(rows.getByText('The oldest problem')).toBeVisible();
-  await expect(rows.getByText(/deleted after 7 days/)).toBeVisible();
+  await expect(rows.getByText(/deleted after 30 days/)).toBeVisible();
   const scrolled = await rows.evaluate((e) => e.scrollTop);
   expect(scrolled).toBeGreaterThan(0);
   newest = 'Search is slow.';

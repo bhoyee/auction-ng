@@ -253,7 +253,7 @@ const descriptions: Record<StaffSection, string> = {
   reports: 'Reports with filters, comparisons and exports.',
   'system-health':
     'Live status of the services, queues and server behind GiddyDeal.',
-  'system-logs': 'Warnings and errors from every service, last 7 days.',
+  'system-logs': 'Warnings and errors from every service, kept for 30 days.',
   'mobile-logs': 'Crashes and errors from the app on people’s phones.',
   'database-backups':
     'When the database was last backed up, tested and copied off the server.',

@@ -1,11 +1,12 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { readSystemLogs } from '@auction-ng/api-client/engineering-records';
-import type {
-  SystemLogEntry,
-  SystemLogLevel,
-  SystemLogPeriod,
-  SystemLogService,
+import {
+  systemLogKeepDays,
+  type SystemLogEntry,
+  type SystemLogLevel,
+  type SystemLogPeriod,
+  type SystemLogService,
 } from '@auction-ng/shared/engineering-records';
 import { EmptyState } from '@auction-ng/ui/web/empty-state';
 import { Input } from '@auction-ng/ui/web/input';
@@ -39,6 +40,7 @@ const periods: [SystemLogPeriod, string][] = [
   ['1', 'Last hour'],
   ['24', 'Last 24 hours'],
   ['168', 'Last 7 days'],
+  ['720', `Last ${systemLogKeepDays} days`],
 ];
 
 function Message({ entry }: { entry: SystemLogEntry }) {
@@ -96,7 +98,7 @@ export function SystemLogsPage({
     <>
       <EngineeringHeading
         title="System logs"
-        description="Warnings and errors from every service, last 7 days."
+        description={`Warnings and errors from every service, kept for ${systemLogKeepDays} days.`}
         every="30 seconds"
         list={list}
         online={online}
@@ -183,7 +185,7 @@ export function SystemLogsPage({
                 <EngineeringScroll
                   list={list}
                   label="Warnings and errors"
-                  end="That is everything. Entries are deleted after 7 days."
+                  end={`That is everything. Entries are deleted after ${systemLogKeepDays} days.`}
                 >
                   <table className="lv-eng-table">
                     <caption className="sr-only">

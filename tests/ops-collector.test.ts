@@ -4,6 +4,7 @@ import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { systemLogKeepDays } from '../packages/shared/src/engineering-records';
 import { scrubText } from '../packages/shared/src/error-report-scrub';
 
 // infra/ops/collect-ops.py, run for real against a stand-in docker.
@@ -260,9 +261,20 @@ describe('server log collector', () => {
     expect(entries()[0]?.count).toBe(4001);
   }, 30_000);
 
-  it('caps different messages per service and deletes days older than a week', () => {
+  it('caps different messages per service and deletes days older than a month', () => {
     mkdirSync(join(dir, 'ops/logs'), { recursive: true });
-    writeFileSync(join(dir, 'ops/logs/2020-01-01.jsonl'), '{}\n');
+    const daysAgo = (days: number) =>
+      join(
+        dir,
+        'ops/logs',
+        // Files are named by the day in Lagos.
+        new Date(Date.now() + 3_600_000 - days * 86_400_000)
+          .toISOString()
+          .slice(0, 10) + '.jsonl',
+      );
+    const kept = daysAgo(systemLogKeepDays - 1);
+    const expired = daysAgo(systemLogKeepDays);
+    for (const path of [kept, expired]) writeFileSync(path, '');
     const at = ago(5);
     collect([
       {
@@ -275,7 +287,8 @@ describe('server log collector', () => {
         ]),
       },
     ]);
-    expect(existsSync(join(dir, 'ops/logs/2020-01-01.jsonl'))).toBe(false);
+    expect(existsSync(kept)).toBe(true);
+    expect(existsSync(expired)).toBe(false);
     expect(entries()).toHaveLength(301);
     expect(
       entries().find((e) => e.message.startsWith('More different'))?.count,

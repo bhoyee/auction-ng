@@ -17,8 +17,10 @@ export const systemLogServices = [
 export type SystemLogService = (typeof systemLogServices)[number];
 export const systemLogLevels = ['error', 'warning'] as const;
 export type SystemLogLevel = (typeof systemLogLevels)[number];
-/** Hours back: one hour, one day or the whole week that is kept. */
-export const systemLogPeriods = ['1', '24', '168'] as const;
+/** KEEP_DAYS in infra/ops/collect-ops.py, which deletes older days. */
+export const systemLogKeepDays = 30;
+/** Hours back: one hour, one day, one week or everything that is kept. */
+export const systemLogPeriods = ['1', '24', '168', '720'] as const;
 export type SystemLogPeriod = (typeof systemLogPeriods)[number];
 
 /**
