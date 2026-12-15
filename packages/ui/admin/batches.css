@@ -235,6 +235,18 @@
   padding: 0;
   list-style: none;
 }
+/* Eight categories and the top of the ninth, so it is clear there are more. */
+.lv-batch-left[data-long] {
+  max-height: 400px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding-right: 8px;
+}
+.lv-batch-left[data-long]:focus-visible {
+  outline: 2px solid var(--color-indigo-700);
+  outline-offset: 2px;
+}
 .lv-batch-left li > span {
   display: flex;
   justify-content: space-between;

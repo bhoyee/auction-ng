@@ -422,6 +422,8 @@ Mobile app 1.1.0 (2026-11-28): recent searches, save search, no-results card, Sa
 
 Engineering logs and backups (2026-12-15): System logs and Database backups pages, the server collector and the daily backup alert. Tested by `tests/ops-collector.test.ts` (the real script against a stand-in Docker), `apps/api/tests/engineering-records.test.ts` and `tests/e2e/staff-engineering-records.spec.ts`; screenshots in `docs/design/admin-engineering-records/`. Mobile logs follows once a read-only Sentry token exists.
 
+Batch page “What’s left” (2026-12-15, owner request): more than eight categories scroll inside the card. Tested by `tests/e2e/batch-detail-navigation.spec.ts`; screenshots in `docs/design/batch-categories-left/`.
+
 Background job status on System health (2026-12-15): tested by `apps/api/tests/system-health.test.ts` and `tests/e2e/staff-engineering-records.spec.ts`; screenshots in `docs/design/admin-system-health/`.
 
 Quiet staff page visits and more database connections (2026-12-15): tested by `tests/staff-quiet-requests.test.ts`, `apps/api/tests/engineering-records.test.ts` and `tests/e2e/staff-engineering-records.spec.ts`.
