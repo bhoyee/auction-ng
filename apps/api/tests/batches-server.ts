@@ -6,6 +6,7 @@ import { recalculateQueued } from '../src/batches/batch-recalc';
 import { encryptPii, hashPii } from '../src/security/pii';
 import { seedBatches } from '../prisma/batch-seed';
 import { seedLotSetup } from '../prisma/lot-setup-seed';
+import { confirmStaffFixture } from './confirmed-staff';
 
 async function main() {
   const url = process.env.DATABASE_URL ?? '';
@@ -57,6 +58,7 @@ async function main() {
         expiresAt: new Date(Date.now() + 3600000),
       },
     });
+    await confirmStaffFixture(db, user.id);
     sessions[role] = { token, device, id: user.id };
   }
   const buyer = await db.user.create({

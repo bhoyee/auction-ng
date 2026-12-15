@@ -8,6 +8,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import type { IncomingMessage } from 'node:http';
 import { AuthService, type AuthIdentity } from './auth-service';
+import { requestContext } from '../security/request-context';
 
 /**
  * The permission an endpoint needs; a list means any one of them (the
@@ -43,6 +44,8 @@ export class AuthGuard implements CanActivate {
       authorization?.startsWith('Bearer ') ? authorization.slice(7) : undefined,
       typeof device === 'string' ? device : undefined,
     );
+    const origin = requestContext();
+    if (origin) origin.sessionId = request.identity.sessionId;
     return true;
   }
 }

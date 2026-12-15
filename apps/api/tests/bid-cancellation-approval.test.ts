@@ -13,6 +13,7 @@ import { createApi } from '../src/app';
 import { createSupportClient } from '../../../packages/api-client/src/support';
 import { createClient } from 'redis';
 import { CLOSE_LUA } from '../src/closing/close-lua';
+import { confirmStaffFixture } from './confirmed-staff';
 let ledger: LedgerService,
   bids: BidService,
   service: BidCancellationService,
@@ -50,6 +51,7 @@ async function actor(role: 'buyer' | 'admin' = 'buyer') {
       expiresAt: new Date(Date.now() + 900000),
     },
   });
+  await confirmStaffFixture(ledger.db, user.id);
   const identity = {
     user: {
       id: user.id,

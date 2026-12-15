@@ -75,6 +75,10 @@ import { TwoFactorService } from './auth/two-factor-service';
 import { TwoFactorController } from './auth/two-factor-controller';
 import { PurchaseUnlockService } from './auth/purchase-unlock-service';
 import { PurchaseUnlockController } from './auth/purchase-unlock-controller';
+import { StaffConfirmController } from './policy/staff-confirm-controller';
+import { StaffPolicyGuard } from './policy/staff-policy-guard';
+import { StaffPolicyService } from './policy/staff-policy-service';
+import { requestContextMiddleware } from './security/request-context';
 import { AuthGuard, Public, RolesGuard } from './auth/auth-guard';
 import { SafeExceptionFilter } from './auth/safe-exception-filter';
 import { LedgerService } from './ledger/ledger-service';
@@ -339,6 +343,7 @@ export async function createApi(
       AuthController,
       TwoFactorController,
       PurchaseUnlockController,
+      StaffConfirmController,
       WalletController,
       PaymentController,
       WalletControlsController,
@@ -550,6 +555,10 @@ export async function createApi(
         provide: PurchaseUnlockService,
         useValue: new PurchaseUnlockService(auth),
       },
+      {
+        provide: StaffPolicyService,
+        useValue: new StaffPolicyService(auth),
+      },
       { provide: LedgerService, useValue: ledger },
       { provide: EmailSender, useValue: new EmailSender(ledger.db) },
       {
@@ -651,6 +660,12 @@ export async function createApi(
         useFactory: (reflector: Reflector) => new RolesGuard(reflector),
         inject: [Reflector],
       },
+      {
+        provide: APP_GUARD,
+        useFactory: (policy: StaffPolicyService) =>
+          new StaffPolicyGuard(policy),
+        inject: [StaffPolicyService],
+      },
     ],
   })
   class AppModule {}
@@ -700,6 +715,8 @@ export async function createApi(
       !expenseJson(req) &&
       /^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? ''),
   });
+  // After the body parsers: reading a body would lose the request's context.
+  app.use(requestContextMiddleware);
   app.useGlobalFilters(new SafeExceptionFilter());
   // Development photo uploads (PUT) are allowed on these routes only.
   if (imageStore instanceof LocalImageStore)

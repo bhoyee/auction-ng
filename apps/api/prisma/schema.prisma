@@ -497,6 +497,7 @@ model StaffCredential {
   failedAttempts Int @default(0) @map("failed_attempts")
   lockedUntil DateTime? @map("locked_until") @db.Timestamptz(3)
   passwordChangedAt DateTime? @map("password_changed_at") @db.Timestamptz(3)
+  twoStepDueAt DateTime? @map("two_step_due_at") @db.Timestamptz(3)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   @@map("staff_credentials")
@@ -510,6 +511,9 @@ model StaffSignIn {
   ipMasked String @map("ip_masked") @db.VarChar(48)
   method String @db.VarChar(16)
   newDevice Boolean @default(false) @map("new_device")
+  countries String[] @default([]) @db.VarChar(2)
+  attention String[] @default([]) @db.VarChar(16)
+  confirmedUntil DateTime? @map("confirmed_until") @db.Timestamptz(3)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   @@index([userId, createdAt(sort: Desc), familyId], map: "staff_sign_ins_user_idx")
@@ -1443,6 +1447,9 @@ model AuditLog {
   entityId         String   @map("entity_id") @db.VarChar(160)
   beforeCiphertext Bytes?   @map("before_ciphertext")
   afterCiphertext  Bytes?   @map("after_ciphertext")
+  ipMasked         String?  @map("ip_masked") @db.VarChar(48)
+  country          String?  @db.VarChar(2)
+  sessionId        String?  @map("session_id") @db.Uuid
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   actor            User?    @relation(fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 

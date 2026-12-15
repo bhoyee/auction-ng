@@ -11,6 +11,7 @@ import { createApi } from '../src/app';
 import { BuyerStatsService } from '../src/buyers/buyer-stats';
 import { LedgerService } from '../src/ledger/ledger-service';
 import { decryptPii, encryptPii, hashPii } from '../src/security/pii';
+import { confirmStaffFixture } from './confirmed-staff';
 
 // Buyers list (owner decisions 2026-12-01): figures, segments, tabs,
 // search, paging and who may see or export what.
@@ -114,6 +115,7 @@ async function person(
       ...(options.createdAt ? { buyerLastActiveAt: options.createdAt } : {}),
     },
   });
+  await confirmStaffFixture(ledger.db, user.id);
   return { token, device, userId: user.id, email, phone };
 }
 async function call(who: Who, path: string) {

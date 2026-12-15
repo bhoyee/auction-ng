@@ -59,13 +59,19 @@ import {
   verifyTotp,
 } from './staff-crypto';
 import { consumeTwoFactor, factorError } from './two-factor-proof';
-import { normalizeNigerianPhone, supportRules } from '@auction-ng/shared';
+import {
+  normalizeNigerianPhone,
+  staffPolicyRules,
+  supportRules,
+} from '@auction-ng/shared';
 import { staffAccess } from './staff-access';
 import type { StaffPermission } from '@auction-ng/shared';
 import { TwoFactorService } from './two-factor-service';
 import { maskStaffIp, staffDeviceLabel } from './staff-sign-in-device';
 import { queueStaffSecurityEmail } from './staff-security-email';
 import { createStaffReset } from './staff-password-reset';
+import { signInAttention, usualCountriesFrom } from '../policy/staff-policy';
+import { requestContext } from '../security/request-context';
 
 const CODE_MS = 300000;
 const ACCESS_MS = 900000;
@@ -1033,6 +1039,35 @@ export class AuthService {
     const device = staffDeviceLabel(input.userAgent);
     const address = maskStaffIp(input.ip);
     const at = new Date(this.now());
+    const country = requestContext()?.country ?? null;
+    const history = await tx.staffSignIn.findMany({
+      where: {
+        userId: user.id,
+        // Only sign-ins their owner stood behind say what is usual.
+        attention: { isEmpty: true },
+        createdAt: {
+          gt: new Date(this.now() - staffPolicyRules.usualCountryMs),
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 500,
+      select: { countries: true, createdAt: true },
+    });
+    const attention = signInAttention({
+      first: !seen && !earlier,
+      newDevice: earlier,
+      country,
+      usualCountries: usualCountriesFrom(history),
+      now: at,
+      earlier: history
+        .map((row) => row.createdAt)
+        .filter(
+          (time) => time.getTime() > this.now() - staffPolicyRules.usualHoursMs,
+        ),
+    });
+    // An authenticator or recovery code just proved who this is; a password
+    // alone leaves anything unusual to be confirmed before work starts.
+    const proven = input.method !== 'password';
     await tx.staffSignIn.create({
       data: {
         familyId: input.familyId,
@@ -1042,9 +1077,25 @@ export class AuthService {
         ipMasked: address,
         method: input.method,
         newDevice: earlier,
+        attention: proven ? [] : attention,
+        countries:
+          country && (proven || !attention.includes('new-country'))
+            ? [country]
+            : [],
+        confirmedUntil: proven
+          ? new Date(this.now() + staffPolicyRules.confirmMs)
+          : null,
         createdAt: at,
       },
     });
+    // Two-step sign-in becomes required a week after someone starts.
+    if (!proven)
+      await tx.staffCredential.updateMany({
+        where: { userId: user.id, twoStepDueAt: null },
+        data: {
+          twoStepDueAt: new Date(this.now() + staffPolicyRules.twoStepGraceMs),
+        },
+      });
     await tx.staffCredential.updateMany({
       where: { userId: user.id, failedAttempts: { gt: 0 } },
       data: { failedAttempts: 0 },
@@ -1668,7 +1719,7 @@ export class AuthService {
       await tx.accountSecurityChallenge.updateMany({
         where: {
           sessionId: session.id,
-          purpose: 'purchase-unlock',
+          purpose: { in: ['purchase-unlock', 'staff-confirm'] },
           consumedAt: null,
         },
         data: { sessionId: next.id },

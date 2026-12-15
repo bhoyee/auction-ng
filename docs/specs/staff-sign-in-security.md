@@ -21,7 +21,7 @@ Owner-approved 2026-12-12 (staff and roles part 3a). Rules live in `staffSignInR
   - a device name worked out from the browser's user-agent, such as "Chrome on Windows" (the full user-agent is not stored);
   - a masked address (`102.89.x.x`; IPv6 keeps two groups);
   - the sign-in method.
-- There is no location lookup.
+- The country Cloudflare reports is kept once the sign-in is trusted (2026-12-15, see [staff access policy](staff-access-policy.md)). There is no other location lookup.
 - A sign-in from a device not used in the last 90 days emails the person with the device, masked address and time. The account's first recorded sign-in doesn't.
 
 ## Password reset by email

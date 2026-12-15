@@ -1,5 +1,6 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client';
+import { withAuditOrigin } from '../security/request-context';
 
 // The API holds four pools. PostgreSQL allows 100 connections and a deploy
 // briefly runs two APIs, so 4 x 10 x 2 leaves room for backups and tools.
@@ -25,5 +26,21 @@ export function createDatabase(
     transactionOptions: { maxWait: WAIT_FOR_CONNECTION_MS },
   });
   if (onQuery) client.$on('query', (event) => onQuery(event.query));
-  return client;
+  // Every audited action records where it came from without each of the many
+  // writers having to pass it along. Nothing else is changed.
+  return client.$extends({
+    query: {
+      auditLog: {
+        create: ({ args, query }) =>
+          query({ ...args, data: withAuditOrigin(args.data) }),
+        createMany: ({ args, query }) =>
+          query({
+            ...args,
+            data: Array.isArray(args.data)
+              ? args.data.map(withAuditOrigin)
+              : withAuditOrigin(args.data),
+          }),
+      },
+    },
+  }) as unknown as PrismaClient<'query'>;
 }

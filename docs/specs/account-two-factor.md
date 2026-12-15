@@ -44,3 +44,7 @@ The focused integration suite covers setup, encryption/hash storage, wrong/expir
 Staff/admin authenticator enrollment is now optional and independent per account. This supersedes earlier mandatory staff requirements in this document. Initial administrator and invited staff setup require password creation only. Personal enable/disable continues to require the account password, verified email challenge and current factor when enrolled; enabling confirms the new authenticator before activation. Preserve existing enrolled accounts during migration, invalidate other sessions on security changes, and keep staff-session authentication separate from MFA proof. Do not add a red enable reminder or an administrator-controlled switch for other users.
 
 Reminder amendment (owner-approved 2026-12-11): buyers (web and mobile) and staff without an authenticator see a calm, non-red reminder that links to their own two-factor setting. Closing it hides it for seven days on that device (stored per account; a saved time more than seven days ahead is ignored). It disappears once two-step sign-in is on and shows nothing while status is unknown. Enrollment stays optional; rules live in `packages/shared/src/two-factor-reminder.ts`.
+
+## Owner amendment — 2026-12-15
+
+Two-step sign-in is required for staff again, seven days after they start, and staff can't turn it off. It stays optional for buyers. The staff reminder is now a countdown that can't be closed. See [staff access policy](staff-access-policy.md).

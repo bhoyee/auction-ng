@@ -15,6 +15,7 @@ import type {
 } from '../src/payments/payment-provider';
 import { topupKey } from '../src/reconciliation/collect';
 import { encryptPii, hashPii } from '../src/security/pii';
+import { confirmStaffFixture } from './confirmed-staff';
 
 // Paystack reconciliation browser fixtures (owner mockup admin-recon.png,
 // 2026-12-05): yesterday has the mockup's three exceptions (a missed credit
@@ -128,6 +129,7 @@ async function main() {
         expiresAt: new Date(Date.now() + 3600000),
       },
     });
+    await confirmStaffFixture(db, user.id);
     return { token, device, id: user.id };
   }
   sessions.admin = await person('Olumide Sanni', 'admin');

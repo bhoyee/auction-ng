@@ -10,6 +10,7 @@ import { EmailGroupService } from '../src/buyers/email-group-service';
 import { LedgerService } from '../src/ledger/ledger-service';
 import { readEmailContent } from '../src/email/email-service';
 import { encryptPii, hashPii } from '../src/security/pii';
+import { confirmStaffFixture } from './confirmed-staff';
 
 // Email a group (owner brief, 2026-12-01): who is in the group and who is
 // left out, approval by another admin, quiet hours, a fixed group once
@@ -122,6 +123,7 @@ async function person(
       expiresAt: new Date(Date.now() + HOUR),
     },
   });
+  await confirmStaffFixture(ledger.db, user.id);
   return { token, device, userId: user.id };
 }
 async function call(

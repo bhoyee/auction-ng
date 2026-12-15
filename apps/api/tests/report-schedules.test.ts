@@ -17,6 +17,7 @@ import { LedgerService } from '../src/ledger/ledger-service';
 import { ReportScheduleService } from '../src/reports/schedules/schedule-service';
 import { decryptPii, encryptPii, hashPii } from '../src/security/pii';
 import { OverviewMaintenance } from '../src/staff-admin/overview-maintenance';
+import { confirmStaffFixture } from './confirmed-staff';
 
 // Insights › Reports part 4 (2026-12-11): scheduled email reports go only to
 // admins and to addresses an admin adds, once per period.
@@ -121,6 +122,7 @@ async function person(
       expiresAt: new Date(Date.now() + 3600000),
     },
   });
+  await confirmStaffFixture(ledger.db, user.id);
   return { token, device, userId: user.id, email };
 }
 

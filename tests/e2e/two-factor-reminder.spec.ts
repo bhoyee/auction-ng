@@ -115,29 +115,3 @@ test('buyer with two-step sign-in on sees no reminder', async ({ page }) => {
     page.getByRole('complementary', { name: 'Two-step sign-in reminder' }),
   ).toHaveCount(0);
 });
-
-test('staff reminder opens Account security and goes once 2FA is on', async ({
-  page,
-}) => {
-  const enabled = { value: false };
-  await mockApi(page, 'admin', enabled);
-  await page.goto(staffOrigin + '/');
-  const reminder = page.getByRole('complementary', {
-    name: 'Two-step sign-in reminder',
-  });
-  await expect(reminder).toBeVisible({ timeout: 60_000 });
-  await mkdir(shots, { recursive: true });
-  for (const width of [360, 768, 1280]) {
-    await page.setViewportSize({ width, height: 900 });
-    await page.screenshot({ path: `${shots}/staff-${width}.png` });
-  }
-  await reminder
-    .getByRole('button', { name: 'Turn on two-step sign-in' })
-    .click();
-  const security = page.getByRole('dialog', { name: 'Account security' });
-  await expect(security).toBeVisible();
-  // Pretend setup finished, then close: the status is read again.
-  enabled.value = true;
-  await security.getByRole('button', { name: /close/i }).first().click();
-  await expect(reminder).toBeHidden();
-});
