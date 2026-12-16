@@ -51,8 +51,26 @@ export class AuthGuard implements CanActivate {
 }
 @Injectable()
 export class RolesGuard implements CanActivate {
-  constructor(private readonly reflector: Reflector) {}
-  canActivate(context: ExecutionContext) {
+  constructor(
+    private readonly reflector: Reflector,
+    /** Told about pages a signed-in person may not open. */
+    private readonly onRefused?: (
+      identity: AuthIdentity,
+      context: ExecutionContext,
+    ) => Promise<void>,
+  ) {}
+  canActivate(context: ExecutionContext): boolean | Promise<boolean> {
+    if (this.allowed(context)) return true;
+    const refusal = new ForbiddenException(
+      'Your account does not have permission.',
+    );
+    const { identity } = context.switchToHttp().getRequest<AuthRequest>();
+    if (!identity || !this.onRefused) throw refusal;
+    return this.onRefused(identity, context).then(() => {
+      throw refusal;
+    });
+  }
+  private allowed(context: ExecutionContext) {
     const capability = this.reflector.getAllAndOverride<{
       permission: string | readonly string[];
       allowBuyer: boolean;
@@ -71,7 +89,7 @@ export class RolesGuard implements CanActivate {
           identity.permissions?.some((p) => needed.includes(p)))
       )
         return true;
-      throw new ForbiddenException('Your account does not have permission.');
+      return false;
     }
     const roles = this.reflector.getAllAndOverride<string[]>('auth:roles', [
       context.getHandler(),
@@ -79,8 +97,6 @@ export class RolesGuard implements CanActivate {
     ]);
     if (!roles) return true;
     const request = context.switchToHttp().getRequest<AuthRequest>();
-    if (!request.identity || !roles.includes(request.identity.user.role))
-      throw new ForbiddenException('Your account does not have permission.');
-    return true;
+    return !!request.identity && roles.includes(request.identity.user.role);
   }
 }

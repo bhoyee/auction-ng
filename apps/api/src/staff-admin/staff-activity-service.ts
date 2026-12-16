@@ -503,6 +503,22 @@ export class StaffActivityService {
         ? { permission: 'system.view', message: backupMessage(problem) }
         : undefined;
     }
+    // Session risk (2026-12-16): a staff sign-in was ended automatically.
+    if (kind === 'security.session') {
+      const event = await tx.sessionRiskEvent.findUnique({
+        where: { id },
+        select: { user: { select: { name: true } } },
+      });
+      if (!event) return;
+      return {
+        permission: 'staff.manage',
+        message: {
+          title: 'A staff sign-in was ended to protect the account',
+          description: `${event.user.name.slice(0, 80)}: several unusual things happened in one sign-in within an hour. Ask them if it was them. If not, reset their password.`,
+          href: '/?section=staff',
+        },
+      };
+    }
     // Fraud and risk (2026-11-30): every admin hears about a high-risk flag
     // straight away, with what the system already did about it.
     if (kind === 'risk.flag') {

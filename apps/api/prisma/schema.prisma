@@ -123,6 +123,8 @@ model User {
   staffMembership StaffMembership?
   staffInvitations StaffInvitation[]
   staffSignIns StaffSignIn[]
+  sessionRiskStates SessionRiskState[]
+  sessionRiskEvents SessionRiskEvent[]
   staffPasswordResets StaffPasswordReset[] @relation("StaffPasswordResetFor")
   staffPasswordResetsSent StaffPasswordReset[] @relation("StaffPasswordResetBy")
   staffActions StaffAction[]
@@ -519,6 +521,42 @@ model StaffSignIn {
   @@index([userId, createdAt(sort: Desc), familyId], map: "staff_sign_ins_user_idx")
   @@index([userId, deviceHash, createdAt], map: "staff_sign_ins_device_idx")
   @@map("staff_sign_ins")
+}
+
+// Where a sign-in was last used, to notice it turning up somewhere else.
+model SessionRiskState {
+  familyId String @id @map("family_id") @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  country String? @db.VarChar(2)
+  countryAt DateTime? @map("country_at") @db.Timestamptz(3)
+  deviceLabel String? @map("device_label") @db.VarChar(80)
+  settledAt DateTime? @map("settled_at") @db.Timestamptz(3)
+  settledCountry String? @map("settled_country") @db.VarChar(2)
+  settledDevice String? @map("settled_device") @db.VarChar(80)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([userId, countryAt(sort: Desc)], map: "session_risk_states_user_idx")
+  @@map("session_risk_states")
+}
+
+model SessionRiskEvent {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  familyId String @map("family_id") @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  audience String @db.VarChar(8)
+  kind String @db.VarChar(24)
+  points Int
+  score Int
+  outcome String @db.VarChar(8)
+  enforced Boolean
+  detail String @default("") @db.VarChar(120)
+  place String @default("") @db.VarChar(80)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([familyId, createdAt(sort: Desc)], map: "session_risk_events_family_idx")
+  @@index([userId, createdAt(sort: Desc), id], map: "session_risk_events_user_idx")
+  @@index([createdAt(sort: Desc), id], map: "session_risk_events_recent_idx")
+  @@map("session_risk_events")
 }
 
 model StaffPasswordReset {

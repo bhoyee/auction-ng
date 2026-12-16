@@ -71,6 +71,7 @@ import { maskStaffIp, staffDeviceLabel } from './staff-sign-in-device';
 import { queueStaffSecurityEmail } from './staff-security-email';
 import { createStaffReset } from './staff-password-reset';
 import { signInAttention, usualCountriesFrom } from '../policy/staff-policy';
+import { renewalEndsForRisk } from '../session-risk/session-risk';
 import { requestContext } from '../security/request-context';
 
 const CODE_MS = 300000;
@@ -245,6 +246,15 @@ export class AuthService {
       await this.beforeSessionRevocation(sessions.map((session) => session.id));
       await tx.$executeRaw`SELECT set_config('auction_ng.bid_fenced','on',true)`;
     }
+  }
+  /** Ends one sign-in everywhere. The caller holds the lock on the user. */
+  async endSignIn(tx: Tx, familyId: string) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${familyId},1))`;
+    await this.fenceSessions(tx, { familyId, revokedAt: null });
+    await tx.authSession.updateMany({
+      where: { familyId, revokedAt: null },
+      data: { revokedAt: new Date(this.now()) },
+    });
   }
   private enabled() {
     if (!this.provider)
@@ -1687,6 +1697,11 @@ export class AuthService {
             session.user.role !== 'buyer')
       )
         return null;
+      // Staff sign-ins are checked on every request instead.
+      if (!staff && (await renewalEndsForRisk(tx, session, this.now()))) {
+        await this.endSignIn(tx, session.familyId);
+        return null;
+      }
       await this.fenceSessions(tx, { id: session.id });
       await tx.authSession.update({
         where: { id: session.id },

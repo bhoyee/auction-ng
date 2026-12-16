@@ -27,6 +27,7 @@ export const staffAttentionSchema = z.enum([
   'new-device',
   'new-country',
   'unusual-hour',
+  'unusual-activity',
 ]);
 export type StaffAttention = z.infer<typeof staffAttentionSchema>;
 
