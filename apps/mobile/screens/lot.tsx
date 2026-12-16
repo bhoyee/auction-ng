@@ -49,6 +49,7 @@ import {
 } from '../lib/purchase-unlock';
 import { PurchaseUnlockSheet } from '../components/ui/purchase-unlock-sheet';
 import { LotGallery } from '../components/ui/lot-gallery';
+import { LotWatch } from '../components/ui/lot-watch';
 import { PhotoBidStatus } from '../components/ui/bid-status-pill';
 import { cardBidStatus } from '@auction-ng/shared/card-bid-status';
 import { useBidStates, useSawLead } from '../lib/bid-status';
@@ -319,6 +320,14 @@ export default function LotScreen() {
         <Body tone="section" style={[n.grow, n.bold]}>
           {lot.title}
         </Body>
+        <LotWatch
+          key={`watch:${lot.id}`}
+          lotId={lot.id}
+          onMessage={(tone, text) => {
+            setMessage(tone === 'success' ? text : '');
+            setError(tone === 'error' ? text : '');
+          }}
+        />
         <Pressable
           style={n.icon}
           accessibilityRole="button"

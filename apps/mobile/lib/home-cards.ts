@@ -24,15 +24,11 @@ export function homeCardCopy(input: {
     pickup: {
       label: 'Awaiting pickup',
       value:
-        awaitingPickup === undefined
-          ? PENDING
-          : awaitingPickup === 0
-            ? 'All collected'
-            : plural(awaitingPickup, 'item'),
+        awaitingPickup === undefined ? PENDING : plural(awaitingPickup, 'item'),
       detail:
         awaitingPickup && awaitingPickup > 0
           ? 'Bring your pickup pass to collect'
-          : 'Paid wins to collect appear here',
+          : 'Paid wins and Buy Now items appear here',
     },
     savings: {
       label: 'Saved vs retail',
