@@ -11,9 +11,11 @@ jobs:
       DATABASE_URL: postgresql://auction_ng:auction_ng_ci@localhost:5432/auction_ng
       MEILISEARCH_URL: http://localhost:7700
       MEILI_MASTER_KEY: auction-ng-ci-search-key
+    # Google's public copy of Docker Hub: the same images, no login. GitHub's own
+    # Docker Hub login failed on 2026-12-16 and no check could start.
     services:
       mailpit:
-        image: axllent/mailpit:v1.32.0
+        image: mirror.gcr.io/axllent/mailpit:v1.32.0
         ports:
           - 8025:8025
         env:
@@ -24,7 +26,7 @@ jobs:
           --health-timeout 3s
           --health-retries 20
       meilisearch:
-        image: getmeili/meilisearch:v1.23.0
+        image: mirror.gcr.io/getmeili/meilisearch:v1.23.0
         env:
           MEILI_ENV: development
           MEILI_MASTER_KEY: auction-ng-ci-search-key
@@ -39,7 +41,7 @@ jobs:
           --health-timeout 3s
           --health-retries 20
       postgres:
-        image: postgres:16.13-alpine
+        image: mirror.gcr.io/library/postgres:16.13-alpine
         env:
           POSTGRES_USER: auction_ng
           POSTGRES_PASSWORD: auction_ng_ci
@@ -52,7 +54,7 @@ jobs:
           --health-timeout 3s
           --health-retries 20
       redis:
-        image: redis:7.4.9-alpine
+        image: mirror.gcr.io/library/redis:7.4.9-alpine
         ports:
           - 6379:6379
         options: >-

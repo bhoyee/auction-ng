@@ -55,7 +55,14 @@ jobs:
           for v in API_DOMAIN WEB_DOMAIN; do
             [[ "${!v}" =~ ^[a-z0-9.-]+\.[a-z]{2,}$ ]] || { echo "::error::Repository variable $v is missing or invalid"; exit 1; }
           done
+      # Base images come from Google's public copy of Docker Hub first, which
+      # needs no login; Docker Hub itself is the fallback.
       - uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
