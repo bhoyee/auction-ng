@@ -55,8 +55,18 @@ it('adds photo storage for staff only, and hot reload for local work only', () =
   expect(local).not.toContain('null');
 });
 
-it('covers every page and refuses frames in old browsers too', () => {
+it('covers every page, not its files, and refuses frames in old browsers too', () => {
   const { source, headers } = browserPolicyHeaders(live);
-  expect(source).toBe('/:path*');
+  const covers = new RegExp(`^${source}$`);
+  for (const page of ['/', '/wallet', '/lots/abc', '/pickup/sw.js', '/nope'])
+    expect(page).toMatch(covers);
+  for (const file of [
+    '/_next/static/chunks/a.js',
+    '/_next/image',
+    '/banners/optimized/a.avif',
+    '/demo/a.webp',
+    '/img/logo-360.avif',
+  ])
+    expect(file).not.toMatch(covers);
   expect(headers).toContainEqual({ key: 'X-Frame-Options', value: 'DENY' });
 });

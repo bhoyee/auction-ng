@@ -74,10 +74,15 @@ export function browserPolicy(options) {
     .join('; ');
 }
 
-/** The headers for every page of a site. */
+/**
+ * The headers for every page of a site. Browsers only follow them on the page
+ * itself, so scripts, styles, fonts and pictures go without: there they only
+ * added about 560 bytes to each of some 40 files, which slowed the home page.
+ */
 export function browserPolicyHeaders(options) {
   return {
-    source: '/:path*',
+    source:
+      '/((?!_next/static/|_next/image|(?:app|banners|demo|img|placeholders|stores|wins)/).*)',
     headers: [
       { key: 'Content-Security-Policy', value: browserPolicy(options) },
       // The same "no other site may show us in a frame", for old browsers.
