@@ -16,6 +16,7 @@ const config: NextConfig = {
     '@auction-ng/api-client',
   ],
   devIndicators: false,
+  poweredByHeader: false,
   async headers() {
     return [
       {

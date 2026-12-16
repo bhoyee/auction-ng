@@ -115,6 +115,18 @@ it('finds every private route, and Caddy blocks each one', () => {
     expect(otherPublic).toContain(open);
 });
 
+it('does not name the software behind the site', async () => {
+  expect((await fetch(base + '/health')).headers.has('x-powered-by')).toBe(
+    false,
+  );
+  const caddy = readFileSync(
+    join(__dirname, '../../../infra/Caddyfile'),
+    'utf8',
+  );
+  for (const name of ['Server', 'X-Powered-By', 'Via'])
+    expect(caddy).toMatch(new RegExp(`^\\s*-${name}$`, 'm'));
+});
+
 it('refuses no key, a wrong key and a key signed for a different job', async () => {
   for (const { path, secret } of jobs) {
     const value = process.env[secret] ?? '';

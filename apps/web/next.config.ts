@@ -3,6 +3,7 @@ import type { NextConfig } from 'next';
 const config: NextConfig = {
   transpilePackages: ['@auction-ng/ui'],
   devIndicators: false,
+  poweredByHeader: false,
   // AVIF first: the home hero is the largest early image on 4G (LCP budget).
   images: { formats: ['image/avif', 'image/webp'] },
   // Development photos (no R2) are served by the API.
