@@ -1,0 +1,35 @@
+# Weekly update pull requests. They are never merged by themselves: each goes
+# through the full checks and waits for a person.
+# See docs/specs/package-updates.md.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '07:00'
+      timezone: Africa/Lagos
+    # A hacked release is usually found and removed within a few days.
+    # Security fixes are not held back.
+    cooldown:
+      default-days: 5
+    open-pull-requests-limit: 2
+    groups:
+      small-updates:
+        update-types: [minor, patch]
+    ignore:
+      # The phone app's packages move together with Expo, by hand.
+      - dependency-name: 'expo*'
+      - dependency-name: '@expo/*'
+      - dependency-name: 'react-native*'
+      - dependency-name: '@react-native*'
+      - dependency-name: '@shopify/flash-list'
+      - dependency-name: react
+      - dependency-name: react-dom
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

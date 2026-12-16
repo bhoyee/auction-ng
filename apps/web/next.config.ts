@@ -1,4 +1,5 @@
 import type { NextConfig } from 'next';
+import { browserPolicyHeaders } from '@auction-ng/config/browser-policy';
 
 const config: NextConfig = {
   transpilePackages: ['@auction-ng/ui'],
@@ -21,6 +22,14 @@ const config: NextConfig = {
   },
   async headers() {
     return [
+      browserPolicyHeaders({
+        production: process.env.NODE_ENV === 'production',
+        apiUrl: process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000',
+        realtimeUrl:
+          process.env.NEXT_PUBLIC_REALTIME_URL ?? 'http://localhost:4001',
+        sentryDsn: process.env.NEXT_PUBLIC_SENTRY_WEB_DSN,
+        turnstile: true,
+      }),
       {
         source: '/banners/optimized/:path*',
         headers: [
