@@ -11,6 +11,8 @@ export type RequestContext = {
   /** Browser and system, such as "Chrome on Windows"; null when unknown. */
   device?: string | null;
   sessionId?: string;
+  /** Set while answering a signed-in buyer: the only rows they may see. */
+  buyerId?: string;
 };
 const storage = new AsyncLocalStorage<RequestContext>();
 export const requestContext = () => storage.getStore();

@@ -116,6 +116,8 @@ services:
       SENTRY_SERVER_DSN: ${SENTRY_SERVER_DSN:-}
       # Session risk: 'record' only writes down, 'enforce' acts on it.
       SESSION_RISK_MODE: ${SESSION_RISK_MODE:-record}
+      # A buyer's request sees only that buyer's money records; 'off' stops it.
+      BUYER_ROW_RULES: ${BUYER_ROW_RULES:-on}
       OPS_STATUS_DIR: /ops
       # Mobile logs page: a Sentry token that can only read issues.
       SENTRY_READ_TOKEN: ${SENTRY_READ_TOKEN:-}

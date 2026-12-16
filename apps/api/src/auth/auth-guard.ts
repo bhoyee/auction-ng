@@ -8,6 +8,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import type { IncomingMessage } from 'node:http';
 import { AuthService, type AuthIdentity } from './auth-service';
+import { buyerRowRulesOn } from '../database/buyer-rows';
 import { requestContext } from '../security/request-context';
 
 /**
@@ -45,7 +46,11 @@ export class AuthGuard implements CanActivate {
       typeof device === 'string' ? device : undefined,
     );
     const origin = requestContext();
-    if (origin) origin.sessionId = request.identity.sessionId;
+    if (origin) {
+      origin.sessionId = request.identity.sessionId;
+      if (request.identity.user.role === 'buyer' && buyerRowRulesOn())
+        origin.buyerId = request.identity.user.id;
+    }
     return true;
   }
 }

@@ -440,4 +440,6 @@ Internal connections, release A (2026-12-15): signed service keys, Caddy block a
 
 Session risk (2026-12-16): recording only. Tested by `tests/session-risk-rules.test.ts`, `apps/api/tests/session-risk.test.ts` and `apps/api/tests/risk.test.ts`. Open: review two weeks of records with the owner, then decide on `SESSION_RISK_MODE=enforce`. See docs/specs/session-risk.md.
 
-Database login (2026-12-16): limited API login and add-only audit log. Tested by `tests/app-login-access.test.ts` and `apps/api/tests/app-login.test.ts`. Open: switch it on live, then the row rules trial on wallets, withdrawals and bank details. See docs/specs/database-login.md.
+Database login (2026-12-16): limited API login and add-only audit log. Tested by `tests/app-login-access.test.ts` and `apps/api/tests/app-login.test.ts`. Live and switched on since 2026-12-16 05:32 UTC. See docs/specs/database-login.md.
+
+Buyer row rules (2026-12-16): a trial on wallets, withdrawals and bank details. Tested by `tests/buyer-row-rules.test.ts`, `apps/api/tests/buyer-row-rules.test.ts` and `apps/api/tests/purchases.test.ts`. See docs/specs/buyer-row-rules.md. **MONEY/BID CHANGE — needs human review.**

@@ -71,6 +71,7 @@ import {
 } from './withdrawal-bank-details';
 import { BankChangeService } from './bank-change-service';
 import { consumeTwoFactor, factorError } from '../auth/two-factor-proof';
+import { acrossBuyers } from '../database/buyer-rows';
 import { WalletControlsService } from '../payments/wallet-controls-service';
 import { checkWithdrawal } from '../risk/risk-engine';
 export class WithdrawalService {
@@ -421,10 +422,12 @@ export class WithdrawalService {
         where: { bvnHash, id: { not: userId } },
         select: { id: true },
       }),
-      db.withdrawalBank.findFirst({
-        where: { accountHash, userId: { not: userId } },
-        select: { id: true },
-      }),
+      acrossBuyers(() =>
+        db.withdrawalBank.findFirst({
+          where: { accountHash, userId: { not: userId } },
+          select: { id: true },
+        }),
+      ),
     ]);
     const code = bvnOwner
       ? BVN_ALREADY_LINKED

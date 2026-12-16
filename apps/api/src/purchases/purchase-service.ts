@@ -26,6 +26,7 @@ import type {
   PaymentProvider,
   VerifiedTransfer,
 } from '../payments/payment-provider';
+import { acrossBuyers } from '../database/buyer-rows';
 import { decryptPii, encryptPii, hashPii } from '../security/pii';
 
 type Identity = { userId: string; sessionId: string };
@@ -572,13 +573,17 @@ export class PurchaseService {
       take: 50,
     });
     for (const intent of intents) {
-      if (intent.holdId)
-        await this.ledger.releaseHold({
-          walletId: intent.walletId,
-          holdId: intent.holdId,
-          idempotencyKey: `bid:release:${intent.id}`,
-          reference: `bid:release:${intent.id}`,
-        });
+      const { holdId } = intent;
+      // These are the other bidders' holds, so the buyer's row rules step aside.
+      if (holdId)
+        await acrossBuyers(() =>
+          this.ledger.releaseHold({
+            walletId: intent.walletId,
+            holdId,
+            idempotencyKey: `bid:release:${intent.id}`,
+            reference: `bid:release:${intent.id}`,
+          }),
+        );
       await this.ledger.db.bidFundingIntent.update({
         where: { id: intent.id },
         data: { status: 'released' },
