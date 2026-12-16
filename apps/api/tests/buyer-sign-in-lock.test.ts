@@ -60,7 +60,11 @@ async function buyer(role: 'buyer' | 'support' = 'buyer') {
   return { email, user };
 }
 /** A fresh address and, unless given, a fresh device for every try. */
-const ask = (email: string, password = PASSWORD, deviceId = randomUUID()) =>
+const ask = (
+  email: string,
+  password = PASSWORD,
+  deviceId: string = randomUUID(),
+) =>
   auth.requestCode(
     { email, password, deviceId, client: 'web', purpose: 'login' },
     randomUUID(),
