@@ -25,7 +25,7 @@ jobs:
     # The Contabo secrets are repository secrets.
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           sparse-checkout: infra/deploy/watchdog.sh
           sparse-checkout-cone-mode: false
