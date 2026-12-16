@@ -15,6 +15,8 @@ import {
   purchasedLotUpdateSchema,
 } from '@auction-ng/shared';
 import { encryptPii, hashPii } from '../src/security/pii';
+import { runInRequestContext } from '../src/security/request-context';
+import { limitedLogin } from './limited-login';
 import type {
   PaymentProvider,
   VerifiedTransfer,
@@ -323,6 +325,67 @@ it('blocks new bid acceptance during checkout and releases all existing bids aft
     ).toBe('cancelled');
   } finally {
     await buyerReads.onModuleDestroy();
+  }
+});
+it('gives every other bidder their money back inside the buyer’s own request, with row rules on', async () => {
+  const login = await limitedLogin(
+    process.env.PURCHASE_TEST_DATABASE_URL ?? '',
+  );
+  const limited = new LedgerService(login.url);
+  try {
+    const who = await buyer(),
+      item = await lot(),
+      bidders = [await buyer(), await buyer()];
+    for (const [index, bidder] of bidders.entries()) {
+      const request = {
+        maxKobo: 200000 + index * 100000,
+        mode: 'direct' as const,
+        idempotencyKey: randomUUID(),
+      };
+      const prepared = await bids.prepare(
+        bidder,
+        item.id,
+        request,
+        bidder.token,
+        bidder.device,
+      );
+      await bids.accept(
+        item.id,
+        {
+          preparationId: prepared.preparationId,
+          idempotencyKey: request.idempotencyKey,
+        },
+        bidder.token,
+        bidder.device,
+      );
+      expect((await ledger.balances(bidder.walletId)).heldKobo).toBeGreaterThan(
+        0n,
+      );
+    }
+    // The API's login, answering this buyer: nobody else's wallet exists.
+    const paid = await runInRequestContext(
+      { ipMasked: 'x', country: null, buyerId: who.userId },
+      async () => {
+        expect(await limited.db.wallet.count()).toBe(1);
+        return await new PurchaseService(limited, bids, provider).start(
+          who,
+          item.id,
+          input(),
+        );
+      },
+    );
+    expect(paid.status).toBe('paid');
+    for (const bidder of bidders)
+      expect(await ledger.balances(bidder.walletId)).toEqual({
+        availableKobo: 10000000n,
+        heldKobo: 0n,
+      });
+    expect(
+      await ledger.db.purchase.findUniqueOrThrow({ where: { id: paid.id } }),
+    ).toMatchObject({ holdsReleasedAt: expect.any(Date) });
+  } finally {
+    await limited.close();
+    await login.remove();
   }
 });
 it.each(['local_card', 'international_card', 'bank_transfer'] as const)(

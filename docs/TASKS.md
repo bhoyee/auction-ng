@@ -442,4 +442,6 @@ Session risk (2026-12-16): recording only. Tested by `tests/session-risk-rules.t
 
 Mobile watch button (2026-12-16): the item page has the website's heart beside Share, and the home "Awaiting pickup" card always shows a number of items (paid wins and Buy Now). Reaches phones by over-the-air update.
 
-Database login (2026-12-16): limited API login and add-only audit log. Tested by `tests/app-login-access.test.ts` and `apps/api/tests/app-login.test.ts`. Open: switch it on live, then the row rules trial on wallets, withdrawals and bank details. See docs/specs/database-login.md.
+Database login (2026-12-16): limited API login and add-only audit log. Tested by `tests/app-login-access.test.ts` and `apps/api/tests/app-login.test.ts`. Live and switched on since 2026-12-16 05:32 UTC. See docs/specs/database-login.md.
+
+Buyer row rules (2026-12-16): a trial on wallets, withdrawals and bank details. Tested by `tests/buyer-row-rules.test.ts`, `apps/api/tests/buyer-row-rules.test.ts` and `apps/api/tests/purchases.test.ts`. See docs/specs/buyer-row-rules.md. **MONEY/BID CHANGE — needs human review.**

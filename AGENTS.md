@@ -181,6 +181,7 @@ Any change to bidding or money code needs: tests covering the change, a concurre
 - Private worker routes (owner-approved 2026-12-15) use `@InternalJob` and a signed, single-use service key, and Caddy blocks them from the internet. Never compare keys in a controller. See docs/specs/internal-connections.md.
 - Session risk (owner-approved 2026-12-15) only records until the owner agrees to `SESSION_RISK_MODE=enforce`. A changed address never counts, and buyers are never checked while bidding. See docs/specs/session-risk.md.
 - The API's database login is limited (owner-approved 2026-12-15). When code starts deleting from a table, add it to `apps/api/prisma/app-login-access.ts`. Never change or delete `audit_log` rows, and never run the API with the owner's login to get round a missing right. See docs/specs/database-login.md.
+- While a buyer's request is answered, the database shows only that buyer's wallet, withdrawals, payout banks and top-up account (owner-approved 2026-12-15). Work on other buyers' records there needs `acrossBuyers`, kept as small as possible, with a test that uses the limited login. See docs/specs/buyer-row-rules.md.
 - Role-based access on every admin endpoint (`admin`, `intake`, `warehouse`, `finance`, `support`).
 - Rate-limit login, OTP, bidding, top-up and withdrawal endpoints.
 - Every admin action writes to `audit_log` (who, what, before, after).

@@ -1,6 +1,6 @@
 # Database login and audit log
 
-Owner-approved 2026-12-15, after a security audit. Part 4 of 4, first half. The trial of row rules on wallets, withdrawals and bank details is a separate change.
+Owner-approved 2026-12-15, after a security audit. Part 4 of 4, first half. The second half is docs/specs/buyer-row-rules.md.
 
 ## Two logins
 

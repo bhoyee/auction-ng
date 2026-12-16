@@ -41,6 +41,7 @@ import {
 import { LedgerService } from '../ledger/ledger-service';
 import { decryptPii, encryptPii, hashPii } from '../security/pii';
 import type { PaymentProvider, VerifiedTransfer } from './payment-provider';
+import { acrossBuyers } from '../database/buyer-rows';
 import type { Payment } from '../generated/prisma/client';
 import { WalletControlsService } from './wallet-controls-service';
 
@@ -646,9 +647,12 @@ export class PaymentService {
           consentedAt: user.walletConsentedAt,
         },
       });
-      account = await this.ledger.db.virtualAccount.findUniqueOrThrow({
-        where: { customerCode: remote.customerCode },
-      });
+      // Paystack's answer could belong to someone else; the check below says so.
+      account = await acrossBuyers(() =>
+        this.ledger.db.virtualAccount.findUniqueOrThrow({
+          where: { customerCode: remote.customerCode },
+        }),
+      );
       if (account.userId !== userId) throw new ConflictException();
       await this.ledger.db.user.update({
         where: { id: userId },
