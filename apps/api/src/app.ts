@@ -76,7 +76,8 @@ import { TwoFactorController } from './auth/two-factor-controller';
 import { PurchaseUnlockService } from './auth/purchase-unlock-service';
 import { PurchaseUnlockController } from './auth/purchase-unlock-controller';
 import { StaffConfirmController } from './policy/staff-confirm-controller';
-import { StaffPolicyGuard } from './policy/staff-policy-guard';
+import { routeOf, StaffPolicyGuard } from './policy/staff-policy-guard';
+import { SessionRiskService } from './session-risk/session-risk-service';
 import { StaffPolicyService } from './policy/staff-policy-service';
 import { requestContextMiddleware } from './security/request-context';
 import { AuthGuard, Public, RolesGuard } from './auth/auth-guard';
@@ -557,7 +558,7 @@ export async function createApi(
       },
       {
         provide: StaffPolicyService,
-        useValue: new StaffPolicyService(auth),
+        useValue: new StaffPolicyService(auth, new SessionRiskService(auth)),
       },
       { provide: LedgerService, useValue: ledger },
       { provide: EmailSender, useValue: new EmailSender(ledger.db) },
@@ -657,8 +658,11 @@ export async function createApi(
       },
       {
         provide: APP_GUARD,
-        useFactory: (reflector: Reflector) => new RolesGuard(reflector),
-        inject: [Reflector],
+        useFactory: (reflector: Reflector, policy: StaffPolicyService) =>
+          new RolesGuard(reflector, (identity, context) =>
+            policy.refused(identity, routeOf(context)),
+          ),
+        inject: [Reflector, StaffPolicyService],
       },
       {
         provide: APP_GUARD,

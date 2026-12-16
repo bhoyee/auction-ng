@@ -27,6 +27,8 @@ const reasonText: Record<StaffAttention, string> = {
   'new-device': 'this device hasn’t been used with your account before',
   'new-country': 'you’re connecting from a country you haven’t worked from',
   'unusual-hour': 'this isn’t a time you usually sign in',
+  'unusual-activity':
+    'something about this sign-in changed while it was in use',
 };
 function why(reasons: StaffAttention[]) {
   const texts = reasons.map((reason) => reasonText[reason]);

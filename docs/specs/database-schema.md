@@ -3788,6 +3788,63 @@ Indexes (including those backing primary/unique keys):
 - `search_index_jobs_pending_idx`: `CREATE INDEX search_index_jobs_pending_idx ON public.search_index_jobs USING btree (version) WHERE (version > applied_version)`
 - `search_index_jobs_pkey`: `CREATE UNIQUE INDEX search_index_jobs_pkey ON public.search_index_jobs USING btree (lot_id)`
 
+## session_risk_events
+
+| Column     | PostgreSQL type             | Nullable | Default               |
+| ---------- | --------------------------- | -------- | --------------------- |
+| id         | uuid                        | No       | gen_random_uuid()     |
+| family_id  | uuid                        | No       | —                     |
+| user_id    | uuid                        | No       | —                     |
+| audience   | character varying(8)        | No       | —                     |
+| kind       | character varying(24)       | No       | —                     |
+| points     | integer                     | No       | —                     |
+| score      | integer                     | No       | —                     |
+| outcome    | character varying(8)        | No       | —                     |
+| enforced   | boolean                     | No       | —                     |
+| detail     | character varying(120)      | No       | ''::character varying |
+| place      | character varying(80)       | No       | ''::character varying |
+| created_at | timestamp(3) with time zone | No       | now()                 |
+
+Relations and constraints:
+
+- `session_risk_events_audience`: `CHECK (audience::text = ANY (ARRAY['staff'::character varying, 'buyer'::character varying]::text[]))`
+- `session_risk_events_kind`: `CHECK (kind::text = ANY (ARRAY['impossible-travel'::character varying, 'browser-changed'::character varying, 'refused-pages'::character varying, 'many-exports'::character varying, 'many-profiles'::character varying, 'failed-confirmation'::character varying, 'risky-withdrawal'::character varying]::text[]))`
+- `session_risk_events_outcome`: `CHECK (outcome::text = ANY (ARRAY['none'::character varying, 'confirm'::character varying, 'end'::character varying, 'review'::character varying]::text[]))`
+- `session_risk_events_pkey`: `PRIMARY KEY (id)`
+- `session_risk_events_points`: `CHECK (points >= 0 AND score >= points)`
+- `session_risk_events_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `session_risk_events_family_idx`: `CREATE INDEX session_risk_events_family_idx ON public.session_risk_events USING btree (family_id, created_at DESC)`
+- `session_risk_events_pkey`: `CREATE UNIQUE INDEX session_risk_events_pkey ON public.session_risk_events USING btree (id)`
+- `session_risk_events_recent_idx`: `CREATE INDEX session_risk_events_recent_idx ON public.session_risk_events USING btree (created_at DESC, id)`
+- `session_risk_events_user_idx`: `CREATE INDEX session_risk_events_user_idx ON public.session_risk_events USING btree (user_id, created_at DESC, id)`
+
+## session_risk_states
+
+| Column          | PostgreSQL type             | Nullable | Default |
+| --------------- | --------------------------- | -------- | ------- |
+| family_id       | uuid                        | No       | —       |
+| user_id         | uuid                        | No       | —       |
+| country         | character varying(2)        | Yes      | —       |
+| country_at      | timestamp(3) with time zone | Yes      | —       |
+| device_label    | character varying(80)       | Yes      | —       |
+| settled_at      | timestamp(3) with time zone | Yes      | —       |
+| settled_country | character varying(2)        | Yes      | —       |
+| settled_device  | character varying(80)       | Yes      | —       |
+| created_at      | timestamp(3) with time zone | No       | now()   |
+
+Relations and constraints:
+
+- `session_risk_states_pkey`: `PRIMARY KEY (family_id)`
+- `session_risk_states_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
+
+Indexes (including those backing primary/unique keys):
+
+- `session_risk_states_pkey`: `CREATE UNIQUE INDEX session_risk_states_pkey ON public.session_risk_states USING btree (family_id)`
+- `session_risk_states_user_idx`: `CREATE INDEX session_risk_states_user_idx ON public.session_risk_states USING btree (user_id, country_at DESC)`
+
 ## staff_actions
 
 | Column            | PostgreSQL type             | Nullable | Default           |
@@ -3822,7 +3879,7 @@ Indexes (including those backing primary/unique keys):
 
 Relations and constraints:
 
-- `staff_activity_events_kind_check`: `CHECK (kind::text = ANY (ARRAY['withdrawal.review'::character varying, 'bid-cancellation.review'::character varying, 'support.open'::character varying, 'support.reply'::character varying, 'sale.completed'::character varying, 'workspace.changed'::character varying, 'bidding.paused'::character varying, 'bidding.resumed'::character varying, 'risk.flag'::character varying, 'email-group.review'::character varying, 'system.disk'::character varying, 'expense.review'::character varying, 'reconciliation.exceptions'::character varying, 'ledger.integrity'::character varying, 'refund.review'::character varying, 'withdrawal.failed'::character varying, 'payouts.low_balance'::character varying, 'reconciliation.failed'::character varying, 'reconciliation.weekly'::character varying, 'support.sla'::character varying, 'system.backup'::character varying]::text[]))`
+- `staff_activity_events_kind_check`: `CHECK (kind::text = ANY (ARRAY['withdrawal.review'::character varying, 'bid-cancellation.review'::character varying, 'support.open'::character varying, 'support.reply'::character varying, 'sale.completed'::character varying, 'workspace.changed'::character varying, 'bidding.paused'::character varying, 'bidding.resumed'::character varying, 'risk.flag'::character varying, 'email-group.review'::character varying, 'system.disk'::character varying, 'expense.review'::character varying, 'reconciliation.exceptions'::character varying, 'ledger.integrity'::character varying, 'refund.review'::character varying, 'withdrawal.failed'::character varying, 'payouts.low_balance'::character varying, 'reconciliation.failed'::character varying, 'reconciliation.weekly'::character varying, 'support.sla'::character varying, 'system.backup'::character varying, 'security.session'::character varying]::text[]))`
 - `staff_activity_events_pkey`: `PRIMARY KEY (id)`
 - `staff_activity_events_source_key_key`: `UNIQUE (source_key)`
 

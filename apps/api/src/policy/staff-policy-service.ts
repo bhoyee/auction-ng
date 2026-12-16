@@ -1,4 +1,8 @@
-import { HttpException, UnauthorizedException } from '@nestjs/common';
+import {
+  HttpException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import {
@@ -18,6 +22,11 @@ import { verifyStaffPassword } from '../auth/staff-crypto';
 import { consumeTwoFactor, factorError } from '../auth/two-factor-proof';
 import { decryptPii, encryptPii, hashPii } from '../security/pii';
 import { requestContext } from '../security/request-context';
+import {
+  sessionRiskEnforced,
+  type RiskResult,
+} from '../session-risk/session-risk';
+import type { SessionRiskService } from '../session-risk/session-risk-service';
 import { confirmStaffSignIn } from './staff-confirmation';
 import { decideStaffAccess, usualCountriesFrom } from './staff-policy';
 import type { Sensitivity } from './staff-route-sensitivity';
@@ -38,6 +47,9 @@ type SignInRow = {
   attention: StaffAttention[] | null;
   confirmed_until: Date | null;
 };
+/** Exports and reveals, which the session risk rules count. */
+const takesData = /export|reveal|\/link$/;
+const PROFILE = 'GET admin/buyers/:id';
 
 /**
  * Staff access policy (2026-12-15). Runs on every staff request after the
@@ -45,7 +57,10 @@ type SignInRow = {
  * it's them. The decision itself is in staff-policy.ts.
  */
 export class StaffPolicyService {
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly risk: SessionRiskService,
+  ) {}
 
   isStaff(identity: AuthIdentity) {
     return staffRoles.some((role) => role === identity.user.role);
@@ -75,10 +90,14 @@ export class StaffPolicyService {
       }
     }
     return {
+      familyId: row.family_id,
       now: this.auth.time(),
       twoStepOn: row.authenticator_enabled,
       twoStepDueAt: row.two_step_due_at,
-      attention: row.attention ?? [],
+      // Back to only recording: nobody is asked for this any more.
+      attention: (row.attention ?? []).filter(
+        (reason) => reason !== 'unusual-activity' || sessionRiskEnforced(),
+      ),
       country,
       countries,
       confirmedUntil: row.confirmed_until,
@@ -103,15 +122,90 @@ export class StaffPolicyService {
   }
 
   /** Refuses the request unless the policy allows it. */
-  async enforce(identity: AuthIdentity, sensitivity: Sensitivity) {
+  async enforce(
+    identity: AuthIdentity,
+    sensitivity: Sensitivity,
+    target?: { route: string; id?: string },
+  ) {
     if (sensitivity === 'account') return;
-    const decision = decideStaffAccess({
-      ...(await this.context(identity)),
-      sensitivity,
-    });
-    if (decision.allow) return;
-    throw new HttpException(
-      decision.need === 'setup'
+    const context = await this.context(identity);
+    const { familyId } = context;
+    const attention = [...context.attention];
+    if (
+      familyId &&
+      (await this.risky(sensitivity, () =>
+        this.risk.place(
+          identity.user.id,
+          familyId,
+          !!context.confirmedUntil &&
+            context.confirmedUntil.getTime() > context.now,
+        ),
+      )) &&
+      !attention.includes('unusual-activity')
+    )
+      attention.push('unusual-activity');
+    const decision = decideStaffAccess({ ...context, attention, sensitivity });
+    if (!decision.allow) throw this.refusal(decision.need);
+    const kind =
+      target?.route === PROFILE
+        ? ('many-profiles' as const)
+        : sensitivity === 'sensitive' && target && takesData.test(target.route)
+          ? ('many-exports' as const)
+          : null;
+    if (
+      kind &&
+      familyId &&
+      (await this.risky(sensitivity, () =>
+        this.risk.counted(
+          identity.user.id,
+          familyId,
+          kind,
+          kind === 'many-profiles' ? target?.id : undefined,
+        ),
+      ))
+    )
+      throw this.refusal('confirm');
+  }
+
+  /** A page the permission check refused; many different ones are a signal. */
+  async refused(identity: AuthIdentity, route: string) {
+    if (this.isStaff(identity))
+      await this.risky('normal', () => this.risk.refused(identity, route));
+  }
+
+  /**
+   * Runs a risk check. True when the person must confirm; a sign-in that has
+   * just been ended stops here. If the check itself fails, ordinary work goes
+   * on and sensitive actions wait.
+   */
+  private async risky(
+    sensitivity: Sensitivity,
+    check: () => Promise<RiskResult>,
+  ) {
+    let result: RiskResult;
+    try {
+      result = await check();
+    } catch (error) {
+      console.error('Session risk check failed', {
+        error: error instanceof Error ? error.name : 'unknown',
+      });
+      if (sessionRiskEnforced() && sensitivity !== 'normal')
+        throw new ServiceUnavailableException(
+          'We can’t check this action right now. Nothing was done. Try again in a minute.',
+        );
+      return false;
+    }
+    if (!result.enforced) return false;
+    if (result.outcome === 'end')
+      throw new UnauthorizedException(
+        'This sign-in was ended to protect your account. Sign in again.',
+      );
+    return result.outcome === 'confirm';
+  }
+
+  private refusal(need: 'setup' | 'confirm') {
+    return new HttpException(
+      need === 'setup'
         ? {
             code: STAFF_TWO_STEP_SETUP,
             message:
@@ -203,6 +297,7 @@ export class StaffPolicyService {
       // Counts towards the sign-in lock, so a stolen session can't be used
       // to guess the password.
       await this.auth.recordStaffFailure(candidate.id, ip);
+      await this.risky('normal', () => this.risk.failedConfirmation(identity));
       throw fieldError(
         'password',
         'That password isn’t right. Check it and try again.',
@@ -339,11 +434,19 @@ export class StaffPolicyService {
       return { confirmed: true as const };
     });
     if ('factor' in outcome && outcome.factor) {
-      if (outcome.factor === 'invalid')
+      if (outcome.factor === 'invalid') {
         await this.auth.recordStaffFailure(identity.user.id, ip);
+        await this.risky('normal', () =>
+          this.risk.failedConfirmation(identity),
+        );
+      }
       throw factorError(outcome.factor);
     }
-    if ('problem' in outcome)
+    if ('problem' in outcome) {
+      if (outcome.problem === 'code')
+        await this.risky('normal', () =>
+          this.risk.failedConfirmation(identity),
+        );
       throw outcome.problem === 'code'
         ? fieldError(
             'code',
@@ -355,6 +458,7 @@ export class StaffPolicyService {
             'This code expired or was tried too many times. Ask for a new code.',
             409,
           );
+    }
     return this.status(identity);
   }
 }

@@ -19,7 +19,7 @@ The refusal comes before the endpoint runs, so nothing has been done and the sam
 
 ## Sensitivity
 
-`apps/api/src/policy/staff-route-sensitivity.ts` lists every staff endpoint that changes something, and every export or reveal, as `account`, `normal`, `sensitive` or `critical`. The `endpoint-permissions` test fails when one is missing. At run time an unlisted change counts as critical. Sensitive and critical ask for the same confirmation today; part 3 (session risk) will treat them differently.
+`apps/api/src/policy/staff-route-sensitivity.ts` lists every staff endpoint that changes something, and every export or reveal, as `account`, `normal`, `sensitive` or `critical`. The `endpoint-permissions` test fails when one is missing. At run time an unlisted change counts as critical. Sensitive and critical ask for the same confirmation today; session risk ([session-risk.md](session-risk.md)) also counts exports and reveals.
 
 ## Confirming
 

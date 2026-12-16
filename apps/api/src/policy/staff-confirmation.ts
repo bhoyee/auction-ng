@@ -1,6 +1,7 @@
 import { staffPolicyRules } from '@auction-ng/shared';
 import type { Prisma } from '../generated/prisma/client';
 import { requestContext } from '../security/request-context';
+import { settleSessionRisk } from '../session-risk/session-risk';
 
 /**
  * Marks this sign-in as confirmed by its owner: sensitive actions open for
@@ -22,5 +23,6 @@ export async function confirmStaffSignIn(
         ELSE array_append(s.countries, ${country}::varchar) END
     FROM auth_sessions a
     WHERE a.id = ${sessionId}::uuid AND a.revoked_at IS NULL AND s.family_id = a.family_id`;
+  if (changed === 1) await settleSessionRisk(tx, sessionId, now);
   return changed === 1 ? until : null;
 }

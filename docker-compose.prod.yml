@@ -111,6 +111,8 @@ services:
       MEILISEARCH_INDEX: ${MEILISEARCH_INDEX:-lotvanta_open_lots_v1}
       REALTIME_INTERNAL_URL: http://realtime:4001
       SENTRY_SERVER_DSN: ${SENTRY_SERVER_DSN:-}
+      # Session risk: 'record' only writes down, 'enforce' acts on it.
+      SESSION_RISK_MODE: ${SESSION_RISK_MODE:-record}
       OPS_STATUS_DIR: /ops
       # Mobile logs page: a Sentry token that can only read issues.
       SENTRY_READ_TOKEN: ${SENTRY_READ_TOKEN:-}

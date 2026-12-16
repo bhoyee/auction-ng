@@ -11,6 +11,7 @@ import {
 } from '@auction-ng/shared';
 import type { Prisma, Withdrawal } from '../generated/prisma/client';
 import { encryptPii } from '../security/pii';
+import { riskyWithdrawal } from '../session-risk/session-risk';
 
 type Tx = Prisma.TransactionClient;
 export type ActiveRule = {
@@ -163,7 +164,13 @@ export async function checkWithdrawal(
   tx: Tx,
   input: {
     row: Withdrawal;
-    session: { id: string; deviceHash: string };
+    session: {
+      id: string;
+      deviceHash: string;
+      familyId: string;
+      userId: string;
+      client: string;
+    };
   },
 ): Promise<{
   hold: boolean;
@@ -343,6 +350,28 @@ export async function checkWithdrawal(
         }
       }
     }
+  }
+
+  // Session risk (2026-12-16): the sign-in itself behaved oddly today.
+  if (takeover.enabled) {
+    const evidence = await riskyWithdrawal(tx, session, Date.now());
+    if (evidence) {
+      hold = true;
+      if (!reasons.includes('risk_check')) reasons.push('risk_check');
+    }
+    if (evidence && evidence !== 'failed')
+      await raiseFlag(tx, {
+        userId,
+        rule: 'account_takeover',
+        severity: takeover.severity,
+        dedupeKey: 'session_risk:' + row.id,
+        autoAction: 'held',
+        withdrawalId: row.id,
+        evidence: [
+          ...evidence,
+          { label: 'Withdrawal requested', value: naira(row.amountKobo) },
+        ],
+      });
   }
   return { hold, signOut, reasons };
 }

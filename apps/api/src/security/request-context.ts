@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { maskStaffIp } from '../auth/staff-sign-in-device';
+import { maskStaffIp, staffDeviceLabel } from '../auth/staff-sign-in-device';
 import { clientCountry } from './client-country';
 import { clientIp } from './client-ip';
 
@@ -8,6 +8,8 @@ import { clientIp } from './client-ip';
 export type RequestContext = {
   ipMasked: string;
   country: string | null;
+  /** Browser and system, such as "Chrome on Windows"; null when unknown. */
+  device?: string | null;
   sessionId?: string;
 };
 const storage = new AsyncLocalStorage<RequestContext>();
@@ -16,6 +18,11 @@ export const runInRequestContext = <T>(
   context: RequestContext,
   work: () => T,
 ) => storage.run(context, work);
+
+function device(request: IncomingMessage) {
+  const label = staffDeviceLabel(request.headers['user-agent']);
+  return label.includes(' on ') ? label : null;
+}
 
 export function requestContextMiddleware(
   request: IncomingMessage,
@@ -26,6 +33,7 @@ export function requestContextMiddleware(
     {
       ipMasked: maskStaffIp(clientIp(request)),
       country: clientCountry(request),
+      device: device(request),
     },
     next,
   );

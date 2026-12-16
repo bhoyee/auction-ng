@@ -5,6 +5,7 @@ import { LedgerService } from '../src/ledger/ledger-service';
 import { WithdrawalService } from '../src/withdrawals/withdrawal-service';
 import { AuthService, type AuthIdentity } from '../src/auth/auth-service';
 import { decryptPii, encryptPii, hashPii } from '../src/security/pii';
+import { runInRequestContext } from '../src/security/request-context';
 import { hashStaffPassword } from '../src/auth/staff-crypto';
 import type { PaymentProvider } from '../src/payments/payment-provider';
 import { StaffAdminService } from '../src/staff-admin/staff-admin-service';
@@ -590,6 +591,162 @@ it('holds a withdrawal from a new device after a bank change, keeps the account 
     },
   });
   expect((await withdraw(f)).status).toBe('review');
+  const [flag] = await flagsFor(f.user.id);
+  expect(flag).toMatchObject({
+    ruleKey: 'account_takeover',
+    autoAction: 'held',
+  });
+  const state = await ledger.db.riskAccountState.findUniqueOrThrow({
+    where: { userId: f.user.id },
+  });
+  expect(state.withdrawalsHeldAt).not.toBeNull();
+  expect(state.withdrawalsHeldFlagId).toBe(flag?.id);
+  expect(
+    await ledger.db.authSession.count({
+      where: { userId: f.user.id, revokedAt: null },
+    }),
+  ).toBe(0);
+});
+
+// Session risk (2026-12-16): the sign-in moved to another browser and to a
+// country nobody could have reached.
+async function moveSignIn(f: Buyer) {
+  const session = await ledger.db.authSession.findFirstOrThrow({
+    where: { userId: f.user.id },
+  });
+  await ledger.db.sessionRiskState.create({
+    data: {
+      familyId: session.familyId,
+      userId: f.user.id,
+      country: 'NG',
+      countryAt: new Date(Date.now() - 5 * 60_000),
+      deviceLabel: 'Chrome on Android',
+    },
+  });
+}
+const withdrawFrom = (
+  f: Buyer,
+  country: string,
+  device = 'Chrome on Android',
+) =>
+  runInRequestContext({ ipMasked: '102.89.x.x', country, device }, () =>
+    withdraw(f),
+  );
+
+it.each([
+  ['enforce', 'review', 1],
+  ['record', 'queued', 0],
+] as const)(
+  'a withdrawal from a sign-in that jumped countries, mode %s: %s',
+  async (mode, status, flags) => {
+    vi.stubEnv('SESSION_RISK_MODE', mode);
+    try {
+      const f = await buyer();
+      await moveSignIn(f);
+      const result = await withdrawFrom(f, 'CN');
+      expect(result.status).toBe(status);
+      const found = await flagsFor(f.user.id);
+      expect(found).toHaveLength(flags);
+      if (flags)
+        expect(found[0]).toMatchObject({
+          ruleKey: 'account_takeover',
+          autoAction: 'held',
+          withdrawalId: result.id,
+        });
+      expect(
+        await ledger.db.sessionRiskEvent.findMany({
+          where: { userId: f.user.id },
+          orderBy: { points: 'desc' },
+          select: { kind: true, outcome: true, enforced: true },
+        }),
+      ).toEqual([
+        { kind: 'impossible-travel', outcome: 'none', enforced: false },
+        {
+          kind: 'risky-withdrawal',
+          outcome: 'review',
+          enforced: mode === 'enforce',
+        },
+      ]);
+      // Never signs the buyer out.
+      expect(
+        await ledger.db.authSession.count({
+          where: { userId: f.user.id, revokedAt: null },
+        }),
+      ).toBe(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
+
+it('a withdrawal from the usual place goes through, and a nearby country does too', async () => {
+  vi.stubEnv('SESSION_RISK_MODE', 'enforce');
+  try {
+    for (const country of ['NG', 'GH']) {
+      const f = await buyer();
+      await moveSignIn(f);
+      expect((await withdrawFrom(f, country)).status).toBe('queued');
+    }
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it.each([
+  ['enforce', 'review'],
+  ['record', 'queued'],
+] as const)(
+  'when the sign-in check fails, mode %s: %s',
+  async (mode, status) => {
+    vi.stubEnv('SESSION_RISK_MODE', mode);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const f = await buyer();
+      // A label the column can't hold makes the database refuse it.
+      expect((await withdrawFrom(f, 'NG', 'x'.repeat(200))).status).toBe(
+        status,
+      );
+      expect(log).toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  },
+);
+
+it('keeps that hold and sign-out when the sign-in check fails after it', async () => {
+  const f = await buyer();
+  await ledger.db.withdrawalBankChange.create({
+    data: {
+      id: randomUUID(),
+      userId: f.user.id,
+      sessionId: f.session.id,
+      sourceBankId: f.bank.id,
+      targetBankId: f.bank.id,
+      requestKey: randomUUID(),
+      requestHash: 'a'.repeat(64),
+      passwordSnapshot: 'b'.repeat(64),
+      bvnHash: 'c'.repeat(64),
+      accountHash: 'd'.repeat(64),
+      detailsCiphertext: encryptPii('{}', 'withdrawal-bank'),
+      codeHash: 'e'.repeat(64),
+      codeCiphertext: encryptPii('000000', 'withdrawal-code'),
+      status: 'complete',
+      expiresAt: new Date(Date.now() + 300000),
+      confirmedAt: new Date(),
+    },
+  });
+  vi.stubEnv('SESSION_RISK_MODE', 'enforce');
+  const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  try {
+    expect((await withdrawFrom(f, 'NG', 'x'.repeat(200))).status).toBe(
+      'review',
+    );
+    expect(log).toHaveBeenCalled();
+  } finally {
+    log.mockRestore();
+    vi.unstubAllEnvs();
+  }
   const [flag] = await flagsFor(f.user.id);
   expect(flag).toMatchObject({
     ruleKey: 'account_takeover',
