@@ -1,3 +1,4 @@
+import { serviceAuthorization } from '@auction-ng/shared';
 import { persistBidsSchema, persistedBidsSchema } from '@auction-ng/shared';
 export function createBidPersistenceClient(baseUrl: string, token: string) {
   const api = new URL(baseUrl);
@@ -13,14 +14,19 @@ export function createBidPersistenceClient(baseUrl: string, token: string) {
   )
     throw new Error('Invalid private bid persistence configuration.');
   return async (streamIds: string[]) => {
+    const body = JSON.stringify(persistBidsSchema.parse({ streamIds }));
     const response = await fetch(new URL('/internal/bids/persist', api), {
       method: 'POST',
       redirect: 'error',
       headers: {
-        Authorization: `Bearer ${token}`,
+        Authorization: await serviceAuthorization(
+          token,
+          '/internal/bids/persist',
+          body,
+        ),
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(persistBidsSchema.parse({ streamIds })),
+      body,
       signal: AbortSignal.timeout(15000),
     });
     if (!response.ok)

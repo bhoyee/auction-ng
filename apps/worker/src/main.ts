@@ -1,3 +1,4 @@
+import { serviceAuthorization } from '@auction-ng/shared';
 import { startWithdrawalWorker } from './withdrawal-worker';
 import { startSupportWorker } from './support-worker';
 import { Queue, Worker } from 'bullmq';
@@ -31,8 +32,8 @@ async function main() {
   const connection = {
     host: url.hostname,
     port: Number(url.port || 6379),
-    username: url.username || undefined,
-    password: url.password || undefined,
+    username: decodeURIComponent(url.username) || undefined,
+    password: decodeURIComponent(url.password) || undefined,
     db: Number(url.pathname.slice(1) || 0),
     ...(url.protocol === 'rediss:' ? { tls: {} } : {}),
   };
@@ -106,7 +107,12 @@ async function main() {
           {
             method: 'POST',
             redirect: 'error',
-            headers: { Authorization: `Bearer ${token}` },
+            headers: {
+              Authorization: await serviceAuthorization(
+                token,
+                '/payments/reconcile/weekly',
+              ),
+            },
             signal: AbortSignal.timeout(60000),
           },
         );
@@ -117,7 +123,12 @@ async function main() {
       const response = await fetch(new URL('/payments/reconcile', baseUrl), {
         method: 'POST',
         redirect: 'error',
-        headers: { Authorization: `Bearer ${token}` },
+        headers: {
+          Authorization: await serviceAuthorization(
+            token,
+            '/payments/reconcile',
+          ),
+        },
         // Every reference is verified with Paystack; a busy week takes a while.
         signal: AbortSignal.timeout(900000),
       });
@@ -139,8 +150,8 @@ async function main() {
       connection: {
         host: url.hostname,
         port: Number(url.port || 6379),
-        username: url.username || undefined,
-        password: url.password || undefined,
+        username: decodeURIComponent(url.username) || undefined,
+        password: decodeURIComponent(url.password) || undefined,
         db: Number(url.pathname.slice(1) || 0),
         ...(url.protocol === 'rediss:' ? { tls: {} } : {}),
       },

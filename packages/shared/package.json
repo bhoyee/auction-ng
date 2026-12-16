@@ -37,6 +37,7 @@
     "./two-factor-schemas": "./src/two-factor-schemas.ts",
     "./purchase-unlock": "./src/purchase-unlock.ts",
     "./staff-policy": "./src/staff-policy.ts",
+    "./service-key": "./src/service-key.ts",
     "./auth-session-schemas": "./src/auth-session-schemas.ts",
     "./wallet-schemas": "./src/wallet-schemas.ts",
     "./wallet-balance-schema": "./src/wallet-balance-schema.ts",

@@ -2,7 +2,6 @@ import {
   Body,
   Controller,
   Get,
-  Headers,
   HttpCode,
   Inject,
   Param,
@@ -22,18 +21,13 @@ import {
 } from '@nestjs/swagger';
 import type { SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec.interface';
 import type { ServerResponse } from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import * as shapes from '@auction-ng/shared';
-import {
-  Capabilities,
-  Public,
-  Roles,
-  type AuthRequest,
-} from '../auth/auth-guard';
+import { Capabilities, Roles, type AuthRequest } from '../auth/auth-guard';
 import { LedgerIntegrityService } from './ledger-integrity-service';
 import { WalletFreezeService } from './wallet-freeze-service';
 import { WalletLedgerService } from './wallet-ledger-service';
+import { InternalJob } from '../security/internal-job';
 
 const doc = (schema: z.ZodType) => ({
   schema: z.toJSONSchema(schema, { target: 'openapi-3.0' }) as SchemaObject,
@@ -203,37 +197,26 @@ export class LedgerMaintenanceController {
     @Inject(LedgerIntegrityService)
     private readonly integrity: LedgerIntegrityService,
   ) {}
-  private authorise(authorization: unknown) {
-    const secret = process.env.BID_MAINTENANCE_TOKEN;
-    if (!secret || secret.length < 32 || typeof authorization !== 'string')
-      throw new UnauthorizedException();
-    const expected = Buffer.from('Bearer ' + secret),
-      actual = Buffer.from(authorization);
-    if (expected.length !== actual.length || !timingSafeEqual(expected, actual))
-      throw new UnauthorizedException();
-  }
 
   @Post('float')
-  @Public()
+  @InternalJob('BID_MAINTENANCE_TOKEN')
   @HttpCode(200)
   @ApiOperation({
     summary:
-      'Private worker call: refresh the customer wallet float from cached wallet balances. Requires the maintenance bearer token.',
+      'Private worker call: refresh the customer wallet float from cached wallet balances. Requires a signed service key.',
   })
-  float(@Headers('authorization') authorization: unknown) {
-    this.authorise(authorization);
+  float() {
     return this.integrity.refreshFloat();
   }
 
   @Post('integrity')
-  @Public()
+  @InternalJob('BID_MAINTENANCE_TOKEN')
   @HttpCode(200)
   @ApiOperation({
     summary:
-      'Private worker call: run the hourly ledger integrity checks. Requires the maintenance bearer token.',
+      'Private worker call: run the hourly ledger integrity checks. Requires a signed service key.',
   })
-  async check(@Headers('authorization') authorization: unknown) {
-    this.authorise(authorization);
+  async check() {
     const result = await this.integrity.run('schedule');
     return { ok: result.ok };
   }

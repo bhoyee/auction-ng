@@ -3,7 +3,6 @@ import {
   Body,
   Controller,
   Get,
-  Headers,
   HttpCode,
   Inject,
   Post,
@@ -21,17 +20,17 @@ import {
 } from '@nestjs/swagger';
 import type { SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec.interface';
 import type { ServerResponse } from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import {
   recordPurgeResultSchema,
   recordRetentionSchema,
   recordRetentionUpdateSchema,
 } from '@auction-ng/shared';
-import { Capabilities, Public, type AuthRequest } from '../auth/auth-guard';
+import { Capabilities, type AuthRequest } from '../auth/auth-guard';
 import { AuthService } from '../auth/auth-service';
 import { clientIp } from '../security/client-ip';
 import { RecordRetentionService } from './retention-service';
+import { InternalJob } from '../security/internal-job';
 
 const schema = (s: z.ZodType) =>
   z.toJSONSchema(s, { target: 'openapi-3.0', io: 'input' }) as SchemaObject;
@@ -103,24 +102,14 @@ export class RecordMaintenanceController {
   ) {}
 
   @Post('purge-expired')
-  @Public()
+  @InternalJob('BID_MAINTENANCE_TOKEN')
   @HttpCode(200)
   @ApiOperation({
     summary:
       'Private nightly removal of deleted items past the retention days; records with history are kept and audit history stays.',
   })
   @ApiOkResponse({ schema: schema(recordPurgeResultSchema) })
-  async purge(
-    @Headers('authorization') authorization: unknown,
-    @Body() body: unknown,
-  ) {
-    const secret = process.env.BID_MAINTENANCE_TOKEN;
-    if (!secret || secret.length < 32 || typeof authorization !== 'string')
-      throw new UnauthorizedException();
-    const expected = Buffer.from('Bearer ' + secret);
-    const actual = Buffer.from(authorization);
-    if (expected.length !== actual.length || !timingSafeEqual(expected, actual))
-      throw new UnauthorizedException();
+  async purge(@Body() body: unknown) {
     if (!z.object({}).strict().safeParse(body).success)
       throw new BadRequestException();
     return this.retention.purgeExpired();

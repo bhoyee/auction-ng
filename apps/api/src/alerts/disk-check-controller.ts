@@ -1,16 +1,8 @@
-import {
-  Controller,
-  Headers,
-  HttpCode,
-  Inject,
-  Post,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { Controller, HttpCode, Inject, Post } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { timingSafeEqual } from 'node:crypto';
-import { Public } from '../auth/auth-guard';
 import { BackupCheckService } from '../engineering/backup-check';
 import { DiskCheckService } from './disk-check';
+import { InternalJob } from '../security/internal-job';
 
 // Server disk alert (2026-12-02): the worker calls this every hour.
 @Controller('internal/system')
@@ -21,20 +13,13 @@ export class DiskCheckController {
     @Inject(BackupCheckService) private readonly backups: BackupCheckService,
   ) {}
   @Post('disk-check')
-  @Public()
+  @InternalJob('BID_MAINTENANCE_TOKEN')
   @HttpCode(200)
   @ApiOperation({
     summary:
-      'Private worker check of server disk use; alerts admins at 80% and 90% full, once a day per level, and reports database backup problems once a day each. Requires the maintenance bearer token.',
+      'Private worker check of server disk use; alerts admins at 80% and 90% full, once a day per level, and reports database backup problems once a day each. Requires a signed service key.',
   })
-  async check(@Headers('authorization') authorization: unknown) {
-    const secret = process.env.BID_MAINTENANCE_TOKEN;
-    if (!secret || secret.length < 32 || typeof authorization !== 'string')
-      throw new UnauthorizedException();
-    const expected = Buffer.from('Bearer ' + secret),
-      actual = Buffer.from(authorization);
-    if (expected.length !== actual.length || !timingSafeEqual(expected, actual))
-      throw new UnauthorizedException();
+  async check() {
     // One check failing must not hide the other.
     const [disk, backups] = await Promise.allSettled([
       this.disk.run(),

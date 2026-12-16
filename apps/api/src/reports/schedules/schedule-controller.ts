@@ -3,7 +3,6 @@ import {
   Controller,
   Delete,
   Get,
-  Headers,
   HttpCode,
   Inject,
   Param,
@@ -24,13 +23,13 @@ import {
 } from '@nestjs/swagger';
 import type { SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec.interface';
 import type { ServerResponse } from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import * as shapes from '@auction-ng/shared';
 import { Capabilities, Public, type AuthRequest } from '../../auth/auth-guard';
 import { AuthService } from '../../auth/auth-service';
 import { clientIp } from '../../security/client-ip';
 import { ReportScheduleService } from './schedule-service';
+import { InternalJob } from '../../security/internal-job';
 
 const schema = (s: z.ZodType, io: 'input' | 'output' = 'output') =>
   z.toJSONSchema(s, { target: 'openapi-3.0', io }) as SchemaObject;
@@ -240,20 +239,13 @@ export class ReportScheduleRunController {
     private readonly schedules: ReportScheduleService,
   ) {}
   @Post('run')
-  @Public()
+  @InternalJob('BID_MAINTENANCE_TOKEN')
   @HttpCode(200)
   @ApiOperation({
     summary:
-      'Private worker run: queue due scheduled reports and send them; requires the maintenance bearer token.',
+      'Private worker run: queue due scheduled reports and send them; requires a signed service key.',
   })
-  async run(@Headers('authorization') authorization: unknown) {
-    const secret = process.env.BID_MAINTENANCE_TOKEN;
-    if (!secret || secret.length < 32 || typeof authorization !== 'string')
-      throw new UnauthorizedException();
-    const expected = Buffer.from('Bearer ' + secret),
-      actual = Buffer.from(authorization);
-    if (expected.length !== actual.length || !timingSafeEqual(expected, actual))
-      throw new UnauthorizedException();
+  async run() {
     return this.schedules.run();
   }
 }

@@ -1,3 +1,4 @@
+import { serviceAuthorization } from '@auction-ng/shared';
 import * as s from '@auction-ng/shared';
 // Called only by the existing private worker; credentials never enter browser code.
 export async function refreshOverviewAggregates(
@@ -17,14 +18,19 @@ export async function refreshOverviewAggregates(
     token.length < 32
   )
     throw Error('Use a private analytics maintenance origin/token.');
+  const body = JSON.stringify(s.overviewRefreshSchema.parse({ history }));
   const response = await fetch(new URL('/internal/analytics/refresh', origin), {
     method: 'POST',
     redirect: 'error',
     headers: {
-      Authorization: 'Bearer ' + token,
+      Authorization: await serviceAuthorization(
+        token,
+        '/internal/analytics/refresh',
+        body,
+      ),
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify(s.overviewRefreshSchema.parse({ history })),
+    body,
     signal: AbortSignal.timeout(120000),
   });
   if (!response.ok) throw Error('Analytics refresh will retry.');
@@ -50,7 +56,11 @@ export async function refreshLiveMonitor(baseUrl: string, token: string) {
       method: 'POST',
       redirect: 'error',
       headers: {
-        Authorization: 'Bearer ' + token,
+        Authorization: await serviceAuthorization(
+          token,
+          '/internal/analytics/live-refresh',
+          '{}',
+        ),
         'Content-Type': 'application/json',
       },
       body: '{}',
@@ -89,7 +99,11 @@ export async function recalculateBatches(baseUrl: string, token: string) {
       method: 'POST',
       redirect: 'error',
       headers: {
-        Authorization: 'Bearer ' + token,
+        Authorization: await serviceAuthorization(
+          token,
+          '/internal/batches/recalculate',
+          '{}',
+        ),
         'Content-Type': 'application/json',
       },
       body: '{}',
@@ -120,7 +134,11 @@ export async function purgeDeletedBatches(baseUrl: string, token: string) {
       method: 'POST',
       redirect: 'error',
       headers: {
-        Authorization: 'Bearer ' + token,
+        Authorization: await serviceAuthorization(
+          token,
+          '/internal/batches/cleanup-deleted',
+          '{}',
+        ),
         'Content-Type': 'application/json',
       },
       body: '{}',
@@ -154,7 +172,11 @@ export async function purgeExpiredRecords(baseUrl: string, token: string) {
       method: 'POST',
       redirect: 'error',
       headers: {
-        Authorization: 'Bearer ' + token,
+        Authorization: await serviceAuthorization(
+          token,
+          '/internal/records/purge-expired',
+          '{}',
+        ),
         'Content-Type': 'application/json',
       },
       body: '{}',
@@ -183,7 +205,11 @@ export async function checkInvoices(baseUrl: string, token: string) {
     method: 'POST',
     redirect: 'error',
     headers: {
-      Authorization: 'Bearer ' + token,
+      Authorization: await serviceAuthorization(
+        token,
+        '/internal/invoices/check',
+        '{}',
+      ),
       'Content-Type': 'application/json',
     },
     body: '{}',

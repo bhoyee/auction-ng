@@ -1,3 +1,4 @@
+import { serviceAuthorization } from '@auction-ng/shared';
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
 import { reportJobFailure } from './error-reporting';
 import { storageMaintenanceReportSchema } from '@auction-ng/shared';
@@ -52,7 +53,11 @@ export async function startPickupStorageWorker(
             method: 'POST',
             redirect: 'error',
             headers: {
-              Authorization: `Bearer ${options.token}`,
+              Authorization: await serviceAuthorization(
+                options.token,
+                '/pickup/storage/maintain',
+                '{}',
+              ),
               'Content-Type': 'application/json',
             },
             body: '{}',

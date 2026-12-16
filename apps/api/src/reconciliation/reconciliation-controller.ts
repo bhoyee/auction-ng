@@ -2,7 +2,6 @@ import {
   Body,
   Controller,
   Get,
-  Headers,
   HttpCode,
   Inject,
   Param,
@@ -23,19 +22,14 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import type { SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec.interface';
-import { timingSafeEqual } from 'node:crypto';
 import type { ServerResponse } from 'node:http';
 import { z } from 'zod';
 import * as shapes from '@auction-ng/shared';
-import {
-  Capabilities,
-  Public,
-  Roles,
-  type AuthRequest,
-} from '../auth/auth-guard';
+import { Capabilities, Roles, type AuthRequest } from '../auth/auth-guard';
 import { AuthService } from '../auth/auth-service';
 import { parseInput } from '../lot-setup/lot-setup-base';
 import { ReconciliationService } from './reconciliation-service';
+import { InternalJob } from '../security/internal-job';
 
 const schema = (s: z.ZodType) =>
   z.toJSONSchema(s, { target: 'openapi-3.0', io: 'input' }) as SchemaObject;
@@ -273,14 +267,10 @@ export class ReconciliationJobController {
     private readonly reconciliation: ReconciliationService,
   ) {}
   @Post('reconcile')
-  @Public()
+  @InternalJob('RECONCILIATION_TOKEN')
   @HttpCode(200)
   @ApiExcludeEndpoint()
-  async reconcile(
-    @Headers('authorization') authorization: unknown,
-    @Body() body: unknown,
-  ) {
-    this.authorised(authorization);
+  async reconcile(@Body() body: unknown) {
     const v = parseInput(
       z.object({ day: shapes.reconciliationDaySchema.optional() }).strict(),
       body ?? {},
@@ -289,20 +279,10 @@ export class ReconciliationJobController {
   }
   /** Monday's summary for finance and admins (bell and email). */
   @Post('reconcile/weekly')
-  @Public()
+  @InternalJob('RECONCILIATION_TOKEN')
   @HttpCode(200)
   @ApiExcludeEndpoint()
-  async weekly(@Headers('authorization') authorization: unknown) {
-    this.authorised(authorization);
+  async weekly() {
     return this.reconciliation.weekly();
-  }
-  private authorised(authorization: unknown) {
-    const secret = process.env.RECONCILIATION_TOKEN;
-    if (!secret || secret.length < 32 || typeof authorization !== 'string')
-      throw new UnauthorizedException();
-    const actual = Buffer.from(authorization);
-    const expected = Buffer.from(`Bearer ${secret}`);
-    if (actual.length !== expected.length || !timingSafeEqual(actual, expected))
-      throw new UnauthorizedException();
   }
 }

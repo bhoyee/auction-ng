@@ -3,7 +3,6 @@ import {
   Body,
   Controller,
   Get,
-  Headers,
   HttpCode,
   Inject,
   Param,
@@ -24,17 +23,12 @@ import {
 } from '@nestjs/swagger';
 import type { SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec.interface';
 import type { ServerResponse } from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import * as shapes from '@auction-ng/shared';
-import {
-  Capabilities,
-  Public,
-  Roles,
-  type AuthRequest,
-} from '../auth/auth-guard';
+import { Capabilities, Roles, type AuthRequest } from '../auth/auth-guard';
 import { AuthService } from '../auth/auth-service';
 import { InvoiceService } from './invoice-service';
+import { InternalJob } from '../security/internal-job';
 
 const schema = (s: z.ZodType) =>
   z.toJSONSchema(s, { target: 'openapi-3.0', io: 'input' }) as SchemaObject;
@@ -317,20 +311,13 @@ export class InvoiceMaintenanceController {
     @Inject(InvoiceService) private readonly invoices: InvoiceService,
   ) {}
   @Post('check')
-  @Public()
+  @InternalJob('BID_MAINTENANCE_TOKEN')
   @HttpCode(200)
   @ApiOperation({
     summary:
-      'Private nightly check of invoice totals; requires the maintenance bearer token.',
+      'Private nightly check of invoice totals; requires a signed service key.',
   })
-  async check(@Headers('authorization') authorization: unknown) {
-    const secret = process.env.BID_MAINTENANCE_TOKEN;
-    if (!secret || secret.length < 32 || typeof authorization !== 'string')
-      throw new UnauthorizedException();
-    const expected = Buffer.from('Bearer ' + secret);
-    const actual = Buffer.from(authorization);
-    if (expected.length !== actual.length || !timingSafeEqual(expected, actual))
-      throw new UnauthorizedException();
+  async check() {
     const result = await this.invoices.mismatches();
     if (result.mismatches.length)
       console.error(

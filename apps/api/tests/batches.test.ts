@@ -8,6 +8,7 @@ import {
   lotEditorSchema,
   lotViewSchema,
   supplierPageSchema,
+  serviceAuthorization,
 } from '@auction-ng/shared';
 import { createApi } from '../src/app';
 import { LedgerService } from '../src/ledger/ledger-service';
@@ -1121,6 +1122,9 @@ describe('unused batch deletion', () => {
     const previous = process.env.BID_MAINTENANCE_TOKEN;
     const token = randomBytes(32).toString('hex');
     process.env.BID_MAINTENANCE_TOKEN = token;
+    const path = '/internal/batches/cleanup-deleted';
+    const signed = (body: unknown) =>
+      serviceAuthorization(token, path, JSON.stringify(body));
     const send = (authorization: string, body: unknown) =>
       fetch(base + '/internal/batches/cleanup-deleted', {
         method: 'POST',
@@ -1132,8 +1136,10 @@ describe('unused batch deletion', () => {
       });
     try {
       expect((await send('Bearer wrong', {})).status).toBe(401);
-      expect((await send('Bearer ' + token, { force: true })).status).toBe(400);
-      const result = await send('Bearer ' + token, {});
+      expect(
+        (await send(await signed({ force: true }), { force: true })).status,
+      ).toBe(400);
+      const result = await send(await signed({}), {});
       expect(result.status).toBe(200);
       expect(await result.json()).toEqual({ removed: 0 });
     } finally {

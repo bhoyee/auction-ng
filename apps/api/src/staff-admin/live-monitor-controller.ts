@@ -4,7 +4,6 @@ import {
   Body,
   Controller,
   Get,
-  Headers,
   HttpCode,
   Inject,
   Param,
@@ -26,13 +25,13 @@ import {
 } from '@nestjs/swagger';
 import type { SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec.interface';
 import type { ServerResponse } from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import * as s from '@auction-ng/shared';
-import { Capabilities, Public, type AuthRequest } from '../auth/auth-guard';
+import { Capabilities, type AuthRequest } from '../auth/auth-guard';
 import { LiveMonitorService } from './live-monitor-service';
 import { AuthService } from '../auth/auth-service';
 import { readMonitorHistory, readMonitorLot } from './monitor-history';
+import { InternalJob } from '../security/internal-job';
 
 const parts = z.enum([
   'summary',
@@ -275,28 +274,17 @@ export class LiveMonitorMaintenanceController {
     @Inject(LiveMonitorService) private readonly monitor: LiveMonitorService,
   ) {}
   @Post('live-refresh')
-  @Public()
+  @InternalJob('BID_MAINTENANCE_TOKEN')
   @HttpCode(200)
   @ApiBody({ schema: shape(z.object({}).strict()) })
   @ApiOperation({
     summary:
-      'Private worker refresh of Redis Live monitor projections; requires maintenance bearer token.',
+      'Private worker refresh of Redis Live monitor projections; requires a signed service key.',
   })
   @ApiOkResponse({
     schema: shape(z.object({ status: z.enum(['completed', 'busy']) }).strict()),
   })
-  async refresh(
-    @Headers('authorization') auth: unknown,
-    @Body() body: unknown,
-    @Query() query: unknown,
-  ) {
-    const secret = process.env.BID_MAINTENANCE_TOKEN;
-    if (!secret || secret.length < 32 || typeof auth !== 'string')
-      throw new UnauthorizedException();
-    const actual = Buffer.from(auth),
-      expected = Buffer.from('Bearer ' + secret);
-    if (actual.length !== expected.length || !timingSafeEqual(actual, expected))
-      throw new UnauthorizedException();
+  async refresh(@Body() body: unknown, @Query() query: unknown) {
     if (
       !z.object({}).strict().safeParse(body).success ||
       !z.object({}).strict().safeParse(query).success

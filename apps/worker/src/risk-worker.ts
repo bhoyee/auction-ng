@@ -1,3 +1,4 @@
+import { serviceAuthorization } from '@auction-ng/shared';
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
 import { reportJobFailure } from './error-reporting';
 
@@ -39,7 +40,12 @@ export async function startRiskWorker(
         const response = await fetch(new URL('/internal/risk/scan', origin), {
           method: 'POST',
           redirect: 'error',
-          headers: { Authorization: 'Bearer ' + options.token },
+          headers: {
+            Authorization: await serviceAuthorization(
+              options.token,
+              '/internal/risk/scan',
+            ),
+          },
           signal: AbortSignal.timeout(55000),
         });
         if (!response.ok) throw Error('Risk scan failed: ' + response.status);

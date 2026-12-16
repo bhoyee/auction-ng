@@ -5,7 +5,6 @@ import {
   Controller,
   Get,
   Header,
-  Headers,
   HttpCode,
   Inject,
   Param,
@@ -23,18 +22,13 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import type { SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec.interface';
-import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import * as s from '@auction-ng/shared';
-import {
-  Capabilities,
-  Public,
-  Roles,
-  type AuthRequest,
-} from '../auth/auth-guard';
+import { Capabilities, Roles, type AuthRequest } from '../auth/auth-guard';
 import { AuthService } from '../auth/auth-service';
 import { PickupStorageService } from './storage-service';
 import { NotificationService } from '../closing/notification-service';
+import { InternalJob } from '../security/internal-job';
 const schema = (value: z.ZodType) =>
   z.toJSONSchema(value, { target: 'openapi-3.0', io: 'input' }) as SchemaObject;
 const page = z.object({ cursor: z.uuid().optional() }).strict();
@@ -245,24 +239,13 @@ export class PickupStorageController {
     );
   }
   @Post('maintain')
-  @Public()
+  @InternalJob('BID_MAINTENANCE_TOKEN')
   @HttpCode(200)
   @ApiOperation({
     summary:
       'Private bounded pickup reminder/review/payment reconciliation batch.',
   })
-  async maintain(
-    @Headers('authorization') authorization: unknown,
-    @Body() b: unknown,
-    @Query() q: unknown,
-  ) {
-    const secret = process.env.BID_MAINTENANCE_TOKEN;
-    if (!secret || secret.length < 32 || typeof authorization !== 'string')
-      throw new UnauthorizedException();
-    const actual = Buffer.from(authorization),
-      expected = Buffer.from('Bearer ' + secret);
-    if (actual.length !== expected.length || !timingSafeEqual(actual, expected))
-      throw new UnauthorizedException();
+  async maintain(@Body() b: unknown, @Query() q: unknown) {
     parse(z.object({}).strict(), b ?? {});
     parse(z.object({}).strict(), q);
     const result = await this.storage.maintain();

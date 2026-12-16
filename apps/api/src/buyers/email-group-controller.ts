@@ -2,7 +2,6 @@ import {
   Body,
   Controller,
   Get,
-  Headers,
   HttpCode,
   Inject,
   Param,
@@ -22,7 +21,6 @@ import {
 } from '@nestjs/swagger';
 import type { SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec.interface';
 import type { ServerResponse } from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import {
   groupCampaignPageSchema,
@@ -43,10 +41,11 @@ import {
   groupSettingsSaveSchema,
   savedGroupSaveSchema,
 } from '@auction-ng/shared';
-import { Capabilities, Public, type AuthRequest } from '../auth/auth-guard';
+import { Capabilities, type AuthRequest } from '../auth/auth-guard';
 import { AuthService } from '../auth/auth-service';
 import { clientIp } from '../security/client-ip';
 import { EmailGroupService } from './email-group-service';
+import { InternalJob } from '../security/internal-job';
 
 const schema = (value: z.ZodType) =>
   z.toJSONSchema(value, { target: 'openapi-3.0', io: 'input' }) as SchemaObject;
@@ -313,20 +312,13 @@ export class EmailGroupRunController {
     @Inject(EmailGroupService) private readonly groups: EmailGroupService,
   ) {}
   @Post('run')
-  @Public()
+  @InternalJob('BID_MAINTENANCE_TOKEN')
   @HttpCode(200)
   @ApiOperation({
     summary:
-      'Private worker run: start due group emails and queue the next batch; requires the maintenance bearer token.',
+      'Private worker run: start due group emails and queue the next batch; requires a signed service key.',
   })
-  async run(@Headers('authorization') authorization: unknown) {
-    const secret = process.env.BID_MAINTENANCE_TOKEN;
-    if (!secret || secret.length < 32 || typeof authorization !== 'string')
-      throw new UnauthorizedException();
-    const expected = Buffer.from('Bearer ' + secret),
-      actual = Buffer.from(authorization);
-    if (expected.length !== actual.length || !timingSafeEqual(expected, actual))
-      throw new UnauthorizedException();
+  async run() {
     return this.groups.run();
   }
 }

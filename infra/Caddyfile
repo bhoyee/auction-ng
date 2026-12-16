@@ -79,6 +79,11 @@ www.{$APEX_DOMAIN} {
 
 (api) {
 	import common
+	# Routes only our own worker calls, over the private Docker network. From
+	# the internet they do not exist (docs/specs/internal-connections.md). The
+	# API refuses them too. Keep this list in step with @InternalJob.
+	@private path /internal /internal/* /payments/reconcile /payments/reconcile/* /pickup/storage/maintain /pickup/storage/maintain/*
+	respond @private 404
 	@socket path /socket.io/*
 	# Per-IP rate limits read X-Client-IP. Always overwrite it, so a visitor's
 	# own value never reaches the API or the realtime gateway.

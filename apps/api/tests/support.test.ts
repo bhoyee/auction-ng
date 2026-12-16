@@ -17,6 +17,7 @@ import { supportMailSchema, supportEmail } from '../src/support/support-email';
 import {
   requestsSupportHuman,
   supportAssistantDefaults,
+  serviceAuthorization,
 } from '@auction-ng/shared';
 it('recognises explicit human requests without treating ordinary or negated questions as handoffs', () => {
   for (const text of [
@@ -685,16 +686,20 @@ it('protects the independent support delivery endpoint with a dedicated token an
     .spyOn(app.get(NotificationService), 'deliver')
     .mockResolvedValue(undefined);
   try {
-    const post = (authorization: string, body = '{}') =>
+    const post = async (secret: string, body = '{}') =>
       fetch(url + '/internal/support/deliver', {
         method: 'POST',
         headers: {
-          Authorization: 'Bearer ' + authorization,
+          Authorization: await serviceAuthorization(
+            secret,
+            '/internal/support/deliver',
+            body,
+          ),
           'Content-Type': 'application/json',
         },
         body,
       });
-    expect((await post('invalid')).status).toBe(401);
+    expect((await post('w'.repeat(40))).status).toBe(401);
     expect((await post(token, '{"unknown":true}')).status).toBe(400);
     expect((await post(token)).status).toBe(200);
     expect(deliver).toHaveBeenCalledExactlyOnceWith(true);

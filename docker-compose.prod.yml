@@ -105,7 +105,7 @@ services:
       SUPPORT_DELIVERY_TOKEN: ${SUPPORT_DELIVERY_TOKEN:?}
       BIDS_ENABLED: ${BIDS_ENABLED:-false}
       BID_PREPARATION_MS: ${BID_PREPARATION_MS:-60000}
-      REDIS_URL: redis://redis:6379
+      REDIS_URL: redis://default:${REDIS_PASSWORD:?}@redis:6379
       MEILISEARCH_URL: http://meilisearch:7700
       MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:?}
       MEILISEARCH_INDEX: ${MEILISEARCH_INDEX:-lotvanta_open_lots_v1}
@@ -174,7 +174,7 @@ services:
       TRUST_PROXY_CLIENT_IP: 'true'
       INTERNAL_API_URL: http://api:4000
       REALTIME_WEB_ORIGINS: https://${WEB_DOMAIN},https://${STAFF_DOMAIN}
-      REDIS_URL: redis://redis:6379
+      REDIS_URL: redis://default:${REDIS_PASSWORD:?}@redis:6379
       SENTRY_SERVER_DSN: ${SENTRY_SERVER_DSN:-}
       DEPLOYMENT_ENV: ${DEPLOYMENT_ENV:-staging}
     depends_on:
@@ -193,7 +193,7 @@ services:
     <<: *app
     command: ['pnpm', '--filter', 'worker', 'start']
     environment:
-      REDIS_URL: redis://redis:6379
+      REDIS_URL: redis://default:${REDIS_PASSWORD:?}@redis:6379
       INTERNAL_API_URL: http://api:4000
       RECONCILIATION_TOKEN: ${RECONCILIATION_TOKEN:?}
       SEARCH_SYNC_TOKEN: ${SEARCH_SYNC_TOKEN:?}

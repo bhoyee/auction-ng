@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { LedgerService } from '../src/ledger/ledger-service';
 import { OverviewMaintenance } from '../src/staff-admin/overview-maintenance';
@@ -269,11 +269,16 @@ it('maintains one refresh writer and retains consistent projections under concur
   );
   expect(result.data?.kpis.find((row) => row.id === 'gmv')?.value).toBe(30000);
 }, 30000);
-it('rejects anonymous maintenance requests before reading or changing any data', async () => {
-  const controller = new OverviewMaintenanceController({ ledger } as never);
-  await expect(
-    controller.refresh(undefined, { history: true }, {}),
-  ).rejects.toThrow();
+// Calls without a service key are covered in internal-jobs.test.ts.
+it('rejects unexpected maintenance input before reading or changing any data', async () => {
+  const controller = new OverviewMaintenanceController({} as never);
+  for (const [body, query] of [
+    [{ history: true, force: true }, {}],
+    [{ history: true }, { all: '1' }],
+  ])
+    await expect(controller.refresh(body, query)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
 });
 it('filters actual queues and denies financial reads using current staff capabilities', async () => {
   vi.stubEnv('ADMIN_OVERVIEW_DEMO_ENABLED', 'false');

@@ -1,3 +1,4 @@
+import { serviceAuthorization } from '@auction-ng/shared';
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
 import { reportJobFailure } from './error-reporting';
 import { CLOSING_POLL_MS, closingReportSchema } from '@auction-ng/shared';
@@ -44,7 +45,11 @@ export async function startClosingWorker(
           method: 'POST',
           redirect: 'error',
           headers: {
-            Authorization: `Bearer ${options.token}`,
+            Authorization: await serviceAuthorization(
+              options.token,
+              '/internal/lots/close',
+              '{}',
+            ),
             'Content-Type': 'application/json',
           },
           body: '{}',

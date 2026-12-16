@@ -1,3 +1,4 @@
+import { serviceAuthorization } from '@auction-ng/shared';
 import { Queue, Worker, type ConnectionOptions } from 'bullmq';
 import { reportJobFailure } from './error-reporting';
 
@@ -40,7 +41,12 @@ export async function startDiskCheckWorker(
           {
             method: 'POST',
             redirect: 'error',
-            headers: { Authorization: 'Bearer ' + options.token },
+            headers: {
+              Authorization: await serviceAuthorization(
+                options.token,
+                '/internal/system/disk-check',
+              ),
+            },
             signal: AbortSignal.timeout(60000),
           },
         );

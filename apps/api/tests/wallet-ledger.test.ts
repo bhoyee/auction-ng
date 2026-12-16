@@ -7,6 +7,7 @@ import {
   ledgerSummarySchema,
   walletFreezeResultSchema,
   walletPageSchema,
+  serviceAuthorization,
 } from '@auction-ng/shared';
 import { seedWalletDemo } from '../prisma/wallet-demo-seed';
 import { createApi } from '../src/app';
@@ -213,13 +214,19 @@ describe('journals and cached balances', () => {
   });
 
   it('refreshes the float from the cached balances', async () => {
+    const secret = process.env.BID_MAINTENANCE_TOKEN;
     const r = await fetch(`${base}/internal/finance/ledger/float`, {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${process.env.BID_MAINTENANCE_TOKEN ?? ''}`,
-      },
+      headers: secret
+        ? {
+            Authorization: await serviceAuthorization(
+              secret,
+              '/internal/finance/ledger/float',
+            ),
+          }
+        : {},
     });
-    if (!process.env.BID_MAINTENANCE_TOKEN) {
+    if (!secret) {
       expect(r.status).toBe(401);
       return;
     }

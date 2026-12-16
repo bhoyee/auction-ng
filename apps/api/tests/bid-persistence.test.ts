@@ -1,3 +1,4 @@
+import { serviceAuthorization } from '@auction-ng/shared';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -292,7 +293,11 @@ it.each(['before-commit', 'after-commit'] as const)(
       const invalid = await fetch(`${api}/internal/bids/persist`, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${token}`,
+          Authorization: await serviceAuthorization(
+            token,
+            '/internal/bids/persist',
+            '{"streamIds":[],"namespace":"forged"}',
+          ),
           'Content-Type': 'application/json',
         },
         body: '{"streamIds":[],"namespace":"forged"}',
@@ -312,7 +317,7 @@ it.each(['before-commit', 'after-commit'] as const)(
       const result = await fetch(`${api}/internal/bids/persist`, {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${token}`,
+          Authorization: request.headers.authorization ?? '',
           'Content-Type': 'application/json',
         },
         body,

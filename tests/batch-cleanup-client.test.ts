@@ -17,7 +17,9 @@ it('sends cleanup only to the authenticated private worker endpoint', async () =
       redirect: 'error',
       body: '{}',
       headers: {
-        Authorization: 'Bearer ' + 't'.repeat(32),
+        Authorization: expect.stringMatching(
+          /^Service v1\.\d{13}\.[0-9a-f]{32}\.[0-9a-f]{64}$/,
+        ) as string,
         'Content-Type': 'application/json',
       },
     }),
