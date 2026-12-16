@@ -84,11 +84,7 @@ export async function internalCallAllowed(
   used = usedKeys,
 ) {
   if (!secret || secret.length < serviceKeyRules.minSecretLength) return false;
-  const header = request.headers.authorization;
-  // Until the running worker signs its calls: the plain key still works. The
-  // next release removes this line (docs/specs/internal-connections.md).
-  if (header?.startsWith('Bearer ')) return same('Bearer ' + secret, header);
-  const key = parseServiceAuthorization(header);
+  const key = parseServiceAuthorization(request.headers.authorization);
   if (!key || request.method !== 'POST' || !request.url) return false;
   const expected = await serviceSignature({
     secret,

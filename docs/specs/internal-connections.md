@@ -41,6 +41,6 @@ Redis holds live bids and had no password. It only listens on the private Docker
 Set `REDIS_PASSWORD` in the server's `.env.production` before release A is merged (`openssl rand -hex 32`; done on the live server 2026-12-15). Without it every `docker compose` command stops, including the nightly backup.
 
 1. **Release A:** the apps sign in as `default` with the password. An open Redis accepts any password for that user, so nothing changes yet.
-2. **Release B:** Redis requires the password. Its health check and `infra/backup/backup.sh` must sign in too.
+2. **Release B:** Redis requires the password. Its health check and `infra/backup/backup.sh` sign in through `REDISCLI_AUTH` in the Redis container.
 
-The plain `Bearer` key is accepted until release B for the same reason: the API is updated some minutes before the worker, and bids must keep saving in between.
+Release A also accepted the old plain `Bearer` key, because the API is updated before the worker and bids must keep saving in between. Release B refuses it. To go back past release A, first go back to release A.
