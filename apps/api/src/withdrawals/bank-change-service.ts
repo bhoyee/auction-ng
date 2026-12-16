@@ -25,6 +25,7 @@ import {
   nameWords,
   matchesMask,
 } from './withdrawal-bank-details';
+import { acrossBuyersIn } from '../database/buyer-rows';
 
 const payload = (row: WithdrawalBankChange) =>
   bankDetailsSchema.parse(
@@ -291,9 +292,9 @@ export class BankChangeService {
         value.bankCode + ':' + value.accountNumber,
         'withdrawal-account',
       );
-      const claimed = await tx.withdrawalBank.findUnique({
-        where: { accountHash },
-      });
+      const claimed = await acrossBuyersIn(tx, () =>
+        tx.withdrawalBank.findUnique({ where: { accountHash } }),
+      );
       if (
         claimed &&
         (claimed.userId !== userId || claimed.status === 'rejected')
@@ -422,9 +423,11 @@ export class BankChangeService {
       if (!source)
         throw new ConflictException('Your selected bank changed. Start again.');
       const account = payload(row);
-      let target = await tx.withdrawalBank.findUnique({
-        where: { accountHash: row.accountHash },
-      });
+      let target = await acrossBuyersIn(tx, () =>
+        tx.withdrawalBank.findUnique({
+          where: { accountHash: row.accountHash },
+        }),
+      );
       if (target && (target.userId !== userId || target.status === 'rejected'))
         throw new ConflictException('This account cannot be selected.');
       target ??= await tx.withdrawalBank.create({
