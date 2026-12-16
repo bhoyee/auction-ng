@@ -6,7 +6,11 @@
   "exports": {
     "./eslint": "./eslint.mjs",
     "./tsconfig": "./tsconfig.json",
-    "./theme": "./theme.css"
+    "./theme": "./theme.css",
+    "./browser-policy": {
+      "types": "./browser-policy.d.mts",
+      "default": "./browser-policy.mjs"
+    }
   },
   "dependencies": {
     "@auction-ng/ui": "workspace:*"

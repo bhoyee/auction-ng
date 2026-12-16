@@ -18,3 +18,34 @@ packageExtensions:
   react-native-svg@15.16.0:
     peerDependencies:
       '@types/react': '*'
+  # Nest 11.2 loads rxjs without listing it; without this the API cannot start.
+  '@nestjs/platform-express@11':
+    peerDependencies:
+      rxjs: ^7.1.0
+
+# Safe versions of indirect packages whose parents still ask for older ones
+# (2026-12-16). Same major version each time. Remove a line once
+# `pnpm audit --prod` stays clean without it. See docs/specs/package-updates.md.
+overrides:
+  cross-spawn@7: ^7.1.2
+  effect@3: ^3.22.6
+  engine.io@6: ^6.6.13
+  file-type@21: ^21.3.4
+  js-yaml@4: ^4.3.3
+  lodash@4: ^4.18.1
+  multer@2: ^2.5.0
+  node-forge@1: ^1.4.5
+  path-to-regexp@8: ^8.4.2
+  semver@6: ^6.3.2
+  semver@7: ^7.8.6
+  terser@5: ^5.51.4
+  vite@7: ^7.3.8
+  ws@7: ^7.5.15
+  ws@8: ^8.23.3
+
+# Warnings that can't affect us, each checked by hand. Remove a line when the
+# package is updated or we start using the feature.
+auditConfig:
+  ignoreGhsas:
+    # unzipper (through exceljs): only reading Excel files; we only write them.
+    - GHSA-2756-j7rr-9464

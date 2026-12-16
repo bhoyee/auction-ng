@@ -1,4 +1,5 @@
 import type { NextConfig } from 'next';
+import { browserPolicyHeaders } from '@auction-ng/config/browser-policy';
 
 // A label fixed into the code at build time. An open staff tab compares it
 // with /api/version (the deployed build) and offers a reload when they differ
@@ -19,6 +20,14 @@ const config: NextConfig = {
   poweredByHeader: false,
   async headers() {
     return [
+      browserPolicyHeaders({
+        production: process.env.NODE_ENV === 'production',
+        apiUrl: process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000',
+        realtimeUrl:
+          process.env.NEXT_PUBLIC_REALTIME_URL ?? 'http://localhost:4001',
+        sentryDsn: process.env.NEXT_PUBLIC_SENTRY_STAFF_DSN,
+        uploads: true,
+      }),
       {
         source: '/pickup/sw.js',
         headers: [{ key: 'Cache-Control', value: 'no-cache' }],
