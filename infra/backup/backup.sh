@@ -15,7 +15,7 @@ mkdir -p "$DIR"
 TS=$(date -u +%Y%m%dT%H%M%SZ)
 DUMP="$DIR/postgres-$TS-$LABEL.dump"
 
-"${C[@]}" exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc --no-owner' > "$DUMP.partial"
+"${C[@]}" exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc --no-owner --no-privileges' > "$DUMP.partial"
 # A dump that pg_restore cannot list is not a backup.
 "${C[@]}" exec -T postgres pg_restore --list < "$DUMP.partial" > /dev/null
 mv "$DUMP.partial" "$DUMP"

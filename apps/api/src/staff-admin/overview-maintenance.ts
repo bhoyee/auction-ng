@@ -35,9 +35,8 @@ export class OverviewMaintenance {
             'report_buyer_daily',
             'report_intake_daily',
           ])
-            await tx.$executeRawUnsafe(
-              'REFRESH MATERIALIZED VIEW CONCURRENTLY ' + name,
-            );
+            // The API's own login doesn't own the views, so the database does it.
+            await tx.$executeRaw`SELECT refresh_report_view(${name})`;
         }
         const [counts] = await tx.$queryRaw<
           { live: bigint; hour: bigint; day: bigint; published: bigint }[]

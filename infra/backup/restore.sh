@@ -28,7 +28,7 @@ if [ "$MODE" = check ]; then
   SCRATCH=restore_check_$(date -u +%s)
   psql_c postgres "CREATE DATABASE $SCRATCH"
   trap 'psql_c postgres "DROP DATABASE IF EXISTS $SCRATCH" >/dev/null || true; record_check "$CHECK_OK"' EXIT
-  "${C[@]}" exec -T postgres sh -c "pg_restore -U \"\$POSTGRES_USER\" -d $SCRATCH --no-owner --exit-on-error" < "$DUMP"
+  "${C[@]}" exec -T postgres sh -c "pg_restore -U \"\$POSTGRES_USER\" -d $SCRATCH --no-owner --no-privileges --exit-on-error" < "$DUMP"
   TABLES=$(psql_c "$SCRATCH" "select count(*) from information_schema.tables where table_schema='public'")
   MIGRATIONS=$(psql_c "$SCRATCH" "select count(*) from _prisma_migrations where finished_at is not null")
   [ "$TABLES" -gt 10 ] && [ "$MIGRATIONS" -gt 0 ] || { echo "Restore check FAILED: $TABLES tables, $MIGRATIONS migrations" >&2; exit 1; }
@@ -42,11 +42,18 @@ if [ "$MODE" = replace ]; then
   echo "A fresh backup of the current database is taken first."
   read -r -p "Type RESTORE to continue: " answer
   [ "$answer" = RESTORE ] || { echo "Cancelled."; exit 1; }
+  # Use the version that is running. Without it Compose would build one here,
+  # after the database is gone and the apps are stopped.
+  APP_VERSION=$(cat .deployed-version)
+  export APP_VERSION
+  docker image inspect "lotvanta-app:$APP_VERSION" >/dev/null ||
+    { echo "The app image $APP_VERSION is not on this server. Deploy first." >&2; exit 1; }
   "$APP_DIR/infra/backup/backup.sh" pre-restore
   "${C[@]}" stop web admin api realtime worker
   "${C[@]}" exec -T postgres sh -c 'dropdb -U "$POSTGRES_USER" --force "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
-  "${C[@]}" exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --exit-on-error' < "$DUMP"
-  "${C[@]}" run --rm --no-deps -T api pnpm --filter api db:migrate
+  "${C[@]}" exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --no-privileges --exit-on-error' < "$DUMP"
+  # Also gives the API login its rights again: backups do not hold them.
+  "${C[@]}" run --rm --no-deps -T migrate
   "${C[@]}" up -d --no-build --wait
   echo "Live database restored from $(basename "$DUMP")."
   exit 0

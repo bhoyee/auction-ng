@@ -34,6 +34,7 @@ x-app: &app
     retries: 8
     start_period: 40s
 
+# The owner's login: migrations only, once API_DATABASE_URL is set.
 x-database-url: &database-url postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@postgres:5432/${POSTGRES_DB:?}
 
 services:
@@ -88,7 +89,9 @@ services:
     <<: *app
     command: ['pnpm', '--filter', 'api', 'start']
     environment:
-      DATABASE_URL: *database-url
+      # The API's own limited login (docs/specs/database-login.md). Empty uses
+      # the owner's login, which is also the way back if a right is missing.
+      DATABASE_URL: ${API_DATABASE_URL:-postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@postgres:5432/${POSTGRES_DB:?}}
       API_PORT: '4000'
       # Caddy sets X-Client-IP; per-IP rate limits key on it.
       TRUST_PROXY_CLIENT_IP: 'true'
@@ -212,6 +215,26 @@ services:
     healthcheck:
       <<: *http-health
       test: ['CMD', 'node', 'scripts/check-worker.mjs']
+
+  # Changes the database, then refreshes the API login's rights. Never starts
+  # by itself: deploy.sh and restore.sh run it.
+  migrate:
+    <<: *app
+    profiles: [tools]
+    restart: 'no'
+    command:
+      [
+        'sh',
+        '-c',
+        'pnpm --filter api db:migrate && pnpm --filter api db:app-login',
+      ]
+    healthcheck: { disable: true }
+    environment:
+      DATABASE_URL: *database-url
+      APP_DATABASE_USER: ${APP_DATABASE_USER:-giddydeal_app}
+      APP_DATABASE_PASSWORD: ${APP_DATABASE_PASSWORD:-}
+      # Tried once the login is ready, before an API depends on it.
+      API_DATABASE_URL: ${API_DATABASE_URL:-}
 
   postgres:
     image: postgres:16.13-alpine

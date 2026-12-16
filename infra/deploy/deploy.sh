@@ -100,7 +100,12 @@ if "${C[@]}" exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" 
 fi
 
 log "Applying database migrations"
-"${C[@]}" run --rm --no-deps -T api pnpm --filter api db:migrate
+if "${C[@]}" --profile tools config --services | grep -qx migrate; then
+  "${C[@]}" run --rm --no-deps -T migrate
+else
+  # Going back to a version from before the API had its own login.
+  "${C[@]}" run --rm --no-deps -T api pnpm --filter api db:migrate
+fi
 
 log "Starting application"
 # Zero-downtime deploys (2026-11-30): for each app that serves people, start
