@@ -5,6 +5,15 @@ const config: NextConfig = {
   transpilePackages: ['@auction-ng/ui'],
   devIndicators: false,
   poweredByHeader: false,
+  // Zod 4.6 adds about 14 KB to every page (first-load budget, AGENTS.md §7).
+  // Its safety fix protects servers from oversized input, so server code uses
+  // 4.6 and only the buyer's own browser gets the lighter 4.1.
+  // See docs/specs/package-updates.md.
+  turbopack: {
+    resolveAlias: {
+      zod: { browser: './node_modules/zod-browser/index.js' },
+    },
+  },
   // AVIF first: the home hero is the largest early image on 4G (LCP budget).
   images: { formats: ['image/avif', 'image/webp'] },
   // Development photos (no R2) are served by the API.
