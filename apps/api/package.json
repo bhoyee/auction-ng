@@ -13,6 +13,7 @@
     "typecheck": "pnpm db:generate && tsc --noEmit && tsc -p tsconfig.database.json --noEmit",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
+    "db:app-login": "tsx prisma/app-login.ts",
     "db:seed": "tsx prisma/seed.ts",
     "db:seed:lot-setup": "node --env-file-if-exists=../../.env --import tsx prisma/seed-lot-setup.ts",
     "db:seed:batches": "node --env-file-if-exists=../../.env --import tsx prisma/seed-batches.ts",

@@ -152,11 +152,8 @@ export class SupportRetentionService {
       data: { bodyCiphertext: blank, cards: [], actions: [] },
     });
     // Saved text of staff edits and deletes; who did what, and when, stays.
-    if (messageIds.length)
-      await tx.auditLog.updateMany({
-        where: { entityType: 'support_message', entityId: { in: messageIds } },
-        data: { beforeCiphertext: null, afterCiphertext: null },
-      });
+    // The audit log is add-only; the database makes this one exception.
+    await tx.$executeRaw`SELECT clear_support_audit_text(${id}::uuid)`;
     // Reply emails: the stored payload holds the buyer's address and an
     // excerpt of the reply.
     await tx.notification.updateMany({

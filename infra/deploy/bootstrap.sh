@@ -16,8 +16,11 @@ if [ ! -f .env.production ]; then
   umask 077
   b64() { openssl rand -base64 32; }
   hex() { openssl rand -hex 32; }
+  app_password=$(hex)
   sed \
     -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(hex)|" \
+    -e "s|^APP_DATABASE_PASSWORD=.*|APP_DATABASE_PASSWORD=$app_password|" \
+    -e "s|^API_DATABASE_URL=.*|API_DATABASE_URL=postgresql://giddydeal_app:$app_password@postgres:5432/lotvanta|" \
     -e "s|^DATA_ENCRYPTION_KEY=.*|DATA_ENCRYPTION_KEY=$(b64)|" \
     -e "s|^PII_HASH_KEY=.*|PII_HASH_KEY=$(b64)|" \
     -e "s|^RECONCILIATION_TOKEN=.*|RECONCILIATION_TOKEN=$(hex)|" \
