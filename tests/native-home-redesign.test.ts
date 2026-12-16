@@ -115,9 +115,11 @@ describe('native home summary cards', () => {
   });
 
   it('uses friendly empty states and singular wording', () => {
-    expect(homeCardCopy({ awaitingPickup: 0 }).pickup.value).toBe(
-      'All collected',
-    );
+    // Always a number (owner request 2026-12-16).
+    expect(homeCardCopy({ awaitingPickup: 0 }).pickup).toMatchObject({
+      value: '0 items',
+      detail: 'Paid wins and Buy Now items appear here',
+    });
     expect(homeCardCopy({ awaitingPickup: 1 }).pickup.value).toBe('1 item');
     expect(homeCardCopy({ savedKobo: 0, paidItems: 0 }).savings.detail).toBe(
       'Win your first deal to start saving',
