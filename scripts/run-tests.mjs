@@ -51,6 +51,7 @@ const staffOptionalMfaDatabaseName = `auction_ng_test_${randomBytes(8).toString(
 const staffMembersDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const staffHubsDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const recordRetentionDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
+const buyerSignInLockDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const staffActivityDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const watchLaunchDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
 const staffSetupDatabaseName = `auction_ng_test_${randomBytes(8).toString('hex')}`;
@@ -107,6 +108,7 @@ try {
   await pool.query(`CREATE DATABASE "${staffMembersDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${staffHubsDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${recordRetentionDatabaseName}"`);
+  await pool.query(`CREATE DATABASE "${buyerSignInLockDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${staffActivityDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${watchLaunchDatabaseName}"`);
   await pool.query(`CREATE DATABASE "${staffSetupDatabaseName}"`);
@@ -168,6 +170,7 @@ const staffOptionalMfaUrl = new URL(adminUrl);
 const staffMembersUrl = new URL(adminUrl);
 const staffHubsUrl = new URL(adminUrl);
 const recordRetentionUrl = new URL(adminUrl);
+const buyerSignInLockUrl = new URL(adminUrl);
 const staffActivityUrl = new URL(adminUrl);
 const watchLaunchUrl = new URL(adminUrl);
 const staffSetupUrl = new URL(adminUrl);
@@ -217,6 +220,7 @@ staffOptionalMfaUrl.pathname = `/${staffOptionalMfaDatabaseName}`;
 staffMembersUrl.pathname = `/${staffMembersDatabaseName}`;
 staffHubsUrl.pathname = `/${staffHubsDatabaseName}`;
 recordRetentionUrl.pathname = `/${recordRetentionDatabaseName}`;
+buyerSignInLockUrl.pathname = `/${buyerSignInLockDatabaseName}`;
 staffAdminUrl.pathname = `/${staffAdminDatabaseName}`;
 staffIdleUrl.pathname = `/${staffIdleDatabaseName}`;
 buyerIdleUrl.pathname = `/${buyerIdleDatabaseName}`;
@@ -264,6 +268,7 @@ const env = {
   STAFF_MEMBERS_TEST_DATABASE_URL: staffMembersUrl.href,
   STAFF_HUBS_TEST_DATABASE_URL: staffHubsUrl.href,
   RECORD_RETENTION_TEST_DATABASE_URL: recordRetentionUrl.href,
+  BUYER_SIGN_IN_LOCK_TEST_DATABASE_URL: buyerSignInLockUrl.href,
   STAFF_ACTIVITY_TEST_DATABASE_URL: staffActivityUrl.href,
   WATCH_LAUNCH_TEST_DATABASE_URL: watchLaunchUrl.href,
   STAFF_SETUP_TEST_DATABASE_URL: staffSetupUrl.href,
@@ -383,6 +388,7 @@ for (const url of [
   staffMembersUrl,
   staffHubsUrl,
   recordRetentionUrl,
+  buyerSignInLockUrl,
   staffActivityUrl,
   controlsUrl,
   withdrawalsUrl,

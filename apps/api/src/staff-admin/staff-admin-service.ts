@@ -1619,7 +1619,7 @@ export class StaffAdminService {
         if (v.action === 'unlock') {
           await tx.staffCredential.update({
             where: { userId: target.id },
-            data: { lockedUntil: null, failedAttempts: 0 },
+            data: { lockedUntil: null, failedAttempts: 0, lockLevel: 0 },
           });
           if (target.emailCiphertext)
             await tx.$executeRaw`DELETE FROM auth_rate_limits WHERE key=${hashPii(

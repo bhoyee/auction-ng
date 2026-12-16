@@ -1,13 +1,13 @@
 # Staff sign-in security
 
-Owner-approved 2026-12-12 (staff and roles part 3a). Rules live in `staffSignInRules` (`packages/shared/src/staff-session.ts`).
+Owner-approved 2026-12-12 (staff and roles part 3a). Rules live in `staffSignInRules` (`packages/shared/src/staff-session.ts`); lock lengths are shared with buyers (see [account lockout](sign-in-lockout.md)).
 
 ## Lockout
 
-- Five wrong passwords or authenticator codes in a row lock a staff account for 15 minutes. A missing code (the first step of a two-step sign-in) doesn't count.
+- Five wrong passwords or authenticator codes in a row lock a staff account for 15 minutes, the next five for 1 hour, then 4 hours each time (longer locks since 2026-12-16). A missing code (the first step of a two-step sign-in) doesn't count.
 - While locked, even the right password is refused with the same answer as the sign-in rate limit ("Too many attempts. Try again later."), so a lock doesn't reveal that an account exists.
 - Wrong attempts during a lock don't extend it or send more email.
-- A successful sign-in resets the count.
+- A successful sign-in, a password reset, an admin's Unlock, or 24 hours without a wrong try starts over from the first lock.
 - Recovery-code sign-in refuses a locked account, and a wrong password there counts too.
 - The fifth failure writes `staff.locked` to the audit log and emails the person, with a link to reset their password.
 - Each failure writes `staff.sign_in_failed` with the masked address. The staff member page (part 3b) counts these over 30 days.

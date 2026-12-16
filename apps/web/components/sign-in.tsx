@@ -234,7 +234,9 @@ export function SignIn({
       }
       showError(
         error instanceof ApiError && error.status === 429
-          ? 'Too many attempts. Wait 15 minutes before trying again.'
+          ? signup || forgot || challenge
+            ? 'Too many attempts. Wait 15 minutes before trying again.'
+            : 'Too many attempts. Wait a while before trying again, or reset your password.'
           : challenge
             ? 'The code could not be verified. Check it or request a new code.'
             : signup

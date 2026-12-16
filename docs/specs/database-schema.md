@@ -402,6 +402,7 @@ Indexes (including those backing primary/unique keys):
 - `auth_sessions_pkey`: `CREATE UNIQUE INDEX auth_sessions_pkey ON public.auth_sessions USING btree (id)`
 - `auth_sessions_refresh_hash_key`: `CREATE UNIQUE INDEX auth_sessions_refresh_hash_key ON public.auth_sessions USING btree (refresh_hash)`
 - `auth_sessions_user_id_created_at_id_idx`: `CREATE INDEX auth_sessions_user_id_created_at_id_idx ON public.auth_sessions USING btree (user_id, created_at, id)`
+- `auth_sessions_user_id_device_hash_created_at_idx`: `CREATE INDEX auth_sessions_user_id_device_hash_created_at_idx ON public.auth_sessions USING btree (user_id, device_hash, created_at)`
 
 ## batch_attachments
 
@@ -951,6 +952,28 @@ Relations and constraints:
 Indexes (including those backing primary/unique keys):
 
 - `buyer_settings_pkey`: `CREATE UNIQUE INDEX buyer_settings_pkey ON public.buyer_settings USING btree (id)`
+
+## buyer_sign_in_guards
+
+| Column          | PostgreSQL type             | Nullable | Default               |
+| --------------- | --------------------------- | -------- | --------------------- |
+| email_hash      | character varying(64)       | No       | —                     |
+| device_hash     | character varying(64)       | No       | ''::character varying |
+| failed_attempts | integer                     | No       | 0                     |
+| lock_level      | integer                     | No       | 0                     |
+| locked_until    | timestamp(3) with time zone | Yes      | —                     |
+| last_failed_at  | timestamp(3) with time zone | No       | —                     |
+
+Relations and constraints:
+
+- `buyer_sign_in_guards_failed_attempts_range`: `CHECK (failed_attempts >= 0 AND failed_attempts <= 5)`
+- `buyer_sign_in_guards_lock_level_range`: `CHECK (lock_level >= 0 AND lock_level <= 3)`
+- `buyer_sign_in_guards_pkey`: `PRIMARY KEY (email_hash, device_hash)`
+
+Indexes (including those backing primary/unique keys):
+
+- `buyer_sign_in_guards_last_failed_at_idx`: `CREATE INDEX buyer_sign_in_guards_last_failed_at_idx ON public.buyer_sign_in_guards USING btree (last_failed_at)`
+- `buyer_sign_in_guards_pkey`: `CREATE UNIQUE INDEX buyer_sign_in_guards_pkey ON public.buyer_sign_in_guards USING btree (email_hash, device_hash)`
 
 ## buyer_stats
 
@@ -3907,11 +3930,14 @@ END), created_at, id) WHERE (processed_at IS NULL)`
 | locked_until           | timestamp(3) with time zone | Yes      | —                 |
 | password_changed_at    | timestamp(3) with time zone | Yes      | —                 |
 | two_step_due_at        | timestamp(3) with time zone | Yes      | —                 |
+| lock_level             | integer                     | No       | 0                 |
+| last_failed_at         | timestamp(3) with time zone | Yes      | —                 |
 
 Relations and constraints:
 
 - `staff_credentials_failed_attempts_range`: `CHECK (failed_attempts >= 0 AND failed_attempts <= 5)`
 - `staff_credentials_last_counter_check`: `CHECK (last_counter >= 0)`
+- `staff_credentials_lock_level_range`: `CHECK (lock_level >= 0 AND lock_level <= 3)`
 - `staff_credentials_pkey`: `PRIMARY KEY (user_id)`
 - `staff_credentials_user_id_fkey`: `FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE RESTRICT ON DELETE RESTRICT`
 

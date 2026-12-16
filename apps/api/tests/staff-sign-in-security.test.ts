@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { staffSignInRules } from '@auction-ng/shared';
+import { signInLockRules, staffSignInRules } from '@auction-ng/shared';
 import { AuthService } from '../src/auth/auth-service';
 import {
   hashStaffPassword,
@@ -139,7 +139,7 @@ describe('device names and addresses', () => {
 describe('lockout', () => {
   it('locks for 15 minutes after 5 wrong passwords, emails once, then lets the right password in', async () => {
     const f = await staff();
-    for (let attempt = 0; attempt < staffSignInRules.maxFailures; attempt++)
+    for (let attempt = 0; attempt < signInLockRules.maxFailures; attempt++)
       await expect(
         f.signIn({ password: 'wrong password' }),
       ).rejects.toMatchObject({
@@ -147,7 +147,9 @@ describe('lockout', () => {
       });
     await f.clearRate();
     const locked = await f.credential();
-    expect(locked.lockedUntil?.getTime()).toBe(clock + staffSignInRules.lockMs);
+    expect(locked.lockedUntil?.getTime()).toBe(
+      clock + signInLockRules.locksMs[0],
+    );
     expect(locked.failedAttempts).toBe(0);
     // Even the right password is refused, with the same answer as the limit.
     await expect(f.signIn()).rejects.toMatchObject({ status: 429 });
@@ -167,9 +169,47 @@ describe('lockout', () => {
         where: { entityId: f.user.id, action: 'staff.locked' },
       }),
     ).toBe(1);
-    clock += staffSignInRules.lockMs;
+    clock += signInLockRules.locksMs[0];
     await f.clearRate();
     expect((await f.signIn()).user.id).toBe(f.user.id);
+  });
+
+  it('locks for an hour, then 4 hours, and starts over after a day or a sign-in', async () => {
+    const f = await staff();
+    const lockFor = async () => {
+      const wrong = () =>
+        expect(f.signIn({ password: 'wrong' })).rejects.toMatchObject({
+          status: 401,
+        });
+      await wrong();
+      // The tries in between are set directly: each real one is slow.
+      await auth.db.staffCredential.update({
+        where: { userId: f.user.id },
+        data: { failedAttempts: signInLockRules.maxFailures - 1 },
+      });
+      await wrong();
+      await f.clearRate();
+      const until = (await f.credential()).lockedUntil;
+      return (until?.getTime() ?? 0) - clock;
+    };
+    const [first, second, third] = signInLockRules.locksMs;
+    expect(await lockFor()).toBe(first);
+    clock += first;
+    expect(await lockFor()).toBe(second);
+    clock += first;
+    // The longer lock is still on when the first one would have ended.
+    await expect(f.signIn()).rejects.toMatchObject({ status: 429 });
+    clock += second;
+    expect(await lockFor()).toBe(third);
+    clock += third;
+    expect(await lockFor()).toBe(third);
+    clock += signInLockRules.forgetMs;
+    expect(await lockFor()).toBe(first);
+    clock += first;
+    await f.clearRate();
+    await f.signIn();
+    expect((await f.credential()).lockLevel).toBe(0);
+    expect(await lockFor()).toBe(first);
   });
 
   it('resets the count after a successful sign-in', async () => {
@@ -264,7 +304,7 @@ describe('password reset by email', () => {
     const f = await staff();
     await f.signIn();
     await f.clearRate();
-    for (let attempt = 0; attempt < staffSignInRules.maxFailures; attempt++)
+    for (let attempt = 0; attempt < signInLockRules.maxFailures; attempt++)
       await f.signIn({ password: 'wrong' }).catch(() => undefined);
     expect((await f.credential()).lockedUntil).not.toBeNull();
     await auth.requestStaffReset(

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { signInLockLength, signInLockRules } from '@auction-ng/shared';
 import { EMAIL_BRAND_HEADER } from '../email/branding';
 import { encryptPii, hashPii } from '../security/pii';
 import type { LedgerService } from '../ledger/ledger-service';
@@ -16,6 +17,8 @@ export const staffSecurityMailSchema = z.discriminatedUnion('kind', [
       kind: z.literal('locked'),
       name: z.string().trim().min(1).max(120),
       until: z.iso.datetime(),
+      // Emails queued before 2026-12-16 don't say.
+      lockMs: z.number().int().positive().optional(),
     })
     .strict(),
   z
@@ -60,7 +63,7 @@ export function staffSecurityKept(mail: StaffSecurityMail) {
   return kept;
 }
 
-const lagos = (iso: string) =>
+export const lagos = (iso: string) =>
   new Date(iso).toLocaleString('en-NG', {
     timeZone: 'Africa/Lagos',
     weekday: 'short',
@@ -71,13 +74,16 @@ const lagos = (iso: string) =>
     hour12: true,
   }) + ' WAT';
 
-function layout(input: {
+export function securityLayout(input: {
   heading: string;
   first: string;
   paragraphs: string[];
   action?: { label: string; href: string };
   note: string;
+  /** Shown in the header and footer of staff emails. */
+  staff?: boolean;
 }) {
+  const staff = input.staff ?? true;
   const safety =
     'GiddyDeal staff will never ask for your password or verification codes.';
   const button = input.action
@@ -98,7 +104,7 @@ function layout(input: {
       safety,
       'GiddyDeal',
     ].join('\n\n'),
-    HTML: `<!doctype html><html lang="en"><body style="margin:0;background:#f5f6f8;color:#151a30;font-family:Arial,sans-serif"><table role="presentation" style="width:100%;padding:32px 16px"><tr><td align="center"><table role="presentation" style="max-width:560px;width:100%;background:white;border:1px solid #e3e6ec;border-radius:12px"><tr><td>${EMAIL_BRAND_HEADER.replace('Bid. Win. Save.', 'Staff workspace')}</td></tr><tr><td style="padding:32px"><h1 style="font-size:26px;line-height:1.3;margin-top:0">${escape(input.heading)}</h1><p style="font-size:16px;line-height:1.7;margin:0 0 12px">Hello ${escape(input.first)},</p>${body}${button}<p style="font-size:14px;line-height:1.7;color:#556074;margin:0">${escape(input.note)}</p></td></tr><tr><td style="padding:20px 32px;border-top:1px solid #e3e6ec;color:#556074;font-size:12px;line-height:1.6">${escape(safety)}<br>GiddyDeal · Staff workspace</td></tr></table></td></tr></table></body></html>`,
+    HTML: `<!doctype html><html lang="en"><body style="margin:0;background:#f5f6f8;color:#151a30;font-family:Arial,sans-serif"><table role="presentation" style="width:100%;padding:32px 16px"><tr><td align="center"><table role="presentation" style="max-width:560px;width:100%;background:white;border:1px solid #e3e6ec;border-radius:12px"><tr><td>${staff ? EMAIL_BRAND_HEADER.replace('Bid. Win. Save.', 'Staff workspace') : EMAIL_BRAND_HEADER}</td></tr><tr><td style="padding:32px"><h1 style="font-size:26px;line-height:1.3;margin-top:0">${escape(input.heading)}</h1><p style="font-size:16px;line-height:1.7;margin:0 0 12px">Hello ${escape(input.first)},</p>${body}${button}<p style="font-size:14px;line-height:1.7;color:#556074;margin:0">${escape(input.note)}</p></td></tr><tr><td style="padding:20px 32px;border-top:1px solid #e3e6ec;color:#556074;font-size:12px;line-height:1.6">${escape(safety)}<br>${staff ? 'GiddyDeal · Staff workspace' : 'GiddyDeal'}</td></tr></table></td></tr></table></body></html>`,
   };
 }
 
@@ -108,13 +114,13 @@ export function staffSecurityEmail(input: unknown) {
   const forgot = new URL('/?forgot=1', staffOrigin()).href;
   if (mail.kind === 'locked')
     return {
-      Subject: 'Your GiddyDeal staff account is locked for 15 minutes',
-      ...layout({
+      Subject: `Your GiddyDeal staff account is locked for ${signInLockLength(mail.lockMs ?? signInLockRules.locksMs[0])}`,
+      ...securityLayout({
         heading: 'Your staff account is locked',
         first,
         paragraphs: [
           'Someone entered the wrong password or code for your staff account 5 times in a row, so we locked it.',
-          `You can sign in again after ${lagos(mail.until)}, or ask an administrator to unlock it sooner.`,
+          `You can sign in again after ${lagos(mail.until)}, or ask an administrator to unlock it sooner. Resetting your password also unlocks it.`,
         ],
         action: { label: 'Reset your password', href: forgot },
         note: 'If this wasn’t you, reset your password now and tell your administrator.',
@@ -123,7 +129,7 @@ export function staffSecurityEmail(input: unknown) {
   if (mail.kind === 'new-device')
     return {
       Subject: 'New sign-in to your GiddyDeal staff account',
-      ...layout({
+      ...securityLayout({
         heading: 'New sign-in to your staff account',
         first,
         paragraphs: [
@@ -137,7 +143,7 @@ export function staffSecurityEmail(input: unknown) {
   const link = new URL('/reset-password#' + mail.token, staffOrigin()).href;
   return {
     Subject: 'Reset your GiddyDeal staff password',
-    ...layout({
+    ...securityLayout({
       heading: 'Reset your staff password',
       first,
       paragraphs: [

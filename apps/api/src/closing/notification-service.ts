@@ -1,5 +1,9 @@
 import { bidPlacedEmail } from './bid-placed-email';
 import {
+  BUYER_SECURITY_TEMPLATE,
+  buyerSecurityEmail,
+} from '../auth/buyer-security-email';
+import {
   walletFundedEmail,
   walletFundedMailSchema,
 } from '../payments/wallet-funded-email';
@@ -188,7 +192,7 @@ export class NotificationService {
             >`SELECT id FROM notifications WHERE template IN ('support-v1','staff-activity-v1') AND status='pending' ORDER BY created_at,id LIMIT ${batchSize} FOR UPDATE SKIP LOCKED`
           : await tx.$queryRaw<
               { id: string }[]
-            >`SELECT id FROM notifications WHERE template IN ('auction-result-v1','watch-lost-v1','watch-launch-v1','outbid-v1','lot-message-v1','withdrawal-v1','support-v1','prebid-v1','bid-cancellation-v1','staff-refund-v1','invoice-v1','pickup-storage-v1','welcome-v1','bid-placed-v1','wallet-funded-v1','saved-search-instant-v1','saved-search-digest-v1','staff-invite-v1','staff-security-v1','watch-ending-v1') AND status='pending' ORDER BY created_at,id LIMIT ${batchSize} FOR UPDATE SKIP LOCKED`;
+            >`SELECT id FROM notifications WHERE template IN ('auction-result-v1','watch-lost-v1','watch-launch-v1','outbid-v1','lot-message-v1','withdrawal-v1','support-v1','prebid-v1','bid-cancellation-v1','staff-refund-v1','invoice-v1','pickup-storage-v1','welcome-v1','bid-placed-v1','wallet-funded-v1','saved-search-instant-v1','saved-search-digest-v1','staff-invite-v1','staff-security-v1','buyer-security-v1','watch-ending-v1') AND status='pending' ORDER BY created_at,id LIMIT ${batchSize} FOR UPDATE SKIP LOCKED`;
         for (const { id } of rows) {
           const row = await tx.notification.findUniqueOrThrow({
             where: { id },
@@ -467,61 +471,63 @@ export class NotificationService {
           const sent = await send(
             row.template === WELCOME_TEMPLATE
               ? welcomeEmail(welcomeMailSchema.parse(payload.message))
-              : row.template === 'lot-message-v1'
-                ? lotMessageEmail(payload.message)
-                : row.template === 'watch-launch-v1'
-                  ? watchLaunchEmail(payload.message)
-                  : row.template === 'staff-activity-v1'
-                    ? staffActivityEmail(payload.message)
-                    : row.template === 'pickup-storage-v1'
-                      ? storageEmail(payload.message)
-                      : row.template === 'invoice-v1'
-                        ? invoiceEmail(payload.message)
-                        : row.template === 'staff-refund-v1'
-                          ? refundEmail(payload.message)
-                          : row.template === 'bid-cancellation-v1'
-                            ? bidCancellationEmail(payload.message)
-                            : row.template === 'prebid-v1'
-                              ? preBidEmail(payload.message)
-                              : row.template === 'support-v1'
-                                ? supportEmail(payload.message)
-                                : row.template === 'withdrawal-v1'
-                                  ? withdrawalEmail(
-                                      withdrawalMailSchema.parse(
-                                        payload.message,
-                                      ),
-                                    )
-                                  : row.template === 'bid-placed-v1'
-                                    ? bidPlacedEmail(
-                                        watchLostMailSchema.parse(
+              : row.template === BUYER_SECURITY_TEMPLATE
+                ? buyerSecurityEmail(payload.message)
+                : row.template === 'lot-message-v1'
+                  ? lotMessageEmail(payload.message)
+                  : row.template === 'watch-launch-v1'
+                    ? watchLaunchEmail(payload.message)
+                    : row.template === 'staff-activity-v1'
+                      ? staffActivityEmail(payload.message)
+                      : row.template === 'pickup-storage-v1'
+                        ? storageEmail(payload.message)
+                        : row.template === 'invoice-v1'
+                          ? invoiceEmail(payload.message)
+                          : row.template === 'staff-refund-v1'
+                            ? refundEmail(payload.message)
+                            : row.template === 'bid-cancellation-v1'
+                              ? bidCancellationEmail(payload.message)
+                              : row.template === 'prebid-v1'
+                                ? preBidEmail(payload.message)
+                                : row.template === 'support-v1'
+                                  ? supportEmail(payload.message)
+                                  : row.template === 'withdrawal-v1'
+                                    ? withdrawalEmail(
+                                        withdrawalMailSchema.parse(
                                           payload.message,
                                         ),
                                       )
-                                    : row.template === 'wallet-funded-v1'
-                                      ? walletFundedEmail(
-                                          walletFundedMailSchema.parse(
+                                    : row.template === 'bid-placed-v1'
+                                      ? bidPlacedEmail(
+                                          watchLostMailSchema.parse(
                                             payload.message,
                                           ),
                                         )
-                                      : row.template === 'outbid-v1'
-                                        ? outbidEmail(
-                                            watchLostMailSchema.parse(
+                                      : row.template === 'wallet-funded-v1'
+                                        ? walletFundedEmail(
+                                            walletFundedMailSchema.parse(
                                               payload.message,
                                             ),
                                           )
-                                        : row.template === 'watch-lost-v1'
-                                          ? watchLostEmail(
+                                        : row.template === 'outbid-v1'
+                                          ? outbidEmail(
                                               watchLostMailSchema.parse(
                                                 payload.message,
                                               ),
-                                              extras,
                                             )
-                                          : winnerEmail(
-                                              winnerMailSchema.parse(
-                                                payload.message,
+                                          : row.template === 'watch-lost-v1'
+                                            ? watchLostEmail(
+                                                watchLostMailSchema.parse(
+                                                  payload.message,
+                                                ),
+                                                extras,
+                                              )
+                                            : winnerEmail(
+                                                winnerMailSchema.parse(
+                                                  payload.message,
+                                                ),
+                                                extras,
                                               ),
-                                              extras,
-                                            ),
           );
           if (!sent) {
             await tx.notification.update({
