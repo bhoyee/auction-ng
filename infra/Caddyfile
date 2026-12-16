@@ -16,7 +16,10 @@
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		X-Robots-Tag "{$ROBOTS_TAG}"
+		# Don't say what the site runs on (2026-12-16).
 		-Server
+		-X-Powered-By
+		-Via
 	}
 	log {
 		output stdout

@@ -706,6 +706,8 @@ export async function createApi(
     /^\/admin\/expenses(\?|$)/.test(req.url ?? '') &&
     /^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '');
   // Support messages may carry up to three files (a PDF is up to 5 MB).
+  // Don't say what the API runs on (2026-12-16).
+  app.disable('x-powered-by');
   app.useBodyParser('json', { limit: '8mb', type: supportJson });
   app.useBodyParser('json', { limit: '8mb', type: expenseJson });
   app.useBodyParser('json', { limit: '8mb', type: batchFileJson });
