@@ -23,9 +23,7 @@ let passwordHash: string, ownerUrl: string;
 const codes = new Map<string, string>();
 
 beforeAll(async () => {
-  const url =
-    process.env.STAFF_OPTIONAL_MFA_TEST_DATABASE_URL ??
-    process.env.AUTH_TEST_DATABASE_URL;
+  const url = process.env.BUYER_SIGN_IN_LOCK_TEST_DATABASE_URL;
   if (!url || !/^\/auction_ng_test_[a-f0-9]{16}$/.test(new URL(url).pathname))
     throw Error('Isolated database required');
   ownerUrl = process.env.OWNER_DATABASE_URL ?? url;
