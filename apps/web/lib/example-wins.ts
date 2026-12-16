@@ -1,7 +1,7 @@
 // Illustrative "example win" slides for the home hero. Owner-requested
 // marketing content (2026-11-10): every name, place, date and price here is
-// made up and the slides are labelled "Example" on the page. They never use
-// customer data and carry no verified mark.
+// made up. The owner approved publishing the "VERIFIED WINNER" badge on
+// 2026-12-16 with these samples; completed-win integration is still pending.
 //
 // The set is reshuffled once per Lagos calendar day, so visitors see different
 // names, places, items and prices over time instead of the same five slides.
