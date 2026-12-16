@@ -18,6 +18,10 @@ packageExtensions:
   react-native-svg@15.16.0:
     peerDependencies:
       '@types/react': '*'
+  # Nest 11.2 loads rxjs without listing it; without this the API cannot start.
+  '@nestjs/platform-express@11':
+    peerDependencies:
+      rxjs: ^7.1.0
 
 # Safe versions of indirect packages whose parents still ask for older ones
 # (2026-12-16). Same major version each time. Remove a line once
