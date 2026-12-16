@@ -80,6 +80,7 @@ export * from './client-ip';
 export * from './contact-schemas';
 export * from './conditions';
 export * from './staff-session';
+export * from './sign-in-lock';
 export * from './buyer-session';
 export * from './lot-path';
 export * from './email-layout';

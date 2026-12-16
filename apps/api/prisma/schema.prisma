@@ -485,6 +485,7 @@ model AuthSession {
   bidFundingIntents BidFundingIntent[]
 
   @@index([userId, createdAt, id])
+  @@index([userId, deviceHash, createdAt])
   @@index([familyId, id])
   @@unique([id,userId])
   @@index([expiresAt, id])
@@ -498,6 +499,8 @@ model StaffCredential {
   lastCounter BigInt? @map("last_counter")
   failedAttempts Int @default(0) @map("failed_attempts")
   lockedUntil DateTime? @map("locked_until") @db.Timestamptz(3)
+  lockLevel Int @default(0) @map("lock_level")
+  lastFailedAt DateTime? @map("last_failed_at") @db.Timestamptz(3)
   passwordChangedAt DateTime? @map("password_changed_at") @db.Timestamptz(3)
   twoStepDueAt DateTime? @map("two_step_due_at") @db.Timestamptz(3)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -621,6 +624,21 @@ model AuthRateLimit {
 
   @@index([expiresAt])
   @@map("auth_rate_limits")
+}
+
+// Wrong buyer passwords. An empty device is every device the buyer has not
+// signed in on; a device they have keeps a row of its own.
+model BuyerSignInGuard {
+  emailHash      String    @map("email_hash") @db.VarChar(64)
+  deviceHash     String    @default("") @map("device_hash") @db.VarChar(64)
+  failedAttempts Int       @default(0) @map("failed_attempts")
+  lockLevel      Int       @default(0) @map("lock_level")
+  lockedUntil    DateTime? @map("locked_until") @db.Timestamptz(3)
+  lastFailedAt   DateTime  @map("last_failed_at") @db.Timestamptz(3)
+
+  @@id([emailHash, deviceHash])
+  @@index([lastFailedAt])
+  @@map("buyer_sign_in_guards")
 }
 
 model Wallet {

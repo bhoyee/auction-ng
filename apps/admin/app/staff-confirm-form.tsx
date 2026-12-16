@@ -12,7 +12,7 @@ import { TwoFactorInput } from '@auction-ng/ui/web/two-factor-input';
 function message(error: unknown) {
   if (error instanceof ApiError) {
     if (error.status === 429)
-      return 'Too many tries. Wait 15 minutes, then try again.';
+      return 'Too many tries. Wait a while, then try again.';
     if (error.code === 'TWO_FACTOR_REQUIRED')
       return 'Two-step sign-in is now on for your account. Reload this page and use your authenticator code.';
     if (error.code === 'TWO_FACTOR_INVALID')

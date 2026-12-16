@@ -31,6 +31,8 @@ import {
   staffRoles,
   staffSessionRules,
   staffSignInRules,
+  signInLockRules,
+  nextSignInFailure,
   staffSessionStateSchema,
   buyerSessionRules,
   buyerIdleEndsAt,
@@ -69,6 +71,7 @@ import type { StaffPermission } from '@auction-ng/shared';
 import { TwoFactorService } from './two-factor-service';
 import { maskStaffIp, staffDeviceLabel } from './staff-sign-in-device';
 import { queueStaffSecurityEmail } from './staff-security-email';
+import { queueBuyerLockedEmail } from './buyer-security-email';
 import { createStaffReset } from './staff-password-reset';
 import { signInAttention, usualCountriesFrom } from '../policy/staff-policy';
 import { renewalEndsForRisk } from '../session-risk/session-risk';
@@ -81,7 +84,7 @@ const RATE_MS = 900000;
 /** Thrown inside the sign-in transaction so the failure is counted outside it. */
 class StaffFactorFailure extends Error {}
 /** Same answer as the rate limit, so a lock doesn't reveal the account exists. */
-const staffLockedError = () =>
+const lockedError = () =>
   new HttpException('Too many attempts. Try again later.', 429);
 const staffResetUnavailable = () =>
   new BadRequestException(
@@ -357,8 +360,10 @@ export class AuthService {
     const provider = this.enabled();
     await this.rate('send-ip', ip, 20);
     await this.rate('send-global', 'all', 200, 60000);
-    // Per inbox, so "+" tags can't multiply the codes one person is sent.
-    await this.rate('send-email', emailInbox(input.email), 3);
+    // Per inbox, so "+" tags can't multiply the codes one person is sent. A
+    // sign-in counts only once its password is right (below).
+    if (input.purpose !== 'login')
+      await this.rate('send-email', emailInbox(input.email), 3);
     const limits = buyerAuthRateLimits[input.purpose];
     await this.rate(`buyer-${input.purpose}-ip`, ip, limits.ip);
     await this.rate(
@@ -387,8 +392,16 @@ export class AuthService {
         user?.buyerPasswordHash ??
         'scrypt32768r8p3$' + '0'.repeat(32) + '$' + '0'.repeat(64);
       const valid = await verifyStaffPassword(input.password, encoded);
-      if (!valid || !user || user.role !== 'buyer' || !buyerCanSignIn(user))
-        throw new UnauthorizedException('Invalid email or password.');
+      await this.guardBuyerPassword({
+        emailHash,
+        user,
+        deviceHash: this.device(input.deviceId, input.client),
+        valid: valid && !!user && user.role === 'buyer' && buyerCanSignIn(user),
+        ip,
+      });
+      // Counted apart from recovery codes, which anyone can ask for, so a
+      // stranger can't use up the buyer's sign-in codes.
+      await this.rate('send-sign-in-email', emailInbox(input.email), 3);
       passwordHash = encoded;
     } else if (input.purpose === 'signup') {
       // Say so straight away rather than send a code (owner, 2026-12-06).
@@ -497,6 +510,95 @@ export class AuthService {
     return acknowledgement;
   }
 
+  /**
+   * Counts a wrong buyer password and refuses while locked, even when the
+   * password is right. Emails without an account are counted the same way, so
+   * a lock says nothing about who has one. A device the buyer has signed in
+   * on keeps its own count: a stranger can't lock the buyer out of it.
+   */
+  private async guardBuyerPassword(input: {
+    emailHash: string;
+    user: {
+      id: string;
+      name: string;
+      role: string;
+      status: string;
+      emailCiphertext: Uint8Array | null;
+    } | null;
+    deviceHash: string;
+    valid: boolean;
+    ip: string;
+  }) {
+    const { emailHash, user, valid } = input;
+    const outcome = await this.db.$transaction(async (tx) => {
+      // Simultaneous tries wait here, so each one counts and none gets past a
+      // lock that an earlier one set.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${emailHash},0))`;
+      const now = this.now();
+      const known =
+        !!user &&
+        !!(await tx.authSession.findFirst({
+          where: {
+            userId: user.id,
+            deviceHash: input.deviceHash,
+            createdAt: { gt: new Date(now - signInLockRules.knownDeviceMs) },
+          },
+          select: { id: true },
+        }));
+      const key = { emailHash, deviceHash: known ? input.deviceHash : '' };
+      const row = await tx.buyerSignInGuard.findUnique({
+        where: { emailHash_deviceHash: key },
+      });
+      if (row?.lockedUntil && row.lockedUntil.getTime() > now) return 'locked';
+      if (valid) return 'allowed';
+      const next = nextSignInFailure(row, now);
+      const until = next.lockMs === null ? null : new Date(now + next.lockMs);
+      const data = {
+        failedAttempts: next.failedAttempts,
+        lockLevel: next.lockLevel,
+        lockedUntil: until,
+        lastFailedAt: new Date(now),
+      };
+      await tx.buyerSignInGuard.upsert({
+        where: { emailHash_deviceHash: key },
+        create: { ...key, ...data },
+        update: data,
+      });
+      // Rows this old no longer count; a few are tidied with each wrong try.
+      await tx.$executeRaw`DELETE FROM buyer_sign_in_guards WHERE (email_hash, device_hash) IN (
+        SELECT email_hash, device_hash FROM buyer_sign_in_guards
+        WHERE last_failed_at < ${new Date(now - signInLockRules.forgetMs)}
+        ORDER BY last_failed_at LIMIT 100 FOR UPDATE SKIP LOCKED)`;
+      if (until && next.lockMs && user?.role === 'buyer') {
+        await tx.auditLog.create({
+          data: {
+            action: 'buyer.locked',
+            entityType: 'user',
+            entityId: user.id,
+            afterCiphertext: encryptPii(
+              JSON.stringify({
+                until: until.toISOString(),
+                address: maskStaffIp(input.ip),
+                knownDevice: known,
+              }),
+              'audit',
+            ),
+          },
+        });
+        if (buyerCanSignIn(user))
+          await queueBuyerLockedEmail(tx, user, {
+            until,
+            lockMs: next.lockMs,
+            // A phone and a stranger can lock at the same moment.
+            reference: `buyer-locked:${user.id}:${known ? input.deviceHash.slice(0, 16) : 'other'}:${until.getTime()}`,
+          });
+      }
+      return 'wrong';
+    });
+    if (outcome === 'locked') throw lockedError();
+    if (outcome === 'wrong')
+      throw new UnauthorizedException('Invalid email or password.');
+  }
   private profile(user: {
     id: string;
     name: string;
@@ -628,7 +730,11 @@ export class AuthService {
         429,
       );
     const email = decryptPii(Buffer.from(old.emailCiphertext), 'email');
-    await this.rate('send-email', emailInbox(email), 3);
+    await this.rate(
+      old.purpose === 'login' ? 'send-sign-in-email' : 'send-email',
+      emailInbox(email),
+      3,
+    );
     const issued = await this.db.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${old.emailHash},0))`;
       const current = await tx.authChallenge.findUnique({
@@ -831,6 +937,10 @@ export class AuthService {
         where: { id: challenge.id },
         data: { consumedAt: now },
       });
+      // A finished sign-in or a new password lifts any lock.
+      await tx.buyerSignInGuard.deleteMany({
+        where: { emailHash: challenge.emailHash },
+      });
       if (replacement) {
         await this.replacePassword(tx, user.id, replacement);
         await tx.user.update({
@@ -874,7 +984,7 @@ export class AuthService {
         'Check your staff email, password and authenticator code.',
       );
     // Checked after the password so a locked account takes as long to refuse.
-    if (this.staffLocked(candidate?.staffCredential)) throw staffLockedError();
+    if (this.staffLocked(candidate?.staffCredential)) throw lockedError();
     if (!candidate?.staffCredential) throw invalid();
     if (!validPassword) {
       await this.recordStaffFailure(candidate.id, ip);
@@ -889,7 +999,7 @@ export class AuthService {
           include: { staffCredential: true },
         });
         const credential = user.staffCredential;
-        if (this.staffLocked(credential)) throw staffLockedError();
+        if (this.staffLocked(credential)) throw lockedError();
         if (
           !credential ||
           credential.passwordHash !== encoded ||
@@ -961,25 +1071,40 @@ export class AuthService {
     );
   }
   /**
-   * Counts a wrong password or code. The fifth in a row locks the account
-   * for 15 minutes and emails the staff member; a success resets the count.
+   * Counts a wrong password or code. Every fifth in a row locks the account,
+   * longer each time, and emails the staff member; a success starts over.
    */
   async recordStaffFailure(userId: string, ip: string) {
     await this.db.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<
-        { failed_attempts: number; locked_until: Date | null }[]
-      >`SELECT failed_attempts, locked_until FROM staff_credentials WHERE user_id=${userId}::uuid FOR UPDATE`;
+        {
+          failed_attempts: number;
+          locked_until: Date | null;
+          lock_level: number;
+          last_failed_at: Date | null;
+        }[]
+      >`SELECT failed_attempts, locked_until, lock_level, last_failed_at FROM staff_credentials WHERE user_id=${userId}::uuid FOR UPDATE`;
       const row = rows[0];
       if (!row) return;
       if (row.locked_until && row.locked_until.getTime() > this.now()) return;
-      const failures = row.failed_attempts + 1;
-      const lock = failures >= staffSignInRules.maxFailures;
-      const until = new Date(this.now() + staffSignInRules.lockMs);
+      const next = nextSignInFailure(
+        {
+          failedAttempts: row.failed_attempts,
+          lockLevel: row.lock_level,
+          lastFailedAt: row.last_failed_at,
+        },
+        this.now(),
+      );
+      const until =
+        next.lockMs === null ? null : new Date(this.now() + next.lockMs);
       await tx.staffCredential.update({
         where: { userId },
-        data: lock
-          ? { failedAttempts: 0, lockedUntil: until }
-          : { failedAttempts: failures },
+        data: {
+          failedAttempts: next.failedAttempts,
+          lockLevel: next.lockLevel,
+          lastFailedAt: new Date(this.now()),
+          ...(until ? { lockedUntil: until } : {}),
+        },
       });
       await tx.auditLog.create({
         data: {
@@ -987,12 +1112,12 @@ export class AuthService {
           entityType: 'user',
           entityId: userId,
           afterCiphertext: encryptPii(
-            JSON.stringify({ address: maskStaffIp(ip), locked: lock }),
+            JSON.stringify({ address: maskStaffIp(ip), locked: !!until }),
             'audit',
           ),
         },
       });
-      if (!lock) return;
+      if (!until || !next.lockMs) return;
       const user = await tx.user.findUniqueOrThrow({ where: { id: userId } });
       await tx.auditLog.create({
         data: {
@@ -1008,7 +1133,12 @@ export class AuthService {
       await queueStaffSecurityEmail(
         tx,
         user,
-        { kind: 'locked', name: user.name, until: until.toISOString() },
+        {
+          kind: 'locked',
+          name: user.name,
+          until: until.toISOString(),
+          lockMs: next.lockMs,
+        },
         `staff-locked:${userId}:${until.getTime()}`,
       );
     });
@@ -1107,8 +1237,11 @@ export class AuthService {
         },
       });
     await tx.staffCredential.updateMany({
-      where: { userId: user.id, failedAttempts: { gt: 0 } },
-      data: { failedAttempts: 0 },
+      where: {
+        userId: user.id,
+        OR: [{ failedAttempts: { gt: 0 } }, { lockLevel: { gt: 0 } }],
+      },
+      data: { failedAttempts: 0, lockLevel: 0 },
     });
     if (earlier)
       await queueStaffSecurityEmail(
@@ -1241,6 +1374,7 @@ export class AuthService {
           passwordHash,
           passwordChangedAt: at,
           failedAttempts: 0,
+          lockLevel: 0,
           lockedUntil: null,
         },
       });
@@ -1300,7 +1434,7 @@ export class AuthService {
       candidate?.staffCredential?.passwordHash ??
       `scrypt32768r8p3$${'0'.repeat(32)}$${'0'.repeat(64)}`;
     const passwordValid = await verifyStaffPassword(input.password, encoded);
-    if (this.staffLocked(candidate?.staffCredential)) throw staffLockedError();
+    if (this.staffLocked(candidate?.staffCredential)) throw lockedError();
     if (candidate?.staffCredential && !passwordValid)
       await this.recordStaffFailure(candidate.id, ip);
     if (

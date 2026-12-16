@@ -360,7 +360,7 @@ function Workspace({ pickupOnly }: { pickupOnly: boolean }) {
                   window.dispatchEvent(new Event(STAFF_VERSION_CHECK));
                 setError(
                   cause instanceof ApiError && cause.status === 429
-                    ? 'Too many attempts. Wait 15 minutes before trying again.'
+                    ? 'Too many attempts. Wait a while before trying again, or reset your password.'
                     : cause instanceof ApiError
                       ? 'Check your staff email and password.'
                       : 'We couldn’t confirm your sign-in. Check your connection, reload the page and try again.',

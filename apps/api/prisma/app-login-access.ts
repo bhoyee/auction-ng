@@ -15,6 +15,7 @@ export const deletableTables = [
   'brands',
   'buyer_saved_searches',
   'buyer_search_history',
+  'buyer_sign_in_guards',
   'buyer_stats_dirty',
   'categories',
   'category_conditions',

@@ -445,3 +445,5 @@ Mobile watch button (2026-12-16): the item page has the website's heart beside S
 Database login (2026-12-16): limited API login and add-only audit log. Tested by `tests/app-login-access.test.ts` and `apps/api/tests/app-login.test.ts`. Live and switched on since 2026-12-16 05:32 UTC. See docs/specs/database-login.md.
 
 Buyer row rules (2026-12-16): a trial on wallets, withdrawals and bank details. Tested by `tests/buyer-row-rules.test.ts`, `apps/api/tests/buyer-row-rules.test.ts` and `apps/api/tests/purchases.test.ts`. See docs/specs/buyer-row-rules.md. **MONEY/BID CHANGE — needs human review.**
+
+Account lockout (2026-12-16): longer locks for repeated wrong passwords, for buyers and staff. Tested by `tests/sign-in-lock.test.ts`, `apps/api/tests/buyer-sign-in-lock.test.ts` and `apps/api/tests/staff-sign-in-security.test.ts`. See docs/specs/sign-in-lockout.md.
