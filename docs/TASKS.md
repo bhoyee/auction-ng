@@ -1,5 +1,7 @@
 # TASKS.md — Auction NG build plan
 
+Winner slider badge (2026-12-16, owner approved): “VERIFIED WINNER” on two lines, with illustrative content retained by explicit request. Targeted browser review at 360/768/1280, lint, formatting and shared-UI types passed. Owner approved GitHub push, merge and deployment after preview; actual completed wins remain a separate integration. See docs/design/winner-badge.
+
 Place this file at `docs/TASKS.md`. Agents work on **one task per session**, in order, unless told otherwise.
 Each task lists what it depends on, what to build, and how we know it's done.
 Mark status as `[ ]` todo, `[~]` in progress, `[x]` done (with PR link).

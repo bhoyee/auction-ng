@@ -23,8 +23,7 @@ const dateLabel = new Intl.DateTimeFormat('en-NG', {
   year: 'numeric',
 });
 
-// Illustrative wins, labelled "Example" on every slide (owner-requested
-// marketing content; no verified mark).
+// Owner-approved badge wording; slides still use illustrative win records.
 export function WinsSlider({ wins }: { wins: WinSlide[] }) {
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -80,7 +79,11 @@ export function WinsSlider({ wins }: { wins: WinSlide[] }) {
                   {win.place} · {dateLabel.format(new Date(win.dateIso))}
                 </span>
               </div>
-              <span className="agn-win-label">Example</span>
+              <span className="agn-win-label">
+                VERIFIED
+                <br />
+                WINNER
+              </span>
             </header>
             <div className="agn-win-body">
               <div className="agn-win-photo">
