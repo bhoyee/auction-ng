@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   canMoveTicket,
   formatNaira,
@@ -32,11 +32,14 @@ export function TicketSide({
   now,
   busy,
   onAct,
+  check,
 }: {
   detail: SupportTicketDetail;
   now: Date;
   busy: boolean;
   onAct: (action: ActInput) => Promise<boolean>;
+  /** Ticket check, shown under the buyer details. */
+  check?: ReactNode;
 }) {
   const { ticket: t, buyer: b } = detail;
   const [tag, setTag] = useState('');
@@ -125,6 +128,8 @@ export function TicketSide({
           Open buyer profile
         </a>
       </section>
+
+      {check}
 
       {detail.dispute && (
         <DisputeBlock dispute={detail.dispute} ticketNo={t.ticketNo} />

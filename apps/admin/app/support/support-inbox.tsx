@@ -14,6 +14,8 @@ import { ArrowLeft, Inbox, Search } from '@auction-ng/ui/web/icons';
 import { useBatchLoad } from '../batches/batch-ui';
 import { TicketSide, type ActInput } from './ticket-side';
 import { TicketThread } from './ticket-thread';
+import { TicketCheckBlock } from './ticket-check';
+import type { SupportGuideId } from '@auction-ng/shared/support-playbook';
 import type { SupportLive, TypingEntry } from './use-support-live';
 import {
   Avatar,
@@ -123,6 +125,7 @@ export function SupportInbox({
   online,
   canReviewCancellation,
   onToast,
+  onGuide,
 }: {
   tickets: Tickets;
   chat: Chat;
@@ -137,6 +140,7 @@ export function SupportInbox({
   online: boolean;
   canReviewCancellation: boolean;
   onToast: (message: string) => void;
+  onGuide: (id: SupportGuideId) => void;
 }) {
   const [chip, setChip] = useState<Chip>('open');
   const [q, setQ] = useState('');
@@ -561,7 +565,24 @@ export function SupportInbox({
         )}
       </section>
       {d && d.ticket.id === selected && (
-        <TicketSide detail={d} now={now} busy={busy} onAct={act} />
+        <TicketSide
+          detail={d}
+          now={now}
+          busy={busy}
+          onAct={act}
+          check={
+            <TicketCheckBlock
+              ticketId={d.ticket.id}
+              tickets={tickets}
+              chat={chat}
+              onGuide={onGuide}
+              onNoted={() => {
+                setThreadVersion((v) => v + 1);
+                onToast('Ticket check added as a staff note.');
+              }}
+            />
+          }
+        />
       )}
     </div>
   );
