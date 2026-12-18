@@ -533,7 +533,10 @@ export async function createApi(
       },
       { provide: SupportTicketService, useValue: supportTickets },
       { provide: SupportTicketCheck, useValue: supportChecks },
-      { provide: ServiceNoticeService, useValue: new ServiceNoticeService(ledger) },
+      {
+        provide: ServiceNoticeService,
+        useValue: new ServiceNoticeService(ledger),
+      },
       { provide: SupportRetentionService, useValue: supportRetention },
       { provide: SupportComposerService, useValue: supportComposer },
       { provide: HelpArticleService, useValue: helpArticles },
