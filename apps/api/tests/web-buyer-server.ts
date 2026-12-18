@@ -275,6 +275,24 @@ async function main() {
           select: { invoiceId: true, status: true },
         });
       }
+      // Status message for buyers (2026-12-17). Set directly, so the test
+      // can also check that markup in the text is shown as plain text.
+      if (input.command === 'notice-show')
+        await ledger.db.serviceNotice.update({
+          where: { id: 1 },
+          data: {
+            message:
+              'Top-ups are paused for a short while. <b>Your balance is safe.</b>',
+            tone: 'warning',
+            endsAt: new Date(Date.now() + 3_600_000),
+            revision: { increment: 1 },
+          },
+        });
+      if (input.command === 'notice-clear')
+        await ledger.db.serviceNotice.update({
+          where: { id: 1 },
+          data: { message: null, endsAt: null, revision: { increment: 1 } },
+        });
       if (input.command === 'stop') {
         process.send?.({ requestId: input.requestId, result: null });
         await realtime.close();

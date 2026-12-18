@@ -16,6 +16,7 @@ import { BuyerActivityProvider } from '../lib/buyer-activity';
 import { NativePushBridge } from '../lib/push-bridge';
 import { BuyerMessageAlerts } from '../components/ui/buyer-message-alerts';
 import { AuctionPauseAlert } from '../components/ui/auction-pause-alert';
+import { ServiceNoticeBanner } from '../components/ui/service-notice-banner';
 import { NativeBuyerInactivity } from '../components/ui/buyer-inactivity';
 import { recordBuyerInteraction } from '../lib/session-interaction';
 import { withErrorReporting } from '../lib/error-reporting';
@@ -67,6 +68,7 @@ function RootLayout() {
                     </Stack>
                     {launchComplete && <BuyerMessageAlerts />}
                     {launchComplete && <AuctionPauseAlert />}
+                    {launchComplete && <ServiceNoticeBanner />}
                     <NativeBuyerInactivity />
                     <LaunchOverlay onFinished={finishLaunch} />
                   </View>

@@ -681,3 +681,44 @@ test('email signup collects the buyer name and safely returns to the requested p
   await expect(page.getByLabel('Full name')).toHaveValue('Chiamaka Demo');
   await expect(page.getByText('Email verified')).toBeVisible();
 });
+
+// Status message for buyers (2026-12-17). Last in this file, so no other
+// page check sees it. Pages keep it for up to 30 seconds, hence the reloads.
+test('shows the status message at the top of every page as plain text, then removes it', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await control('notice-show');
+  const banner = page.getByRole('status', { name: 'Service update' });
+  try {
+    for (const path of ['/', '/help']) {
+      await page.goto('http://localhost:3310' + path);
+      await expect(async () => {
+        if (!(await banner.isVisible())) {
+          await page.reload();
+          throw new Error('Not showing yet');
+        }
+      }).toPass({ timeout: 60_000, intervals: [3_000] });
+      await expect(banner).toHaveText(
+        'Top-ups are paused for a short while. <b>Your balance is safe.</b>',
+      );
+      await expect(banner.locator('b')).toHaveCount(0);
+    }
+    if (process.env.SUPPORT_SCREENSHOTS) {
+      await mkdir(process.env.SUPPORT_SCREENSHOTS, { recursive: true });
+      for (const width of [360, 768, 1280]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.screenshot({
+          path: `${process.env.SUPPORT_SCREENSHOTS}/buyer-status-message-${width}.png`,
+          animations: 'disabled',
+        });
+      }
+    }
+  } finally {
+    await control('notice-clear');
+  }
+  await expect(async () => {
+    await page.reload();
+    await expect(banner).toHaveCount(0);
+  }).toPass({ timeout: 60_000, intervals: [3_000] });
+});
