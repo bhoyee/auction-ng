@@ -42,7 +42,7 @@ When unsure, treat it as the higher level.
    - Money coming in or going out wrongly: Settings › **Wallet controls** (admin). Pause new top-ups, new withdrawals or both, with a reason. Payments and withdrawals already started still finish, and money sent to a buyer’s own top-up account number is still added. Bidding is not affected.
    - One buyer’s money at risk: Buyers › the buyer › **Freeze wallet**.
    - A bad update: roll back (see below).
-5. **Tell buyers** if they can see the problem (messages below). Support uses the playbook guides for single questions.
+5. **Tell buyers** if they can see the problem: Support › **Status message** (support team leads and admins) shows a short message at the top of every page and in the app, using the ready messages below. If our site is down, use email and social media instead. Support uses the playbook guides for single questions.
 6. **Don’t delete anything:** no records, logs, backups or Docker volumes. They are the evidence and the way back.
 
 ## Playbooks
