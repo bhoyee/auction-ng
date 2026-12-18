@@ -701,3 +701,94 @@ test('a team lead changes the assistant and writes, publishes and archives a hel
   ).toBe(404);
   expect(problems).toEqual([]);
 });
+
+// Playbook and ticket check (owner-approved 2026-12-17).
+test('the playbook searches, opens a guide by its address and goes back', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  const problems = await open(page, '/?section=support&view=playbook');
+  await expect(
+    page.getByRole('heading', { name: 'Playbook', level: 1 }),
+  ).toBeVisible();
+  const book = page.getByRole('region', { name: 'Playbook' });
+  await expect(book.getByText('Choose a guide')).toBeVisible();
+  await shot(page, 'admin-playbook-1280');
+  await book
+    .getByRole('textbox', { name: 'Search the playbook' })
+    .fill('locked');
+  await book.getByRole('button', { name: /Sign-in is locked/ }).click();
+  await expect(page).toHaveURL(/view=playbook&guide=sign-in-locked/);
+  const guide = book.getByRole('article', { name: 'Sign-in is locked' });
+  await expect(
+    guide.getByText('5 wrong passwords', { exact: false }),
+  ).toBeVisible();
+  await expect(
+    guide.getByText('Never ask for the password or the 6-digit code.'),
+  ).toBeVisible();
+  await shot(page, 'admin-playbook-guide-1280');
+  await book.getByRole('textbox', { name: 'Search the playbook' }).fill('zzzz');
+  await expect(
+    book.getByText('No guide matches “zzzz”.', { exact: false }),
+  ).toBeVisible();
+  // On a phone the list and the guide take turns.
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.reload();
+  await expect(guide).toBeVisible();
+  await expect(
+    book.getByRole('textbox', { name: 'Search the playbook' }),
+  ).toBeHidden();
+  await shot(page, 'admin-playbook-guide-360');
+  await book.getByRole('button', { name: 'All guides' }).click();
+  await expect(
+    book.getByRole('textbox', { name: 'Search the playbook' }),
+  ).toBeVisible();
+  await shot(page, 'admin-playbook-360');
+  await page.setViewportSize({ width: 768, height: 1000 });
+  await book.getByRole('button', { name: /Withdrawal hasn’t arrived/ }).click();
+  await shot(page, 'admin-playbook-guide-768');
+  expect(problems).toEqual([]);
+});
+
+test('the ticket check shows the records, adds one staff note and opens the guide', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  // Chika, not Tunde: earlier tests use up Tunde's 30 changes a minute.
+  const problems = await open(
+    page,
+    '/?section=support&conversation=' + tickets.kelechi,
+    'chika',
+  );
+  const side = page.getByRole('complementary', { name: 'Buyer and ticket' });
+  const box = side.getByRole('region', { name: 'Ticket check' });
+  const line = box.getByText(
+    /^Top-up of ₦100,000 started on .+ but not confirmed by Paystack\.$/,
+  );
+  await expect(line).toBeVisible();
+  await expect(
+    box.getByText('It suggests; you decide.', { exact: false }),
+  ).toBeVisible();
+  await shot(page, 'admin-ticket-check-1440');
+  for (const width of [1280, 768, 360]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await box.scrollIntoViewIfNeeded();
+    await shot(page, `admin-ticket-check-${width}`);
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const add = box.getByRole('button', { name: 'Add as staff note' });
+  await add.click();
+  await expect(
+    box.getByRole('button', { name: 'Added as a staff note' }),
+  ).toBeDisabled();
+  const main = page.getByRole('region', { name: 'Conversation' });
+  await expect(
+    main.getByText('Ticket check (from our records):', { exact: false }),
+  ).toHaveCount(1);
+  await box.getByRole('link', { name: 'Open guide' }).first().click();
+  await expect(page).toHaveURL(/view=playbook&guide=top-up-missing/);
+  await expect(
+    page.getByRole('article', { name: 'Top-up not showing in the wallet' }),
+  ).toBeVisible();
+  expect(problems).toEqual([]);
+});

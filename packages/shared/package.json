@@ -18,6 +18,7 @@
     "./help-content": "./src/help-content.ts",
     "./help-articles": "./src/help-articles.ts",
     "./support-tickets": "./src/support-tickets.ts",
+    "./support-playbook": "./src/support-playbook.ts",
     "./lot-setup": "./src/lot-setup.ts",
     "./lot-setup-views": "./src/lot-setup-views.ts",
     ".": "./src/index.ts",

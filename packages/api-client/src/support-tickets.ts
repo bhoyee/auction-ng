@@ -1,6 +1,7 @@
 import * as s from '@auction-ng/shared/support-tickets';
 import * as c from '@auction-ng/shared/support-schemas';
 import * as h from '@auction-ng/shared/help-articles';
+import { supportTicketCheckSchema } from '@auction-ng/shared/support-playbook';
 import { apiErrorFromResponse } from './auth';
 
 type Query = Record<string, string | number | undefined>;
@@ -51,6 +52,11 @@ export function createSupportTicketsClient(
     detail: async (id: string) =>
       s.supportTicketDetailSchema.parse(
         await json('/tickets/' + encodeURIComponent(id)),
+      ),
+    /** Read-only ticket check beside the ticket (2026-12-17). */
+    check: async (id: string) =>
+      supportTicketCheckSchema.parse(
+        await json('/tickets/' + encodeURIComponent(id) + '/check'),
       ),
     act: async (id: string, body: s.SupportTicketAction) =>
       s.supportTicketDetailSchema.parse(

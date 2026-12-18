@@ -10,6 +10,7 @@ import { AuthService, type AuthIdentity } from '../src/auth/auth-service';
 import { SupportService } from '../src/support/support-service';
 import { SupportTicketService } from '../src/support/support-ticket-service';
 import { SupportComposerService } from '../src/support/support-composer-service';
+import { SupportTicketCheck } from '../src/support/support-ticket-check';
 import { LedgerService } from '../src/ledger/ledger-service';
 import { encryptPii, hashPii } from '../src/security/pii';
 import {
@@ -2229,5 +2230,170 @@ describe('clearing chats 2 years after they close (part 4)', () => {
     } finally {
       delete process.env.SUPPORT_RETENTION_ENABLED;
     }
+  });
+});
+
+describe('ticket check (2026-12-17)', () => {
+  const ids = (c: { findings: { id: string }[] }) =>
+    c.findings.map((f) => f.id);
+  // A namespace of its own, so a pause row here never meets another test.
+  const checker = (ns = 'check-' + randomUUID()) =>
+    new SupportTicketCheck(ledger, ns);
+  let agent: Account, admin: Account;
+  beforeAll(async () => {
+    // Earlier tests in this file use up the sign-up limit; this database is
+    // a throwaway one, so start the count again.
+    await auth.db.$executeRaw`DELETE FROM auth_rate_limits`;
+    agent = await account('support');
+    admin = await account('admin');
+  });
+
+  it('says nothing is wrong for a buyer with no problems', async () => {
+    const buyer = await account();
+    const { id } = await chat(buyer);
+    const check = await checker().check(agent.identity, id);
+    expect(check.findings).toEqual([
+      {
+        id: 'clear',
+        tone: 'green',
+        text: 'Nothing unusual in our records for this buyer.',
+        guide: null,
+      },
+    ]);
+  });
+
+  it('lists what the records show, linked to guides, without risk reasons', async () => {
+    const buyer = await account();
+    const { id } = await chat(buyer);
+    const userId = buyer.identity.user.id;
+    const wallet = await ledger.openWallet(userId);
+    const lockedUntil = new Date(Date.now() + 30 * 60_000);
+    await auth.db.buyerSignInGuard.create({
+      data: {
+        emailHash: hashPii(buyer.email, 'email'),
+        deviceHash: 'synthetic-device',
+        failedAttempts: 5,
+        lockLevel: 1,
+        lockedUntil,
+        lastFailedAt: new Date(),
+      },
+    });
+    await auth.db.user.update({
+      where: { id: userId },
+      data: { status: 'suspended', emailStatus: 'bounced' },
+    });
+    await auth.db.walletFreeze.create({
+      data: {
+        walletId: wallet.id,
+        reason: 'Synthetic secret freeze reason',
+        frozenById: admin.identity.user.id,
+        freezeKey: randomUUID(),
+      },
+    });
+    const day = new Date(Date.UTC(2026, 11, 16));
+    await auth.db.reconciliationDay.upsert({
+      where: { day },
+      create: { day },
+      update: {},
+    });
+    await auth.db.reconciliationException.create({
+      data: {
+        day,
+        reference: 'synthetic-' + randomUUID(),
+        direction: 'in',
+        source: 'topup',
+        kind: 'missing_ours',
+        reason: 'Paystack received this payment, but it isn’t recorded here.',
+        paystackKobo: 2_500_000n,
+        userId,
+      },
+    });
+    await auth.db.payment.create({
+      data: {
+        userId,
+        walletId: wallet.id,
+        provider: 'paystack',
+        providerRef: 'test-card-' + randomUUID(),
+        amountKobo: 1_000_000n,
+        status: 'pending',
+      },
+    });
+
+    const check = await checker().check(agent.identity, id);
+    expect(ids(check)).toEqual([
+      'unmatched',
+      'suspended',
+      'wallet-frozen',
+      'sign-in-locked',
+      'email-bounced',
+      'top-up',
+    ]);
+    const byId = Object.fromEntries(check.findings.map((f) => [f.id, f]));
+    expect(byId.unmatched?.text).toContain('₦25,000');
+    expect(byId.unmatched?.guide).toBe('top-up-missing');
+    expect(byId['sign-in-locked']?.guide).toBe('sign-in-locked');
+    expect(byId['top-up']).toMatchObject({ tone: 'yellow' });
+    expect(JSON.stringify(check)).not.toContain('Synthetic secret');
+  });
+
+  it('reports pauses for everyone', async () => {
+    const buyer = await account();
+    const { id } = await chat(buyer);
+    const ns = 'check-' + randomUUID();
+    await auth.db.auctionPauseCommand.create({
+      data: {
+        id: randomUUID(),
+        namespace: ns,
+        actorId: admin.identity.user.id,
+        operation: 'pause_all',
+        status: 'completed',
+      },
+    });
+    const before = await auth.db.walletControls.findUniqueOrThrow({
+      where: { id: 1 },
+    });
+    await auth.db.walletControls.update({
+      where: { id: 1 },
+      data: { depositsEnabled: false, withdrawalsEnabled: false },
+    });
+    try {
+      const check = await checker(ns).check(agent.identity, id);
+      expect(ids(check)).toEqual([
+        'bidding-paused',
+        'top-ups-paused',
+        'withdrawals-paused',
+      ]);
+    } finally {
+      await auth.db.walletControls.update({
+        where: { id: 1 },
+        data: {
+          depositsEnabled: before.depositsEnabled,
+          withdrawalsEnabled: before.withdrawalsEnabled,
+        },
+      });
+    }
+  });
+
+  it('is for support staff only, read-only and never cached', async () => {
+    const buyer = await account();
+    const finance = await account('finance');
+    const { id } = await chat(buyer);
+    const path = url + '/admin/support/tickets/' + id + '/check';
+    const ok = await fetch(path, { headers: headers(agent) });
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get('cache-control')).toBe('no-store');
+    expect(ids(await ok.json())).toEqual(['clear']);
+    expect((await fetch(path, { headers: headers(buyer) })).status).toBe(403);
+    expect((await fetch(path, { headers: headers(finance) })).status).toBe(403);
+    const unknown = await fetch(
+      url + '/admin/support/tickets/' + randomUUID() + '/check',
+      { headers: headers(agent) },
+    );
+    expect(unknown.status).toBe(404);
+    await auth.db.supportConversation.update({
+      where: { id },
+      data: { anonymisedAt: new Date() },
+    });
+    expect((await fetch(path, { headers: headers(agent) })).status).toBe(410);
   });
 });

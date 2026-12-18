@@ -37,10 +37,12 @@ import {
   supportTicketDetailSchema,
   supportTicketPageSchema,
 } from '@auction-ng/shared';
+import { supportTicketCheckSchema } from '@auction-ng/shared';
 import { Capabilities, Roles, type AuthRequest } from '../auth/auth-guard';
 import { AuthService } from '../auth/auth-service';
 import { clientIp } from '../security/client-ip';
 import { SupportTicketService } from './support-ticket-service';
+import { SupportTicketCheck } from './support-ticket-check';
 
 const schema = (value: z.ZodType, io: 'input' | 'output' = 'input') =>
   z.toJSONSchema(value, { target: 'openapi-3.0', io }) as SchemaObject;
@@ -56,6 +58,7 @@ export class SupportTicketController {
     @Inject(SupportTicketService)
     private readonly tickets: SupportTicketService,
     @Inject(AuthService) private readonly auth: AuthService,
+    @Inject(SupportTicketCheck) private readonly checks: SupportTicketCheck,
   ) {}
   private async who(
     request: AuthRequest,
@@ -167,6 +170,21 @@ export class SupportTicketController {
     @Res({ passthrough: true }) response: ServerResponse,
   ) {
     return this.tickets.detail(await this.who(request, response), id);
+  }
+
+  @Get('tickets/:id/check')
+  @ApiParam({ name: 'id', format: 'uuid' })
+  @ApiOperation({
+    summary:
+      'Ticket check: what our records show for this buyer (sign-in lock, email, top-ups, withdrawals, held money, pickups, pauses), each linked to a playbook guide. Read-only.',
+  })
+  @ApiOkResponse({ schema: schema(supportTicketCheckSchema, 'output') })
+  async check(
+    @Param('id') id: string,
+    @Req() request: AuthRequest,
+    @Res({ passthrough: true }) response: ServerResponse,
+  ) {
+    return this.checks.check(await this.who(request, response), id);
   }
 
   @Post('tickets/:id/actions')

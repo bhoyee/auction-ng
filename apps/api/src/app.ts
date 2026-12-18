@@ -45,6 +45,7 @@ import { SupportController } from './support/support-controller';
 import { SupportDeliveryController } from './support/support-delivery-controller';
 import { SupportTicketController } from './support/support-ticket-controller';
 import { SupportTicketService } from './support/support-ticket-service';
+import { SupportTicketCheck } from './support/support-ticket-check';
 import { SupportRetentionService } from './support/support-retention';
 import { SupportComposerService } from './support/support-composer-service';
 import { SupportComposerController } from './support/support-composer-controller';
@@ -300,6 +301,7 @@ export async function createApi(
   const preBids = new PreBidService(ledger, bids);
   const support = new SupportService(auth, imageStore);
   const supportTickets = new SupportTicketService(ledger, support);
+  const supportChecks = new SupportTicketCheck(ledger, bids.prefix);
   const supportRetention = new SupportRetentionService(ledger, imageStore);
   const supportComposer = new SupportComposerService(ledger, support);
   support.afterHandoff = () => supportTickets.route();
@@ -527,6 +529,7 @@ export async function createApi(
         useValue: support,
       },
       { provide: SupportTicketService, useValue: supportTickets },
+      { provide: SupportTicketCheck, useValue: supportChecks },
       { provide: SupportRetentionService, useValue: supportRetention },
       { provide: SupportComposerService, useValue: supportComposer },
       { provide: HelpArticleService, useValue: helpArticles },

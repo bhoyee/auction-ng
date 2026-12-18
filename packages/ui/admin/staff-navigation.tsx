@@ -214,6 +214,14 @@ const groups: { label: string; items: Entry[] }[] = [
         icon: Settings,
       },
       {
+        // Its own entry (2026-12-17) so staff can find it quickly in a problem.
+        label: 'Wallet controls',
+        section: 'finance',
+        tab: 'wallet-controls',
+        permission: 'wallet.manage',
+        icon: Wallet,
+      },
+      {
         label: 'Company details',
         section: 'finance',
         tab: 'company',

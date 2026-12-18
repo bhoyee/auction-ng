@@ -51,10 +51,7 @@ export function WalletControlsPanel({
             <ShieldCheck size={24} aria-hidden="true" />
             Wallet controls
           </h2>
-          <p>
-            Manage new wallet deposits and withdrawal requests across the
-            marketplace.
-          </p>
+          <p>Pause or allow new top-ups and new withdrawals for every buyer.</p>
         </div>
         <Button
           variant="secondary"
@@ -66,8 +63,9 @@ export function WalletControlsPanel({
         </Button>
       </div>
       <p className="agn-hint">
-        Existing payments and transfers continue to reconcile. These controls do
-        not cancel requests or change wallet balances.
+        Payments and withdrawals that already started still finish, and money
+        sent to a buyer’s own top-up account number is still added. These
+        controls never cancel requests or change wallet balances.
       </p>
       {loading ? (
         <p role="status">Loading wallet controls…</p>
@@ -76,8 +74,8 @@ export function WalletControlsPanel({
           <div className="agn-wallet-controls-options">
             <label>
               <div>
-                <strong>New deposits</strong>
-                <span>Card and one-time bank transfer wallet funding</span>
+                <strong>New top-ups</strong>
+                <span>Card and one-time bank transfer top-ups</span>
               </div>
               <span
                 className={`agn-wallet-control-state${depositsEnabled ? '' : ' agn-wallet-control-state--paused'}`}
@@ -86,7 +84,7 @@ export function WalletControlsPanel({
               </span>
               <input
                 type="checkbox"
-                aria-label="Allow new deposits"
+                aria-label="Allow new top-ups"
                 checked={depositsEnabled}
                 disabled={busy || disabled || !!error}
                 onChange={(e) => onDeposits(e.target.checked)}
@@ -144,7 +142,7 @@ export function WalletControlsPanel({
       >
         <div className="agn-buyer-stack">
           <p>
-            New deposits:{' '}
+            New top-ups:{' '}
             <strong>{depositsEnabled ? 'Enabled' : 'Paused'}</strong>
           </p>
           <p>

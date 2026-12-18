@@ -47,7 +47,9 @@
 }
 .lv-sp-head-actions {
   display: flex;
-  flex: none;
+  /* Shrinks and wraps, so a new button never pushes the page sideways. */
+  flex: 0 1 auto;
+  min-width: 0;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
@@ -2336,4 +2338,199 @@ a.lv-sp-lcard:focus-visible {
   background: var(--color-surface);
   color: var(--color-slate-600);
   font-size: 12px;
+}
+
+/* Support › Playbook and the ticket check (2026-12-17). */
+.lv-sp-pb-layout {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.lv-sp-pb-list {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.lv-sp-pb-list .lv-sp-search {
+  max-width: none;
+}
+.lv-sp-pb-guides {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lv-sp-pb-guides button {
+  display: grid;
+  width: 100%;
+  min-height: 44px;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 0;
+  border-top: 1px solid var(--color-line);
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lv-sp-pb-guides button:hover {
+  background: var(--color-canvas);
+}
+.lv-sp-pb-guides button[aria-current='true'] {
+  box-shadow: inset 3px 0 0 var(--color-indigo-700);
+  background: var(--color-indigo-50);
+}
+.lv-sp-pb-guides b {
+  font-size: 14px;
+}
+.lv-sp-pb-guides span,
+.lv-sp-pb-cat {
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
+.lv-sp-pb-guide,
+.lv-sp-pb-empty {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control, 8px);
+}
+.lv-sp-pb-empty {
+  color: var(--color-slate-600);
+  font-size: 14px;
+}
+.lv-sp-pb-guide h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+.lv-sp-pb-guide h3 {
+  margin: 8px 0 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+.lv-sp-pb-guide p,
+.lv-sp-pb-guide ul,
+.lv-sp-pb-guide ol {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.lv-sp-pb-guide ul,
+.lv-sp-pb-guide ol {
+  display: grid;
+  gap: 4px;
+  padding-left: 20px;
+}
+.lv-sp-pb-guide ul {
+  list-style: disc;
+}
+.lv-sp-pb-guide ol {
+  list-style: decimal;
+}
+.lv-sp-pb-cat {
+  margin: 0;
+}
+.lv-sp-pb-says {
+  color: var(--color-slate-600);
+  font-style: italic;
+}
+.lv-sp-pb-never {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 12px;
+  border-left: 3px solid var(--color-outbid-600);
+  border-radius: var(--radius-badge, 4px);
+  background: color-mix(
+    in srgb,
+    var(--color-outbid-600) 6%,
+    var(--color-surface)
+  );
+}
+.lv-sp-pb-never h3 {
+  margin: 0;
+}
+.lv-sp-pb-back {
+  display: none;
+  justify-self: start;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-indigo-900);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+@media (max-width: 760px) {
+  .lv-sp-pb-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lv-sp-pb-layout [data-hidden-small] {
+    display: none;
+  }
+  .lv-sp-pb-back {
+    display: inline-block;
+  }
+}
+.lv-sp-check-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lv-sp-check-list li {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--color-line);
+  border-radius: var(--radius-badge, 4px);
+  background: var(--color-canvas);
+  font-size: 14px;
+}
+.lv-sp-check-list li[data-tone='red'] {
+  border-left-color: var(--color-outbid-600);
+}
+.lv-sp-check-list li[data-tone='yellow'] {
+  border-left-color: var(--color-danfo-400);
+}
+.lv-sp-check-list li[data-tone='green'] {
+  border-left-color: var(--color-win-600);
+}
+.lv-sp-check-list a {
+  justify-self: start;
+}
+.lv-sp-check-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--color-slate-600);
+  font-size: 13px;
+}
+.lv-sp-check-foot button {
+  min-height: 44px;
+}
+.lv-sp-link-button {
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  cursor: pointer;
+}
+.lv-sp-check-muted {
+  margin: 0;
+  color: var(--color-slate-600);
+  font-size: 14px;
 }

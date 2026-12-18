@@ -21,6 +21,7 @@ import { SupportTicketsPage } from './support-tickets-page';
 import { SavedRepliesPage } from './saved-replies-page';
 import { AssistantSettingsPage } from './assistant-settings-page';
 import { HelpArticlesPage } from './help-articles-page';
+import { PlaybookPage, isGuideId } from './playbook-page';
 import { newKey } from './support-ui';
 import { useSupportLive } from './use-support-live';
 
@@ -30,7 +31,8 @@ import { useSupportLive } from './use-support-live';
 const api = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 const realtime =
   process.env.NEXT_PUBLIC_REALTIME_URL ?? 'http://localhost:4001';
-type View = 'inbox' | 'tickets' | 'replies' | 'assistant' | 'articles';
+type View =
+  'inbox' | 'tickets' | 'replies' | 'assistant' | 'articles' | 'playbook';
 const views: Record<View, { title: string; intro: string; button: string }> = {
   inbox: {
     title: 'Inbox',
@@ -59,6 +61,11 @@ const views: Record<View, { title: string; intro: string; button: string }> = {
     intro: 'The answers buyers read in the help centre and in chat.',
     button: 'Help articles',
   },
+  playbook: {
+    title: 'Playbook',
+    intro: 'What to check and what to do for common buyer problems.',
+    button: 'Playbook',
+  },
 };
 const topicLabels: Record<(typeof supportTopics)[number], string> = {
   bidding: 'Bidding',
@@ -76,13 +83,14 @@ const presenceLabel: Record<SupportAgentPresence, string> = {
   offline: 'You’re offline',
 };
 
-function readUrl(): { view: View; id: string } {
+function readUrl(): { view: View; id: string; guide: string } {
   const p = new URLSearchParams(window.location.search);
   const id = p.get('conversation') ?? '';
   const view = p.get('view') ?? '';
   return {
     view: view in views && view !== 'inbox' ? (view as View) : 'inbox',
     id: /^[0-9a-f-]{36}$/i.test(id) ? id : '',
+    guide: isGuideId(p.get('guide') ?? '') ? (p.get('guide') ?? '') : '',
   };
 }
 
@@ -224,6 +232,7 @@ export function SupportArea({
 }) {
   const [view, setView] = useState<View>('inbox');
   const [selected, setSelected] = useState('');
+  const [guide, setGuide] = useState('');
   const [me, setMe] = useState<SupportMe>();
   const [now, setNow] = useState(() => new Date());
   const [creating, setCreating] = useState(false);
@@ -261,18 +270,21 @@ export function SupportArea({
       const url = readUrl();
       setView(url.view);
       setSelected(url.id);
+      setGuide(url.guide);
     };
     read();
     window.addEventListener('popstate', read);
     return () => window.removeEventListener('popstate', read);
   }, []);
-  const go = useCallback((next: View, id = '') => {
+  const go = useCallback((next: View, id = '', guideId = '') => {
     const p = new URLSearchParams({ section: 'support' });
     if (next !== 'inbox') p.set('view', next);
     if (id) p.set('conversation', id);
+    if (guideId) p.set('guide', guideId);
     history.pushState(null, '', '/?' + p.toString());
     setView(next);
     setSelected(id);
+    setGuide(guideId);
   }, []);
 
   // SLA labels count down without a refetch.
@@ -420,6 +432,7 @@ export function SupportArea({
           online={online}
           canReviewCancellation={canReviewCancellation}
           onToast={setToast}
+          onGuide={(id) => go('playbook', '', id)}
         />
       ) : view === 'replies' ? (
         <SavedRepliesPage tickets={tickets} onToast={setToast} />
@@ -427,6 +440,8 @@ export function SupportArea({
         <AssistantSettingsPage tickets={tickets} onToast={setToast} />
       ) : view === 'articles' ? (
         <HelpArticlesPage tickets={tickets} onToast={setToast} />
+      ) : view === 'playbook' ? (
+        <PlaybookPage guide={guide} onOpen={(id) => go('playbook', '', id)} />
       ) : (
         <SupportTicketsPage
           tickets={tickets}

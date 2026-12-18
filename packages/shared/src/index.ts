@@ -54,6 +54,7 @@ export * from './support-assistant';
 export * from './help-content';
 export * from './help-articles';
 export * from './support-tickets';
+export * from './support-playbook';
 export * from './bid-cancellation-schemas';
 
 export * from './native-push-schemas';

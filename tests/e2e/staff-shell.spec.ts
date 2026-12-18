@@ -258,6 +258,7 @@ test('unified navigation keeps finance tabs distinct and preserves their links a
   for (const [label, address] of [
     ['Refunds and payouts', /\/finance\/refunds-payouts/],
     ['Fees and rules', /tab=settings/],
+    ['Wallet controls', /tab=wallet-controls/],
     ['Company details', /tab=company/],
   ] as const) {
     await nav.getByRole('button', { name: label, exact: true }).click();
