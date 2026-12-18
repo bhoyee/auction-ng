@@ -449,6 +449,7 @@ export function AdminDashboard({
       'overview',
       'withdrawals',
       'settings',
+      'wallet-controls',
       'expenses',
       'reconciliation',
       'ledger',
@@ -675,10 +676,16 @@ export function AdminDashboard({
           tab: 'withdrawals',
         },
         {
-          label: 'Fees and wallet controls',
+          label: 'Fees and rules',
           permission: 'fees.manage',
           section: 'finance',
           tab: 'settings',
+        },
+        {
+          label: 'Wallet controls: pause top-ups or withdrawals',
+          permission: 'wallet.manage',
+          section: 'finance',
+          tab: 'wallet-controls',
         },
         {
           label: 'Roles and permissions',
@@ -774,6 +781,7 @@ export function AdminDashboard({
         'overview',
         'withdrawals',
         'settings',
+        'wallet-controls',
         'expenses',
         'reconciliation',
         'ledger',
@@ -1667,13 +1675,6 @@ export function AdminDashboard({
               deviceId={deviceId}
               online={online}
             />
-          )}{' '}
-          {can('wallet.manage') && (
-            <WalletControlsSettings
-              accessToken={session.accessToken}
-              deviceId={deviceId}
-              online={online}
-            />
           )}
           {can('wallet.manage') && (
             <PayoutRulesSettings
@@ -1684,6 +1685,15 @@ export function AdminDashboard({
           )}
         </>
       )}
+      {section === 'finance' &&
+        tab === 'wallet-controls' &&
+        can('wallet.manage') && (
+          <WalletControlsSettings
+            accessToken={session.accessToken}
+            deviceId={deviceId}
+            online={online}
+          />
+        )}
       {section === 'trash' && can('records.purge') && (
         <RecordRetentionCard
           apiUrl={apiUrl}
