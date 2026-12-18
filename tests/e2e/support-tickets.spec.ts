@@ -792,3 +792,73 @@ test('the ticket check shows the records, adds one staff note and opens the guid
   ).toBeVisible();
   expect(problems).toEqual([]);
 });
+
+test('a team lead shows a status message to buyers and takes it down; agents only read it', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  const problems = await open(page, '/?section=support&view=status', 'admin');
+  await expect(
+    page.getByRole('heading', { name: 'Status message', level: 1 }),
+  ).toBeVisible();
+  const area = page.getByRole('region', { name: 'Status message' });
+  await expect(area.getByText('No message is showing.')).toBeVisible();
+  const form = area.getByRole('form', { name: 'New status message' });
+  const box = form.getByRole('textbox', { name: 'Message' });
+  // Links and markup are refused before anything is sent.
+  await box.fill('Read more at https://example.test now');
+  await expect(
+    form.getByText('Links can’t be added.', { exact: false }),
+  ).toBeVisible();
+  await expect(
+    form.getByRole('button', { name: 'Review and show' }),
+  ).toBeDisabled();
+  await form.getByRole('button', { name: 'Bidding paused' }).click();
+  await expect(box).toHaveValue(/^Bidding is paused for a short while/);
+  await form.getByLabel('Show for').selectOption('6');
+  await expect(form.getByText('Preview')).toBeVisible();
+  await shot(page, 'admin-status-message-1280');
+  await form.getByRole('button', { name: 'Review and show' }).click();
+  const dialog = page.getByRole('dialog', {
+    name: 'Show this to every buyer?',
+  });
+  await expect(dialog.getByText('for 6 hours', { exact: false })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Show to buyers' }).click();
+  await expect(
+    page.getByText('Status message is showing to buyers.'),
+  ).toBeVisible();
+  await expect(area.getByText(/^Until .+ WAT\.$/)).toBeVisible();
+  const live = await (await fetch(api + '/service-notice')).json();
+  expect(live.notice.message).toMatch(/^Bidding is paused/);
+  for (const width of [768, 360]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await shot(page, `admin-status-message-${width}`);
+  }
+  await page.setViewportSize({ width: 1280, height: 1000 });
+
+  // An agent sees it but can't change it.
+  const agentPage = await page.context().newPage();
+  await open(agentPage, '/?section=support&view=status', 'support');
+  const agentArea = agentPage.getByRole('region', { name: 'Status message' });
+  await expect(agentArea.getByText(/^Bidding is paused/)).toBeVisible();
+  await expect(
+    agentArea.getByText(
+      'Support team leads and admins can change the status message.',
+    ),
+  ).toBeVisible();
+  await expect(
+    agentArea.getByRole('button', { name: 'Take it down now' }),
+  ).toHaveCount(0);
+  await agentPage.close();
+
+  await area.getByRole('button', { name: 'Take it down now' }).click();
+  await page
+    .getByRole('dialog', { name: 'Take the status message down?' })
+    .getByRole('button', { name: 'Take it down' })
+    .click();
+  await expect(area.getByText('No message is showing.')).toBeVisible();
+  expect(
+    (await (await fetch(api + '/service-notice')).json()).notice,
+  ).toBeNull();
+  expect(problems).toEqual([]);
+});

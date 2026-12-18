@@ -1876,6 +1876,16 @@ model UnsoldDismissal {
 }
 
 // Admin-set rules for unsold items (owner decision 2026-11-13).
+model ServiceNotice {
+ id Int @id @db.SmallInt
+ message String? @db.VarChar(160)
+ tone String @default("info") @db.VarChar(8)
+ endsAt DateTime? @map("ends_at") @db.Timestamptz(3)
+ revision Int @default(0)
+ updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+ @@map("service_notice")
+}
+
 model RelistSettings {
  id Int @id @db.SmallInt
  maxRetries Int @default(2) @map("max_retries") @db.SmallInt

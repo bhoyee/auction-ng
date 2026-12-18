@@ -22,6 +22,7 @@ import { SavedRepliesPage } from './saved-replies-page';
 import { AssistantSettingsPage } from './assistant-settings-page';
 import { HelpArticlesPage } from './help-articles-page';
 import { PlaybookPage, isGuideId } from './playbook-page';
+import { StatusMessagePage } from './status-message-page';
 import { newKey } from './support-ui';
 import { useSupportLive } from './use-support-live';
 
@@ -32,7 +33,13 @@ const api = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 const realtime =
   process.env.NEXT_PUBLIC_REALTIME_URL ?? 'http://localhost:4001';
 type View =
-  'inbox' | 'tickets' | 'replies' | 'assistant' | 'articles' | 'playbook';
+  | 'inbox'
+  | 'tickets'
+  | 'replies'
+  | 'assistant'
+  | 'articles'
+  | 'playbook'
+  | 'status';
 const views: Record<View, { title: string; intro: string; button: string }> = {
   inbox: {
     title: 'Inbox',
@@ -65,6 +72,11 @@ const views: Record<View, { title: string; intro: string; button: string }> = {
     title: 'Playbook',
     intro: 'What to check and what to do for common buyer problems.',
     button: 'Playbook',
+  },
+  status: {
+    title: 'Status message',
+    intro: 'A short message for every buyer when something is wrong.',
+    button: 'Status message',
   },
 };
 const topicLabels: Record<(typeof supportTopics)[number], string> = {
@@ -440,6 +452,8 @@ export function SupportArea({
         <AssistantSettingsPage tickets={tickets} onToast={setToast} />
       ) : view === 'articles' ? (
         <HelpArticlesPage tickets={tickets} onToast={setToast} />
+      ) : view === 'status' ? (
+        <StatusMessagePage tickets={tickets} onToast={setToast} />
       ) : view === 'playbook' ? (
         <PlaybookPage guide={guide} onOpen={(id) => go('playbook', '', id)} />
       ) : (

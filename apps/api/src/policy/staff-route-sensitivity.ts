@@ -80,6 +80,7 @@ export const staffRouteSensitivity: ReadonlyMap<string, Sensitivity> = new Map([
     POST admin/report-exports/:id/link
     POST admin/report-schedules
     PATCH admin/report-schedules/:id
+    PUT admin/support/service-notice
   `,
   ),
   ...list(

@@ -1,0 +1,25 @@
+/* Status message for buyers (2026-12-17). */
+.agn-service-notice {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px;
+  background: var(--color-indigo-900);
+  color: var(--color-surface);
+  font-size: 14px;
+  line-height: 20px;
+}
+.agn-service-notice.is-warning {
+  background: var(--color-danfo-400);
+  color: var(--color-ink);
+}
+.agn-service-notice svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.agn-service-notice p {
+  margin: 0;
+  max-width: 72ch;
+  font-weight: 600;
+}

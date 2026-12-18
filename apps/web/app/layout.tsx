@@ -4,6 +4,8 @@ import localFont from 'next/font/local';
 import './globals.css';
 import { BuyerSession } from '../lib/session';
 import { AuctionPauseAlert } from '../components/auction-pause-alert';
+import { ServiceNoticeBanner } from '../components/service-notice-banner';
+import { readServiceNotice } from '../lib/service-notice';
 import { BuyerRealtimeProvider } from '../lib/buyer-realtime';
 import { ConditionsProvider } from '@auction-ng/ui/web/conditions';
 import { BuyerShell } from '../components/buyer-shell';
@@ -46,9 +48,10 @@ export default async function RootLayout({
   // 30-second cache instead of freezing an empty build-time catalogue.
   await connection();
   const version = await readWebVersion();
-  const [catalogue, conditions] = await Promise.all([
+  const [catalogue, conditions, notice] = await Promise.all([
     publicMarketplace().catch(() => null),
     publicConditions().catch(() => null),
+    readServiceNotice(),
   ]);
   const categories =
     catalogue?.categories.map((category) => ({
@@ -82,6 +85,7 @@ export default async function RootLayout({
             <BuyerRealtimeProvider>
               <SignedInMessageAlerts />
               <AuctionPauseAlert />
+              {notice && <ServiceNoticeBanner notice={notice} />}
               <BuyerShell
                 categories={categories}
                 whatsappHref={whatsappContact(

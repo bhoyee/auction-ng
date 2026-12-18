@@ -11,6 +11,9 @@ import { SupportService } from '../src/support/support-service';
 import { SupportTicketService } from '../src/support/support-ticket-service';
 import { SupportComposerService } from '../src/support/support-composer-service';
 import { SupportTicketCheck } from '../src/support/support-ticket-check';
+import { ServiceNoticeService } from '../src/support/service-notice-service';
+import { limitedLogin } from './limited-login';
+import { confirmStaffFixture } from './confirmed-staff';
 import { LedgerService } from '../src/ledger/ledger-service';
 import { encryptPii, hashPii } from '../src/security/pii';
 import {
@@ -2395,5 +2398,187 @@ describe('ticket check (2026-12-17)', () => {
       data: { anonymisedAt: new Date() },
     });
     expect((await fetch(path, { headers: headers(agent) })).status).toBe(410);
+  });
+});
+
+describe('status message for buyers (2026-12-17)', () => {
+  let lead: Account, agent: Account, buyer: Account;
+  beforeAll(async () => {
+    await auth.db.$executeRaw`DELETE FROM auth_rate_limits`;
+    lead = await account('manager');
+    agent = await account('support');
+    buyer = await account();
+    // Showing a message to every buyer is a sensitive action: it needs a
+    // confirmation from the last ten minutes.
+    await confirmStaffFixture(ledger.db, lead.identity.user.id);
+    await ledger.db.staffSignIn.updateMany({
+      where: { userId: lead.identity.user.id },
+      data: { confirmedUntil: new Date(Date.now() + 60 * 60_000) },
+    });
+  });
+  const put = (who: Account, body: unknown) =>
+    fetch(url + '/admin/support/service-notice', {
+      method: 'PUT',
+      headers: headers(who),
+      body: JSON.stringify(body),
+    });
+  const current = async () =>
+    (await auth.db.serviceNotice.findUniqueOrThrow({ where: { id: 1 } }))
+      .revision;
+  const show = async (message: string, extra = {}) => ({
+    action: 'show',
+    message,
+    tone: 'warning',
+    hours: 3,
+    expectedRevision: await current(),
+    idempotencyKey: randomUUID(),
+    ...extra,
+  });
+  const publicNotice = async () => {
+    const r = await fetch(url + '/service-notice');
+    expect(r.status).toBe(200);
+    expect(r.headers.get('cache-control')).toBe('public, max-age=30');
+    return (await r.json()) as { notice: { message: string } | null };
+  };
+  // The public read keeps a few seconds' cache; a fresh service reads now.
+  const fresh = () => new ServiceNoticeService(ledger).read();
+
+  it('shows, replaces and takes down a message, safely retried and audited', async () => {
+    expect((await fresh()).notice).toBeNull();
+    const body = await show(
+      'Bidding is paused for a short while. Your bids are safe.',
+    );
+    const first = await put(lead, body);
+    expect(first.status).toBe(200);
+    const view = await first.json();
+    expect(view).toMatchObject({
+      canEdit: true,
+      notice: { tone: 'warning', message: body.message },
+    });
+    const hours =
+      (new Date(view.notice.endsAt).getTime() - Date.now()) / 3_600_000;
+    expect(hours).toBeGreaterThan(2.9);
+    expect(hours).toBeLessThanOrEqual(3);
+    // The same request again changes nothing twice.
+    const again = await put(lead, body);
+    expect(await again.json()).toEqual(view);
+    expect(
+      await auth.db.auditLog.count({
+        where: { entityType: 'service_notice', entityId: body.idempotencyKey },
+      }),
+    ).toBe(1);
+    // The same key with other words is refused.
+    expect(
+      (await put(lead, { ...body, message: 'Something else entirely here.' }))
+        .status,
+    ).toBe(409);
+    expect((await publicNotice()).notice?.message).toBe(body.message);
+
+    // A stale revision is refused.
+    expect(
+      (
+        await put(lead, {
+          ...(await show('A newer message for every buyer.')),
+          expectedRevision: view.revision - 1,
+        })
+      ).status,
+    ).toBe(409);
+    const replaced = await put(
+      lead,
+      await show('Top-ups are paused for a short while.', { tone: 'info' }),
+    );
+    expect((await replaced.json()).notice.tone).toBe('info');
+
+    const clear = await put(lead, {
+      action: 'clear',
+      expectedRevision: await current(),
+      idempotencyKey: randomUUID(),
+    });
+    expect((await clear.json()).notice).toBeNull();
+    expect((await fresh()).notice).toBeNull();
+  });
+
+  it('ends by itself', async () => {
+    await put(lead, await show('Some pages are slow right now.', { hours: 1 }));
+    const later = new ServiceNoticeService(
+      ledger,
+      () => new Date(Date.now() + 61 * 60_000),
+    );
+    expect((await later.read()).notice).toBeNull();
+    expect((await fresh()).notice?.message).toBe(
+      'Some pages are slow right now.',
+    );
+  });
+
+  it('takes plain words only, for a set time', async () => {
+    for (const message of [
+      '<b>Bidding</b> is paused for now',
+      'Read more at https://example.test/news',
+      'See www.example.test for the update',
+      'short',
+      'x'.repeat(161),
+    ])
+      expect((await put(lead, await show(message))).status, message).toBe(400);
+    expect(
+      (await put(lead, await show('Valid words here.', { hours: 5 }))).status,
+    ).toBe(400);
+    expect(
+      (await put(lead, { ...(await show('Valid words here.')), extra: 1 }))
+        .status,
+    ).toBe(400);
+  });
+
+  it('lets every support person read it; only leads and admins change it', async () => {
+    const read = await fetch(url + '/admin/support/service-notice', {
+      headers: headers(agent),
+    });
+    expect(read.status).toBe(200);
+    expect(read.headers.get('cache-control')).toBe('no-store');
+    expect((await read.json()).canEdit).toBe(false);
+    expect(
+      (await put(agent, await show('Agents cannot post this.'))).status,
+    ).toBe(403);
+    expect(
+      (await put(buyer, await show('Buyers cannot post this.'))).status,
+    ).toBe(403);
+    expect(
+      (
+        await fetch(url + '/admin/support/service-notice', {
+          headers: headers(buyer),
+        })
+      ).status,
+    ).toBe(403);
+    // A lead who hasn't confirmed it's them recently is asked to.
+    const unconfirmed = await account('manager');
+    expect(
+      (await put(unconfirmed, await show('Not confirmed yet, so refused.')))
+        .status,
+    ).toBe(403);
+  });
+
+  it('works with the API’s limited database login', async () => {
+    const owner = process.env.SUPPORT_TICKETS_TEST_DATABASE_URL ?? '';
+    const login = await limitedLogin(owner);
+    const limited = new LedgerService(login.url);
+    try {
+      const service = new ServiceNoticeService(limited);
+      const saved = await service.update(lead.identity.user.id, {
+        action: 'show',
+        message: 'Withdrawals are paused for a short while.',
+        tone: 'warning',
+        hours: 1,
+        expectedRevision: await current(),
+        idempotencyKey: randomUUID(),
+      });
+      expect(saved.notice?.message).toBe(
+        'Withdrawals are paused for a short while.',
+      );
+      expect((await service.read()).notice?.message).toBe(
+        'Withdrawals are paused for a short while.',
+      );
+    } finally {
+      await limited.close();
+      await login.remove();
+    }
   });
 });

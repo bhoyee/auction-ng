@@ -44,6 +44,8 @@ import { BidCancellationController } from './bids/bid-cancellation-controller';
 import { SupportController } from './support/support-controller';
 import { SupportDeliveryController } from './support/support-delivery-controller';
 import { SupportTicketController } from './support/support-ticket-controller';
+import { ServiceNoticeController } from './support/service-notice-controller';
+import { ServiceNoticeService } from './support/service-notice-service';
 import { SupportTicketService } from './support/support-ticket-service';
 import { SupportTicketCheck } from './support/support-ticket-check';
 import { SupportRetentionService } from './support/support-retention';
@@ -337,6 +339,7 @@ export async function createApi(
       SupportController,
       SupportDeliveryController,
       SupportTicketController,
+      ServiceNoticeController,
       SupportComposerController,
       HelpController,
       SupportHelpAdminController,
@@ -530,6 +533,10 @@ export async function createApi(
       },
       { provide: SupportTicketService, useValue: supportTickets },
       { provide: SupportTicketCheck, useValue: supportChecks },
+      {
+        provide: ServiceNoticeService,
+        useValue: new ServiceNoticeService(ledger),
+      },
       { provide: SupportRetentionService, useValue: supportRetention },
       { provide: SupportComposerService, useValue: supportComposer },
       { provide: HelpArticleService, useValue: helpArticles },

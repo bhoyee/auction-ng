@@ -2,6 +2,7 @@ import * as s from '@auction-ng/shared/support-tickets';
 import * as c from '@auction-ng/shared/support-schemas';
 import * as h from '@auction-ng/shared/help-articles';
 import { supportTicketCheckSchema } from '@auction-ng/shared/support-playbook';
+import * as n from '@auction-ng/shared/service-notice';
 import { apiErrorFromResponse } from './auth';
 
 type Query = Record<string, string | number | undefined>;
@@ -57,6 +58,18 @@ export function createSupportTicketsClient(
     check: async (id: string) =>
       supportTicketCheckSchema.parse(
         await json('/tickets/' + encodeURIComponent(id) + '/check'),
+      ),
+    /** Status message for buyers (2026-12-17). */
+    serviceNotice: async () =>
+      n.serviceNoticeStaffSchema.parse(await json('/service-notice')),
+    saveServiceNotice: async (body: n.ServiceNoticeUpdate) =>
+      n.serviceNoticeStaffSchema.parse(
+        await json(
+          '/service-notice',
+          {},
+          n.serviceNoticeUpdateSchema.parse(body),
+          'PUT',
+        ),
       ),
     act: async (id: string, body: s.SupportTicketAction) =>
       s.supportTicketDetailSchema.parse(

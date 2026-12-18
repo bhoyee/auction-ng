@@ -49,3 +49,27 @@ default), with "deposits" reworded to "top-ups". Same box, same rules as
 `docs/INCIDENT_PLAN.md`: levels, roles, the first 15 minutes, one page per kind
 of incident, buyer messages and a review form. It names roles only; contact
 details stay out of the repository.
+
+## Status message for buyers (Support › Status message)
+
+- One short message (10 to 160 characters, plain words, no links or markup)
+  at the top of every page of the buyer website and in the app. Two looks:
+  warning (yellow) and information (indigo). Ready messages match the
+  incident plan.
+- It shows for 1, 3, 6, 12, 24, 48 or 72 hours and then ends by itself. It
+  can be replaced or taken down at any time.
+- Every support person can see it. Only staff with `support.lead` (team leads
+  and admins) can change it, and it is a sensitive action: it needs a
+  confirmation from the last ten minutes, because every buyer sees it.
+- `PUT /admin/support/service-notice` checks the revision, is safe to retry
+  with the same key, and writes an audit log row. Table `service_notice`, one
+  row (migration `20270111090000_service_notice`).
+- `GET /service-notice` is public and answers only the text, the look and the
+  end time (`Cache-Control: public, max-age=30`; the API also keeps it for
+  5 seconds). The website reads it on the server with the same 30-second cache
+  as the catalogue, so it adds no script to pages; if it can't be read, pages
+  load without it. The app checks on opening, every minute and when it comes
+  back to the front; a tap hides it until the message changes. The app part
+  reaches phones only with the next app update.
+- If the whole server is down, buyers can't see it. The incident plan covers
+  that case.
