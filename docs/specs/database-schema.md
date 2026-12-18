@@ -3183,6 +3183,7 @@ Indexes (including those backing primary/unique keys):
 | created_at              | timestamp(3) with time zone | No       | now()                     |
 | updated_at              | timestamp(3) with time zone | No       | now()                     |
 | ledger_kobo             | bigint                      | Yes      | —                         |
+| paystack_fee_kobo       | bigint                      | Yes      | —                         |
 | origin_day              | date                        | Yes      | —                         |
 | ledger_transaction_id   | uuid                        | Yes      | —                         |
 | support_conversation_id | uuid                        | Yes      | —                         |
@@ -3190,7 +3191,6 @@ Indexes (including those backing primary/unique keys):
 | refund_status           | character varying(20)       | Yes      | —                         |
 | refund_requested_by_id  | uuid                        | Yes      | —                         |
 | refund_requested_at     | timestamp(3) with time zone | Yes      | —                         |
-| paystack_fee_kobo       | bigint                      | Yes      | —                         |
 
 Relations and constraints:
 
@@ -3810,6 +3810,30 @@ Indexes (including those backing primary/unique keys):
 
 - `search_index_jobs_pending_idx`: `CREATE INDEX search_index_jobs_pending_idx ON public.search_index_jobs USING btree (version) WHERE (version > applied_version)`
 - `search_index_jobs_pkey`: `CREATE UNIQUE INDEX search_index_jobs_pkey ON public.search_index_jobs USING btree (lot_id)`
+
+## service_notice
+
+| Column     | PostgreSQL type             | Nullable | Default                   |
+| ---------- | --------------------------- | -------- | ------------------------- |
+| id         | smallint                    | No       | —                         |
+| message    | character varying(160)      | Yes      | —                         |
+| tone       | character varying(8)        | No       | 'info'::character varying |
+| ends_at    | timestamp(3) with time zone | Yes      | —                         |
+| revision   | integer                     | No       | 0                         |
+| updated_at | timestamp(3) with time zone | No       | CURRENT_TIMESTAMP         |
+
+Relations and constraints:
+
+- `service_notice_id_check`: `CHECK (id = 1)`
+- `service_notice_message_has_end`: `CHECK ((message IS NULL) = (ends_at IS NULL))`
+- `service_notice_message_length`: `CHECK (message IS NULL OR char_length(message::text) >= 1 AND char_length(message::text) <= 160)`
+- `service_notice_pkey`: `PRIMARY KEY (id)`
+- `service_notice_revision_check`: `CHECK (revision >= 0 AND revision < 2147483647)`
+- `service_notice_tone_check`: `CHECK (tone::text = ANY (ARRAY['info'::character varying, 'warning'::character varying]::text[]))`
+
+Indexes (including those backing primary/unique keys):
+
+- `service_notice_pkey`: `CREATE UNIQUE INDEX service_notice_pkey ON public.service_notice USING btree (id)`
 
 ## session_risk_events
 
