@@ -32,8 +32,10 @@ export async function seedReportFixtures(
     (await db.lot.findFirst({ select: { condition: true } }))?.condition ??
     'new';
   const now = Date.now();
-  // Three batches bought 20, 70 and 130 days ago.
-  for (const [b, age] of [20, 70, 130].entries()) {
+  // Three batches bought 40, 70 and 130 days ago. The default report period
+  // (last 12 months) ends with last month, so every age must be over 31 days
+  // or the newest batch drops out after the 20th of each month.
+  for (const [b, age] of [40, 70, 130].entries()) {
     const cost = 4_000_000_00 + b * 1_500_000_00;
     const batch = await db.batch.create({
       data: {
