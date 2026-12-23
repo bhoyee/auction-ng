@@ -83,6 +83,7 @@ import { routeOf, StaffPolicyGuard } from './policy/staff-policy-guard';
 import { SessionRiskService } from './session-risk/session-risk-service';
 import { StaffPolicyService } from './policy/staff-policy-service';
 import { requestContextMiddleware } from './security/request-context';
+import { stallWatchMiddleware } from './stall-watch';
 import { AuthGuard, Public, RolesGuard } from './auth/auth-guard';
 import { SafeExceptionFilter } from './auth/safe-exception-filter';
 import { LedgerService } from './ledger/ledger-service';
@@ -733,6 +734,8 @@ export async function createApi(
   });
   // After the body parsers: reading a body would lose the request's context.
   app.use(requestContextMiddleware);
+  // Lists requests in progress for the stall warnings (paths only).
+  app.use(stallWatchMiddleware);
   app.useGlobalFilters(new SafeExceptionFilter());
   // Development photo uploads (PUT) are allowed on these routes only.
   if (imageStore instanceof LocalImageStore)
