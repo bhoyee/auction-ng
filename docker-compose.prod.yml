@@ -258,6 +258,10 @@ services:
   redis:
     image: redis:7.4.9-alpine
     restart: unless-stopped
+    # A small init process reaps the health check's leftover shell processes.
+    # Without it Redis is process 1, reaps them itself and logs
+    # "detected child with unmatched pid", which System health flags.
+    init: true
     command:
       [
         'redis-server',
