@@ -289,10 +289,9 @@ export function SystemHealthPage({
     );
 
   const { server, bids } = health;
-  const cpuPercent = Math.min(
-    100,
-    Math.round((server.load[0] / server.cpus) * 100),
-  );
+  // Real CPU use. The load average also counts programs waiting on the disk,
+  // so it is shown as detail only, never as the percentage.
+  const cpuPercent = server.cpuBusyPercent;
   const slow = bids.p95Ms !== null && bids.p95Ms > bids.targetMs;
   return (
     <>
@@ -416,7 +415,7 @@ export function SystemHealthPage({
               label="CPU"
               icon={Cpu}
               percent={cpuPercent}
-              detail={`Load ${server.load.join(', ')} on ${server.cpus} cores (1, 5 and 15 minutes)`}
+              detail={`${server.cpus} cores. Load ${server.load.join(', ')} (1, 5 and 15 minutes) also counts disk waits.`}
             />
           </section>
         </div>

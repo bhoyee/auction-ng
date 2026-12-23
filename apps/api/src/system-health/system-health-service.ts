@@ -26,6 +26,21 @@ import {
 export const BID_TARGET_MS = 50;
 const PROBE_MS = 2000;
 const CACHE_MS = 10_000;
+// CPU use is measured over this window. The load average also counts programs
+// waiting on the disk (Redis syncs every write), so it is not a CPU reading.
+const CPU_SAMPLE_MS = 500;
+
+/** Busy and idle time of all cores since boot, from /proc/stat (host-wide). */
+export function totalCpuTimes() {
+  let idle = 0;
+  let total = 0;
+  for (const cpu of os.cpus()) {
+    const t = cpu.times;
+    idle += t.idle;
+    total += t.user + t.nice + t.sys + t.idle + t.irq;
+  }
+  return { idle, total };
+}
 
 /** Queues the worker runs, with the names staff see. */
 export const SYSTEM_QUEUES: readonly { id: string; label: string }[] = [
@@ -127,6 +142,9 @@ export class SystemHealthService {
       cpus: () => os.availableParallelism(),
       uptime: os.uptime,
       processUptime: process.uptime,
+      cpuTimes: totalCpuTimes,
+      wait: (ms: number) =>
+        new Promise<void>((resolve) => setTimeout(resolve, ms)),
     },
   ) {}
 
@@ -161,9 +179,10 @@ export class SystemHealthService {
       ]);
     const realtimeUrl =
       this.env.REALTIME_INTERNAL_URL || 'http://localhost:4001';
-    const [realtime, disk] = await Promise.all([
+    const [realtime, disk, cpuBusy] = await Promise.all([
       timed(() => this.ok(realtimeUrl + '/health')),
       value(() => p.disk()),
+      this.cpuBusyPercent(),
     ]);
     const now = this.now();
     const checks: SystemHealthCheck[] = [
@@ -235,7 +254,7 @@ export class SystemHealthService {
       this.storage(),
     ];
     const speed = p.bidSpeed();
-    const server = this.server(disk.ok ? disk.value : null);
+    const server = this.server(disk.ok ? disk.value : null, cpuBusy);
     const statuses: SystemHealthStatus[] = checks.map((c) => c.status);
     if (speed.p95Ms !== null && speed.p95Ms > BID_TARGET_MS)
       statuses.push('warning');
@@ -428,7 +447,25 @@ export class SystemHealthService {
     };
   }
 
-  private server(disk: { total: number; free: number } | null) {
+  /** Share of all cores busy over a short window, or null if unreadable. */
+  private async cpuBusyPercent(): Promise<number | null> {
+    try {
+      const a = this.machine.cpuTimes();
+      await this.machine.wait(CPU_SAMPLE_MS);
+      const b = this.machine.cpuTimes();
+      const total = b.total - a.total;
+      if (!(total > 0)) return null;
+      const busy = 1 - (b.idle - a.idle) / total;
+      return Math.min(100, Math.max(0, Math.round(busy * 100)));
+    } catch {
+      return null;
+    }
+  }
+
+  private server(
+    disk: { total: number; free: number } | null,
+    cpuBusyPercent: number | null,
+  ) {
     const total = this.machine.totalmem();
     const free = this.machine.freemem();
     const load = this.machine.loadavg();
@@ -449,6 +486,7 @@ export class SystemHealthService {
         round2(load[2] ?? 0),
       ] as [number, number, number],
       cpus: Math.max(1, this.machine.cpus()),
+      cpuBusyPercent,
       uptimeSeconds: Math.round(this.machine.uptime()),
       apiUptimeSeconds: Math.round(this.machine.processUptime()),
     };
