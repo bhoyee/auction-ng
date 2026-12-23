@@ -65,3 +65,26 @@ systemctl daemon-reload && systemctl enable --now giddydeal-safe-reboot.timer
   `/etc/netdata/netdata.conf`); UFW also allows only 80/443.
 - UptimeRobot checks the website, API `/health` and staff site from outside.
 - Healthchecks.io receives the worker heartbeat (`WORKER_HEARTBEAT_URL`).
+
+## Finding short stalls (2026-12-23)
+
+Three short database stalls (15, 16 and 23 Dec) left only "will retry" lines.
+To catch the cause next time:
+
+- The API writes a warning to System logs when it is blocked for a second or
+  more, when a request runs over 20 seconds, and when every database
+  connection was busy (P2028). Each line lists the longest requests in
+  progress (paths only). Deprecation warnings also say where they came from.
+- PostgreSQL logs statements over one second and lock waits, without query
+  values. Set once on the live database (no restart; kept in the data volume):
+
+```sql
+ALTER SYSTEM SET log_min_duration_statement = 1000;
+ALTER SYSTEM SET log_lock_waits = on;
+ALTER SYSTEM SET log_parameter_max_length = 0;
+ALTER SYSTEM SET log_parameter_max_length_on_error = 0;
+SELECT pg_reload_conf();
+```
+
+These are `LOG:` lines, so System logs does not show them. Read them with
+`docker logs lotvanta-postgres-1 | grep -E 'duration:|still waiting'`.

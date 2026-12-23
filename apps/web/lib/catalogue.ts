@@ -1,6 +1,7 @@
 import { cache } from 'react';
 import { publicConditionListSchema } from '@auction-ng/shared/conditions';
 import { unstable_cache } from 'next/cache';
+import { retryOnTimeout } from './retry-on-timeout';
 import {
   cataloguePageSchema,
   pastAuctionPageSchema,
@@ -75,31 +76,33 @@ export async function findPublicLot(
   return catalogueDetailSchema.parse(await response.json());
 }
 
+async function readMarketplace() {
+  const [categories, first, featured] = await Promise.all([
+    publicCategories(),
+    publicLots({ limit: 50 }),
+    publicLots({ limit: 50, topDeals: true }),
+  ]);
+  const items = [...first.items];
+  let cursor = first.nextCursor;
+  for (let page = 1; cursor && page < 3; page++) {
+    const next = await publicLots({ limit: 50, cursor });
+    items.push(...next.items);
+    cursor = next.nextCursor;
+  }
+  return {
+    items: [
+      ...new Map(
+        [...items, ...featured.items].map((lot) => [lot.id, lot]),
+      ).values(),
+    ],
+    categories: categories.items,
+    serverTime: first.serverTime,
+  };
+}
+
 // Three bounded keyset pages give the home rails variety without an unbounded API.
 const cachedMarketplace = unstable_cache(
-  async () => {
-    const [categories, first, featured] = await Promise.all([
-      publicCategories(),
-      publicLots({ limit: 50 }),
-      publicLots({ limit: 50, topDeals: true }),
-    ]);
-    const items = [...first.items];
-    let cursor = first.nextCursor;
-    for (let page = 1; cursor && page < 3; page++) {
-      const next = await publicLots({ limit: 50, cursor });
-      items.push(...next.items);
-      cursor = next.nextCursor;
-    }
-    return {
-      items: [
-        ...new Map(
-          [...items, ...featured.items].map((lot) => [lot.id, lot]),
-        ).values(),
-      ],
-      categories: categories.items,
-      serverTime: first.serverTime,
-    };
-  },
+  () => retryOnTimeout(readMarketplace),
   [
     'buyer-marketplace-t13b',
     serverApi,

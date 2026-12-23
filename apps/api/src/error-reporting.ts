@@ -5,6 +5,7 @@ import {
   scrubErrorEvent,
   scrubUrl,
 } from '@auction-ng/shared';
+import { noteDatabaseBusy } from './stall-watch';
 
 // Error reporting (Sentry, owner-approved 2026-12-14). Errors only: no
 // performance tracing, so nothing is added to the bid path. Off unless
@@ -63,8 +64,17 @@ export function reportError(
   context: { method?: string; url?: string; job?: string } = {},
 ) {
   try {
-    if (context.url && process.env.NODE_ENV !== 'test')
+    if (context.url && process.env.NODE_ENV !== 'test') {
       console.error(errorLogLine(error, context));
+      // P2028: no connection came free in time. Say what was holding them.
+      if (
+        typeof error === 'object' &&
+        error &&
+        'code' in error &&
+        error.code === 'P2028'
+      )
+        noteDatabaseBusy();
+    }
   } catch {
     // Logging must never break the request that failed.
   }

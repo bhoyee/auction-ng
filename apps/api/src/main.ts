@@ -6,9 +6,12 @@ import {
   reportError,
   startErrorReporting,
 } from './error-reporting';
+import { startStallWatch, traceDeprecations } from './stall-watch';
 
 async function main() {
   startErrorReporting('api');
+  traceDeprecations();
+  startStallWatch();
   const app = await createApi();
   // Before taking sign-ups, so existing buyers' inboxes are already known.
   await fillInboxHashes(app.get(AuthService).db)
