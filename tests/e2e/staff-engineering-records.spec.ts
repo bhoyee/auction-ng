@@ -500,6 +500,7 @@ test('system health says which jobs work now, apart from old failures', async ({
     },
     server: {
       cpus: 8,
+      cpuBusyPercent: 36,
       load: [0.5, 0.8, 0.9],
       memoryTotalBytes: 24e9,
       memoryUsedPercent: 12,
@@ -524,6 +525,10 @@ test('system health says which jobs work now, apart from old failures', async ({
     /Last failed 29 Nov, 11:18 am/i,
   );
   await expect(row('Email')).not.toContainText('Last failed');
+  // CPU shows real use, not the load average (which counts disk waits).
+  const cpu = page.locator('.lv-sh-meter').filter({ hasText: 'CPU' });
+  await expect(cpu).toContainText('36%');
+  await expect(cpu).toContainText('8 cores. Load 0.5, 0.8, 0.9');
   await shots(page, 'background-jobs', true, 'docs/design/admin-system-health');
   body = health(true);
   await page.getByRole('button', { name: /Refresh/ }).click();
