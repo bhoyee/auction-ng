@@ -24,6 +24,15 @@ const machine = {
   cpus: () => 8,
   uptime: () => 1_000_000,
   processUptime: () => 7200,
+  // Each reading adds 1,000 ms of core time, 600 of it idle: 40% busy.
+  cpuTimes: (() => {
+    let n = 0;
+    return () => {
+      n += 1;
+      return { idle: n * 600, total: n * 1000 };
+    };
+  })(),
+  wait: async () => {},
 };
 const healthyEnv: SystemHealthEnv = {
   BIDS_ENABLED: 'true',
@@ -77,6 +86,18 @@ describe('System health checks', () => {
     expect(h.server.diskUsedPercent).toBe(10.3);
     expect(h.server.memoryUsedPercent).toBe(12.5);
     expect(h.server.cpus).toBe(8);
+    expect(h.server.cpuBusyPercent).toBe(40);
+  });
+
+  it('shows CPU use as unknown when the core times cannot be read', async () => {
+    const h = await new SystemHealthService(probes(), healthyEnv, () => NOW, {
+      ...machine,
+      cpuTimes: () => {
+        throw new Error('no /proc/stat');
+      },
+    }).read();
+    expect(h.server.cpuBusyPercent).toBeNull();
+    expect(h.server.load).toEqual([0.5, 0.8, 0.96]);
   });
 
   it('marks a service down when it fails or takes over two seconds', async () => {

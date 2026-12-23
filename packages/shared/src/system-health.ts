@@ -73,6 +73,8 @@ export const systemHealthSchema = z
         memoryTotalBytes: z.number().nonnegative(),
         load: z.tuple([z.number(), z.number(), z.number()]),
         cpus: z.number().int().positive(),
+        /** Share of all cores busy, measured over half a second. */
+        cpuBusyPercent: z.number().min(0).max(100).nullable(),
         uptimeSeconds: z.number().nonnegative(),
         apiUptimeSeconds: z.number().nonnegative(),
       })
