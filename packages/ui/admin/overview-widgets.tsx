@@ -13,9 +13,16 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpRight,
+  Banknote,
+  Gavel,
   Info,
   MoreHorizontal,
+  PackageCheck,
+  PackageOpen,
+  Percent,
   TriangleAlert,
+  Users,
+  type LucideIcon,
 } from 'lucide-react';
 import {
   Bar,
@@ -214,10 +221,13 @@ export function Sparkline({
   values,
   label,
   comparison = false,
+  area = false,
 }: {
   values: number[];
   label: string;
   comparison?: boolean;
+  /** Soft fill under the line, coloured by the card (KPI cards). */
+  area?: boolean;
 }) {
   const low = Math.min(...values),
     high = Math.max(...values);
@@ -233,7 +243,14 @@ export function Sparkline({
       role="img"
       aria-label={label}
       className={'lv-admin-sparkline' + (comparison ? ' is-comparison' : '')}
+      preserveAspectRatio={area ? 'none' : undefined}
     >
+      {area && values.length > 1 && (
+        <polygon
+          className="lv-admin-sparkline-area"
+          points={`4,34 ${points} 148,34`}
+        />
+      )}
       <polyline points={points} />
     </svg>
   );
@@ -265,6 +282,16 @@ export function MetricDelta({
     </span>
   );
 }
+// Each headline figure has its own colour and icon so the row scans at a
+// glance (owner request 2026-12-24). Colours come from the shared tokens.
+const kpiLook: Record<OverviewMetric, { icon: LucideIcon; tone: string }> = {
+  netRevenue: { icon: Banknote, tone: 'win' },
+  gmv: { icon: Gavel, tone: 'indigo' },
+  lotsSold: { icon: PackageCheck, tone: 'teal' },
+  sellThrough: { icon: Percent, tone: 'blue' },
+  activeBidders: { icon: Users, tone: 'amber' },
+  pickupBacklog: { icon: PackageOpen, tone: 'red' },
+};
 export function KpiGrid({
   state,
   onReport,
@@ -278,20 +305,25 @@ export function KpiGrid({
         {Object.entries(overviewMetrics).map(([key, metric]) => {
           const id = key as OverviewMetric;
           const point = state.value?.data?.kpis.find((row) => row.id === id);
+          const look = kpiLook[id];
+          const Icon = look.icon;
           return (
             <section
               className="lv-admin-kpi"
+              data-tone={look.tone}
               key={id}
               aria-label={metric.label}
             >
               <div className="lv-admin-kpi-label">
-                <span>{metric.label}</span>
+                <span className="lv-admin-kpi-name">{metric.label}</span>
+                {/* The coloured icon also explains the figure on hover/tap. */}
                 <button
                   type="button"
+                  className="lv-admin-kpi-icon"
                   aria-label={metric.label + ' definition'}
                   title={metric.definition}
                 >
-                  <Info size={14} />
+                  <Icon size={18} aria-hidden="true" />
                 </button>
               </div>
               {point ? (
@@ -313,6 +345,7 @@ export function KpiGrid({
                   <Sparkline
                     values={point.sparkline}
                     label={metric.label + ' trend'}
+                    area
                   />
                 </>
               ) : state.loading ? (
