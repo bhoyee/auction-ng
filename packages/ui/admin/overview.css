@@ -315,35 +315,103 @@
   gap: 16px;
 }
 .lv-admin-kpi {
-  background: var(--color-surface);
-  border: 1px solid var(--color-line);
+  /* Each card's colour (owner request 2026-12-24); see kpiLook. */
+  --kpi: var(--color-indigo-900);
+  background: color-mix(in srgb, var(--kpi) 5%, var(--color-surface));
+  border: 1px solid color-mix(in srgb, var(--kpi) 18%, var(--color-line));
   border-radius: var(--radius-card);
-  padding: 16px;
+  padding: 14px 16px 12px;
   min-width: 0;
   position: relative;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+  transition:
+    transform 150ms ease,
+    box-shadow 150ms ease,
+    border-color 150ms ease;
+}
+.lv-admin-kpi::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: var(--kpi);
+}
+.lv-admin-kpi[data-tone='win'] {
+  --kpi: var(--color-win-600);
+}
+.lv-admin-kpi[data-tone='indigo'] {
+  --kpi: var(--color-indigo-900);
+}
+.lv-admin-kpi[data-tone='teal'] {
+  --kpi: var(--color-chart-teal);
+}
+.lv-admin-kpi[data-tone='blue'] {
+  --kpi: var(--color-chart-indigo);
+}
+.lv-admin-kpi[data-tone='amber'] {
+  --kpi: var(--color-chart-amber);
+}
+.lv-admin-kpi[data-tone='red'] {
+  --kpi: var(--color-outbid-600);
+}
+.lv-admin-kpi:hover,
+.lv-admin-kpi:focus-within {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-card-hover);
+  border-color: color-mix(in srgb, var(--kpi) 45%, var(--color-line));
+}
+@media (prefers-reduced-motion: reduce) {
+  .lv-admin-kpi {
+    transition: none;
+  }
+  .lv-admin-kpi:hover,
+  .lv-admin-kpi:focus-within {
+    transform: none;
+  }
 }
 .lv-admin-kpi-label {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 4px;
+  gap: 8px;
   font-size: 13px;
   font-weight: 600;
   color: var(--color-slate-600);
+  min-height: 32px;
 }
-.lv-admin-kpi-label button {
-  width: 44px;
-  height: 44px;
-  min-width: 44px;
-  margin: -12px -12px -12px 0;
-  padding: 12px;
+.lv-admin-kpi-label .lv-admin-kpi-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  margin: 0;
+  padding: 0;
   border: 0;
-  color: var(--color-slate-600);
-  background: transparent;
+  border-radius: var(--radius-control);
+  color: var(--kpi);
+  background: color-mix(in srgb, var(--kpi) 14%, var(--color-surface));
   cursor: help;
+  position: relative;
+  z-index: 1;
+}
+/* 44 px touch target around the 32 px badge. */
+.lv-admin-kpi-label .lv-admin-kpi-icon::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+.lv-admin-kpi-name {
+  flex: 1;
+  min-width: 0;
+  line-height: 16px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
 }
 .lv-admin-kpi-value {
   width: 100%;
@@ -363,6 +431,10 @@
 }
 .lv-admin-kpi-value:hover {
   color: var(--color-indigo-700);
+}
+.lv-admin-kpi .lv-admin-kpi-value {
+  min-height: 36px;
+  line-height: 36px;
 }
 .lv-admin-delta {
   display: flex;
@@ -391,6 +463,17 @@
   height: 32px;
   overflow: visible;
   margin-top: auto;
+}
+.lv-admin-kpi .lv-admin-sparkline {
+  height: 28px;
+}
+.lv-admin-kpi .lv-admin-sparkline polyline {
+  stroke: var(--kpi);
+  vector-effect: non-scaling-stroke;
+}
+.lv-admin-sparkline-area {
+  fill: color-mix(in srgb, var(--kpi) 14%, transparent);
+  stroke: none;
 }
 .lv-admin-sparkline polyline {
   stroke: var(--color-chart-indigo);
@@ -1015,11 +1098,30 @@
   .lv-admin-kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .lv-admin-kpis {
+    gap: 12px;
+  }
   .lv-admin-kpi {
-    padding: 12px;
+    padding: 12px 12px 10px;
+    gap: 4px;
   }
   .lv-admin-kpi-value {
     font-size: 20px;
+  }
+  .lv-admin-kpi .lv-admin-kpi-value {
+    min-height: 32px;
+    line-height: 32px;
+  }
+  .lv-admin-kpi-label .lv-admin-kpi-icon {
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+  }
+  .lv-admin-kpi-label .lv-admin-kpi-icon::before {
+    inset: -8px;
+  }
+  .lv-admin-kpi .lv-admin-sparkline {
+    height: 20px;
   }
   .lv-admin-alert {
     flex-wrap: wrap;

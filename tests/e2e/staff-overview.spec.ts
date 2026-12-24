@@ -270,6 +270,23 @@ for (const width of [360, 768, 1280, 1440, 1920])
       path: 'docs/design/admin-overview-redesign/overview-' + width + '.png',
       fullPage: true,
     });
+    // Coloured headline cards (2026-12-24): each has its own colour and icon,
+    // and lifts on hover.
+    const kpis = page.locator('.lv-admin-kpi');
+    await expect(kpis.first()).toHaveAttribute('data-tone', 'win');
+    await expect(kpis.last()).toHaveAttribute('data-tone', 'red');
+    await expect(page.locator('.lv-admin-kpi-icon svg')).toHaveCount(6);
+    await mkdir('docs/design/admin-overview-kpis', { recursive: true });
+    await page.locator('.lv-admin-kpis').screenshot({
+      path: 'docs/design/admin-overview-kpis/kpis-' + width + '.png',
+    });
+    if (width === 1280) {
+      await kpis.nth(1).hover();
+      await page.locator('.lv-admin-kpis').screenshot({
+        path: 'docs/design/admin-overview-kpis/kpis-hover-1280.png',
+      });
+      await page.mouse.move(0, 0);
+    }
     const chart = page.getByRole('region', {
       name: 'Net revenue per day',
       exact: true,
