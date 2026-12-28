@@ -150,15 +150,13 @@ async function fixture(
     });
   });
   await page.goto(url + path);
-  await expect(
-    page.getByRole('heading', { name: 'Inventory batches', exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole('button', {
-      name: 'Show B-0001, Electronics stock 1',
-      exact: true,
-    }),
-  ).toBeVisible();
+  if (path === '/batches')
+    await expect(
+      page.getByRole('button', {
+        name: 'Show B-0001, Electronics stock 1',
+        exact: true,
+      }),
+    ).toBeVisible();
   return {
     details: () => details,
     fail: (id: string) => {
@@ -173,60 +171,68 @@ async function fixture(
     },
   };
 }
-async function expectRevealed(page: Page, code: string) {
-  const heading = page.getByRole('heading', { name: new RegExp(`^${code} ·`) });
+const table = (page: Page) => page.locator('.lv-batch-table');
+async function expectBatchPage(page: Page, n: number) {
+  const code = `B-${String(n).padStart(4, '0')}`;
+  await expect(page).toHaveURL(url + '/batches/' + uuid(n));
+  const heading = page.getByRole('heading', {
+    level: 1,
+    name: new RegExp(`^${code} ·`),
+  });
   await expect(heading).toBeFocused();
   await expect(heading).toBeInViewport({ ratio: 1 });
-  // A short detail panel cannot align at the very top without adding blank
-  // space below the footer; the full summary must still be visible.
+  // The batch has its own page: the table is no longer on screen.
+  await expect(table(page)).toBeHidden();
   await expect(
-    page
-      .getByRole('region', { name: `Batch ${code}`, exact: true })
-      .locator('.lv-batch-summary'),
-  ).toBeInViewport({ ratio: 1 });
-  return heading;
+    page.getByRole('button', { name: 'Back to batches', exact: true }),
+  ).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
 }
 for (const width of [360, 768, 1280])
-  test(`batch selection reveals the loaded details at ${width}`, async ({
+  test(`a batch opens on its own page and Back returns to the table at ${width}`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
-    const state = await fixture(page);
-    // Merely opening the list must not jump to its automatically selected batch.
-    expect(await page.evaluate(() => window.scrollY)).toBe(0);
-    state.hold(uuid(12));
-    await page
-      .getByRole('button', {
-        name: 'Show B-0012, Electronics stock 12',
-        exact: true,
-      })
-      .click();
-    await expect(
-      page.getByRole('region', { name: 'Selected batch details', exact: true }),
-    ).toBeFocused();
-    state.release();
-    await expectRevealed(page, 'B-0012');
-    await expect(page).toHaveURL(url + '/batches/' + uuid(12));
+    await fixture(page);
     await mkdir('docs/design/batch-detail-navigation', { recursive: true });
+    // The table alone: no batch details underneath it.
+    await expect(page.locator('.lv-batch-summary')).toHaveCount(0);
+    await expect(
+      page.locator('.lv-batch-kpis--tinted .lv-batch-kpi'),
+    ).toHaveCount(2);
     await page.screenshot({
-      path: `docs/design/batch-detail-navigation/selected-${width}.png`,
+      path: `docs/design/batch-detail-navigation/table-${width}.png`,
+      fullPage: true,
     });
-    // Selecting the same batch again still brings its details into view.
-    await page
-      .getByRole('button', {
-        name: 'Show B-0012, Electronics stock 12',
-        exact: true,
-      })
-      .click();
-    await expectRevealed(page, 'B-0012');
-    // Quiet updates must not steal focus or drag staff down the page.
-    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
-    const before = state.details();
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await expect.poll(state.details).toBeGreaterThan(before);
-    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await page.getByRole('searchbox', { name: 'Search batches' }).fill('stock');
+    await page.getByRole('button', { name: /^Arriving/ }).click();
+    await page.getByRole('button', { name: /^All/ }).click();
+    const row = page.getByRole('button', {
+      name: 'Show B-0012, Electronics stock 12',
+      exact: true,
+    });
+    await row.scrollIntoViewIfNeeded();
+    const scrolled = await page.evaluate(() => window.scrollY);
+    await row.click();
+    await expectBatchPage(page, 12);
+    await page.screenshot({
+      path: `docs/design/batch-detail-navigation/batch-${width}.png`,
+      fullPage: true,
+    });
+    await page.getByRole('button', { name: 'Back to batches' }).click();
+    await expect(page).toHaveURL(url + '/batches');
+    await expect(row).toBeVisible();
+    // Same tab, search and scroll position as before.
+    await expect(page.getByRole('button', { name: /^All/ })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await expect(
+      page.getByRole('searchbox', { name: 'Search batches' }),
+    ).toHaveValue('stock');
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrolled);
   });
-test('row selection and direct links reveal batch details', async ({
+test('rows, keyboard and the browser back button open and leave batch pages', async ({
   page,
 }) => {
   await fixture(page);
@@ -234,24 +240,34 @@ test('row selection and direct links reveal batch details', async ({
     .locator('.lv-batch-table tr', { hasText: 'B-0002' })
     .getByText('Synthetic supplier', { exact: false })
     .click();
-  await expectRevealed(page, 'B-0002');
+  await expectBatchPage(page, 2);
+  await page.goBack();
+  await expect(table(page)).toBeVisible();
   const button = page.getByRole('button', {
     name: 'Show B-0004, Electronics stock 4',
     exact: true,
   });
   await button.focus();
   await button.press('Enter');
-  await expectRevealed(page, 'B-0004');
-  await page.goto(url + '/batches/' + uuid(3));
-  await expectRevealed(page, 'B-0003');
+  await expectBatchPage(page, 4);
+  await page.goBack();
+  await expect(page).toHaveURL(url + '/batches');
+  await page.goForward();
+  await expectBatchPage(page, 4);
 });
-test('a direct link stays revealed when the list loads after the details', async ({
+test('a direct link opens the batch page and Back goes to the table', async ({
   page,
 }) => {
-  await fixture(page, '/batches/' + uuid(14), { listAfterDetails: true });
-  await expectRevealed(page, 'B-0014');
+  await fixture(page, '/batches/' + uuid(3));
+  await expectBatchPage(page, 3);
+  await page.getByRole('button', { name: 'Back to batches' }).click();
+  await expect(page).toHaveURL(url + '/batches');
+  await expect(
+    page.getByRole('heading', { name: 'Inventory batches', exact: true }),
+  ).toBeVisible();
+  await expect(table(page)).toBeVisible();
 });
-test('a selected batch loading error is revealed with its retry action', async ({
+test('a batch loading error shows its retry action under Back', async ({
   page,
 }) => {
   const state = await fixture(page);
@@ -263,15 +279,34 @@ test('a selected batch loading error is revealed with its retry action', async (
     })
     .click();
   const panel = page.getByRole('region', {
-    name: 'Selected batch details',
+    name: 'Batch details',
     exact: true,
   });
   await expect(panel.getByText(/couldn.t be loaded/)).toBeVisible();
   await expect(panel).toBeFocused();
-  await expect(panel).toBeInViewport({ ratio: 1 });
+  await expect(table(page)).toBeHidden();
+  await expect(
+    panel.getByRole('button', { name: 'Back to batches', exact: true }),
+  ).toBeVisible();
   await expect(
     panel.getByRole('button', { name: 'Try again', exact: true }),
   ).toBeVisible();
+});
+test('status tab counts each have their own colour', async ({ page }) => {
+  await fixture(page);
+  const colours = await page
+    .locator('.lv-batch-tabs--status .lv-setup-tab-count')
+    .evaluateAll((pills) =>
+      pills.map((pill) => getComputedStyle(pill).backgroundColor),
+    );
+  expect(colours).toHaveLength(4);
+  expect(new Set(colours).size).toBe(4);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.locator('.lv-batch-kpis').first().hover();
+  await page.screenshot({
+    path: 'docs/design/batch-detail-navigation/cards-tabs-1280.png',
+    clip: { x: 0, y: 0, width: 1280, height: 560 },
+  });
 });
 
 test('a long list of categories left to sell scrolls inside its card', async ({

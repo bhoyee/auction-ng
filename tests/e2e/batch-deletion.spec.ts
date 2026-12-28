@@ -150,8 +150,11 @@ async function fixture(page: Page, used = false) {
       body: JSON.stringify(body),
     });
   });
+  // Each batch has its own page (owner request 2026-12-28).
   await page.goto(
-    (process.env.STAFF_BROWSER_URL ?? 'http://localhost:3301') + '/batches',
+    (process.env.STAFF_BROWSER_URL ?? 'http://localhost:3301') +
+      '/batches/' +
+      uuid(1),
   );
 }
 
@@ -186,7 +189,7 @@ for (const width of [360, 768, 1280])
       page.getByRole('button', { name: 'Restore batch', exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByRole('heading', { name: /^B-0001/, level: 2 }),
+      page.getByRole('heading', { name: /^B-0001/, level: 1 }),
     ).toBeFocused();
     await expect(
       page.getByRole('button', { name: 'Mark received', exact: true }),
@@ -218,7 +221,7 @@ for (const width of [360, 768, 1280])
 test('received batches have no delete action', async ({ page }) => {
   await fixture(page, true);
   await expect(
-    page.getByRole('heading', { name: /^B-0001/, level: 2 }),
+    page.getByRole('heading', { name: /^B-0001/, level: 1 }),
   ).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Delete batch', exact: true }),

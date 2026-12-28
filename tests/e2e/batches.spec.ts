@@ -238,6 +238,9 @@ test('buys a batch, adds its lots, sells one and sees the money back', async ({
   await expect(row).toContainText('₦13,800');
   await expect(row).toContainText('+₦3,800');
   await expect(row).toContainText('Selling');
+  // The batch opens on its own page.
+  await row.getByRole('button', { name: /^Show B-0001/ }).click();
+  await expect(page).toHaveURL(/\/batches\/[0-9a-f-]{36}$/);
   await expect(
     page.getByText('cost recovered on day 0', { exact: false }),
   ).toBeVisible();
@@ -281,13 +284,16 @@ test('intake staff see batches without costs', async ({ page }) => {
   await open(page, '/batches', 'intake');
   const row = page.getByRole('row', { name: /B-0001/ });
   await expect(row).toBeVisible({ timeout: 60_000 });
-  const area = page.locator('.lv-batches').first();
+  const table = page.locator('.lv-batches').first();
+  expect((await table.innerText()).match(/₦[\d,.]+/g)).toBeNull();
+  await expect(page.getByRole('button', { name: 'Add batch' })).toHaveCount(0);
+  await row.getByRole('button', { name: /^Show B-0001/ }).click();
+  const area = page.getByRole('region', { name: /^Batch B-0001/ });
   await expect(area).toContainText('Blender 1');
   // The only money is what buyers see: the sold and starting prices.
   const amounts = (await area.innerText()).match(/₦[\d,.]+/g) ?? [];
   expect([...new Set(amounts)].sort()).toEqual(['₦12,000', '₦5,000']);
   await expect(area).not.toContainText(/total spent|got back|per item|profit/i);
-  await expect(page.getByRole('button', { name: 'Add batch' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Update item count' }).click();
   await page.getByLabel('How many items arrived?').fill('3');
   await page.getByRole('button', { name: 'Save item count' }).click();
@@ -332,8 +338,6 @@ for (const width of [360, 768, 1280, 1440])
         timeout: 60_000,
       });
       if (shots) {
-        if (name === 'batches')
-          await page.getByRole('button', { name: 'Show B-0318' }).click();
         if (name === 'suppliers')
           await page
             .locator('.lv-supplier-card', { hasText: 'Konga returns' })

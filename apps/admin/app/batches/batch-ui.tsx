@@ -126,6 +126,8 @@ export function useBatchLoad<T>(
   deps: readonly unknown[],
   /** How often to refresh quietly while the page is open. */
   every = 60_000,
+  /** While paused nothing is fetched; the last answer stays. */
+  paused = false,
 ): Loaded<T> {
   const [data, setData] = useState<T>();
   const [error, setError] = useState('');
@@ -134,6 +136,7 @@ export function useBatchLoad<T>(
   const loader = useRef(load);
   loader.current = load;
   useEffect(() => {
+    if (paused) return;
     let active = true;
     let latest = 0;
     const run = () => {
@@ -177,7 +180,7 @@ export function useBatchLoad<T>(
       clearInterval(timer);
       for (const event of REFRESH) window.removeEventListener(event, quiet);
     };
-  }, [...deps, version, every]);
+  }, [...deps, version, every, paused]);
   return {
     data,
     error,
