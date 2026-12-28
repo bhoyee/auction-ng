@@ -20,6 +20,7 @@ import {
 } from '@auction-ng/ui/web/icons';
 import {
   BatchStatusPill,
+  TintedKpi,
   fieldErrors,
   LoadState,
   Margin,
@@ -53,33 +54,6 @@ const tabTones: Record<BatchTab, string> = {
   all: 'indigo',
   deleted: 'red',
 };
-
-function Kpi({
-  tone,
-  icon: Icon,
-  label,
-  value,
-  note,
-}: {
-  tone: string;
-  icon: typeof Package;
-  label: string;
-  value: string;
-  note: string;
-}) {
-  return (
-    <div className="lv-batch-kpi" data-tone={tone}>
-      <span className="lv-batch-kpi-label">
-        <span className="lv-batch-kpi-icon" aria-hidden="true">
-          <Icon size={18} />
-        </span>
-        {label}
-      </span>
-      <b>{value}</b>
-      <small>{note}</small>
-    </div>
-  );
-}
 
 export function BatchesList({
   hidden = false,
@@ -200,7 +174,7 @@ export function BatchesList({
       </header>
       <div className="lv-batch-kpis lv-batch-kpis--tinted">
         {money && (
-          <Kpi
+          <TintedKpi
             tone="amber"
             icon={Package}
             label="Unsold stock at cost"
@@ -212,7 +186,7 @@ export function BatchesList({
             }
           />
         )}
-        <Kpi
+        <TintedKpi
           tone="indigo"
           icon={Inbox}
           label="Open batches"
@@ -222,7 +196,7 @@ export function BatchesList({
           }
         />
         {money && (
-          <Kpi
+          <TintedKpi
             tone="win"
             icon={RotateCcw}
             label="Average recovery"
@@ -234,7 +208,7 @@ export function BatchesList({
             note="money back ÷ cost, closed batches"
           />
         )}
-        <Kpi
+        <TintedKpi
           tone="red"
           icon={Timer}
           label="Oldest unsold lot"
