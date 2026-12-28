@@ -35,6 +35,134 @@
   color: var(--color-slate-600);
   font-size: 13px;
 }
+
+/* The batch table and each batch are separate pages (owner request
+   2026-12-28). The table stays mounted, hidden, behind a batch page. */
+.lv-batches[hidden] {
+  display: none;
+}
+.lv-batch-back {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px 0 6px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-indigo-900);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.lv-batch-back:hover {
+  background: var(--color-indigo-50);
+}
+.lv-batch-back:focus-visible {
+  outline: 2px solid var(--color-indigo-700);
+  outline-offset: 2px;
+}
+
+/* Tinted summary cards, as on Overview (owner request 2026-12-28). Only
+   the batch table's cards: Ledger and Invoices reuse .lv-batch-kpi. */
+.lv-batch-kpis--tinted .lv-batch-kpi {
+  --kpi: var(--color-indigo-900);
+  position: relative;
+  overflow: hidden;
+  align-content: start;
+  padding: 16px 16px 14px;
+  background: color-mix(in srgb, var(--kpi) 6%, var(--color-surface));
+  border-color: color-mix(in srgb, var(--kpi) 20%, var(--color-line));
+  transition:
+    transform 150ms ease,
+    box-shadow 150ms ease,
+    border-color 150ms ease;
+}
+.lv-batch-kpis--tinted .lv-batch-kpi::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: var(--kpi);
+}
+.lv-batch-kpis--tinted .lv-batch-kpi[data-tone='amber'] {
+  --kpi: var(--color-chart-amber);
+}
+.lv-batch-kpis--tinted .lv-batch-kpi[data-tone='win'] {
+  --kpi: var(--color-win-600);
+}
+.lv-batch-kpis--tinted .lv-batch-kpi[data-tone='red'] {
+  --kpi: var(--color-outbid-600);
+}
+.lv-batch-kpis--tinted .lv-batch-kpi:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-card-hover);
+  border-color: color-mix(in srgb, var(--kpi) 45%, var(--color-line));
+}
+@media (prefers-reduced-motion: reduce) {
+  .lv-batch-kpis--tinted .lv-batch-kpi {
+    transition: none;
+  }
+  .lv-batch-kpis--tinted .lv-batch-kpi:hover {
+    transform: none;
+  }
+}
+.lv-batch-kpi-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.lv-batch-kpi-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-control);
+  color: var(--kpi);
+  background: color-mix(in srgb, var(--kpi) 14%, var(--color-surface));
+}
+
+/* Coloured status counts on the batch table's tabs. */
+.lv-batch-tabs--status .lv-setup-tab-count {
+  --tone: var(--color-indigo-900);
+  /* Darkened for AA contrast on the tint and under white text. */
+  --tone-ink: color-mix(in srgb, var(--tone) 62%, var(--color-ink));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--tone) 14%, var(--color-surface));
+  color: var(--tone-ink);
+  font-size: 13px;
+  font-weight: 700;
+}
+.lv-batch-tabs--status .lv-setup-tab-count[data-tone='teal'] {
+  --tone: var(--color-chart-teal);
+}
+.lv-batch-tabs--status .lv-setup-tab-count[data-tone='amber'] {
+  --tone: var(--color-chart-amber);
+}
+.lv-batch-tabs--status .lv-setup-tab-count[data-tone='slate'] {
+  --tone: var(--color-slate-600);
+  --tone-ink: var(--color-slate-600);
+}
+.lv-batch-tabs--status .lv-setup-tab-count[data-tone='indigo'] {
+  --tone-ink: var(--color-indigo-900);
+}
+.lv-batch-tabs--status .lv-setup-tab-count[data-tone='red'] {
+  --tone: var(--color-outbid-600);
+}
+.lv-batch-tabs--status [aria-current='page'] .lv-setup-tab-count {
+  background: var(--tone-ink);
+  color: var(--color-surface);
+}
 .lv-batch-card-head {
   display: flex;
   align-items: center;
@@ -177,8 +305,11 @@
   gap: 16px;
   flex-wrap: wrap;
 }
+.lv-batch-summary h1,
 .lv-batch-summary h2 {
-  font-size: 18px;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 700;
   scroll-margin-block-start: 24px;
 }
 .lv-batch-summary p {
@@ -720,6 +851,13 @@
   .lv-batch-kpi b {
     font-size: 22px;
     line-height: 28px;
+  }
+  .lv-batch-kpis--tinted .lv-batch-kpi {
+    padding: 12px;
+  }
+  .lv-batch-kpi-icon {
+    width: 28px;
+    height: 28px;
   }
   .lv-batch-filters > *,
   .lv-batch-filters > .agn-input {

@@ -9,7 +9,7 @@ import {
 import type { BatchesClient } from '@auction-ng/api-client/batches';
 import type { createLotsClient } from '@auction-ng/api-client/lots';
 import { Button } from '@auction-ng/ui/web/button';
-import { Pencil, Trash2 } from '@auction-ng/ui/web/icons';
+import { ChevronLeft, Pencil, Trash2 } from '@auction-ng/ui/web/icons';
 import { useConfirm } from '@auction-ng/ui/admin/confirm-dialog';
 import { openStaffPage } from './batches-area';
 import {
@@ -47,27 +47,27 @@ const time = new Intl.DateTimeFormat('en-GB', {
   hour12: true,
 });
 
-/** The selected batch: recovery chart, what's left, lots, files, activity. */
+/**
+ * One batch on its own page (owner request 2026-12-28): recovery chart,
+ * what's left, lots, files and activity, with Back to the batch table.
+ */
 export function BatchPanel({
   id,
   client,
   lots,
   online,
   go,
-  onChanged,
-  onDeletionChanged,
-  reveal = false,
-  revealRequest = 0,
+  onBack,
+  onDeleted,
 }: {
   id: string;
   client: BatchesClient;
   lots?: ReturnType<typeof createLotsClient>;
   online: boolean;
   go: (path: string, top?: boolean) => void;
-  onChanged: () => void;
-  onDeletionChanged?: (action: 'delete' | 'restore', message: string) => void;
-  reveal?: boolean;
-  revealRequest?: number;
+  onBack: () => void;
+  /** A delete or restore moved this batch to another tab. */
+  onDeleted: () => void;
 }) {
   const read = useBatchLoad(() => client.detail(id), [client, id]);
   const [dialog, setDialog] = useState<
@@ -78,57 +78,29 @@ export function BatchPanel({
   const data = read.data;
   const panel = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const loadedId = data?.batch.id;
-  const loadState = data ? 'ready' : read.error ? 'error' : 'loading';
+  const loaded = Boolean(data);
+  // A fresh page: start at the top and move focus to its heading, so
+  // screen readers announce which batch opened.
   useEffect(() => {
-    if (!reveal) return;
-    const target = loadedId ? heading.current : panel.current;
-    if (!target) return;
-    target.focus({ preventScroll: true });
-    let expected = 0;
-    const align = () => {
-      target.scrollIntoView({ block: 'start', behavior: 'instant' });
-      expected = window.scrollY;
-    };
-    align();
-    // Content can still arrive around the details just after this (on a
-    // direct link the batch list may render above them). Keep the details in
-    // view while the layout settles, but stop as soon as staff scroll.
-    let done = false;
-    const stop = () => {
-      if (done) return;
-      done = true;
-      observer.disconnect();
-      window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('wheel', stop);
-      window.removeEventListener('touchstart', stop);
-      window.removeEventListener('keydown', stop);
-      window.clearTimeout(timer);
-    };
-    const onScroll = () => {
-      if (Math.abs(window.scrollY - expected) > 1) stop();
-    };
-    const observer = new ResizeObserver(() => {
-      if (!done) align();
-    });
-    observer.observe(document.body);
-    window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('wheel', stop, { passive: true });
-    window.addEventListener('touchstart', stop, { passive: true });
-    window.addEventListener('keydown', stop);
-    const timer = window.setTimeout(stop, 1000);
-    return stop;
-    // Reveal only on navigation/loading transitions, never on silent data updates.
-  }, [loadedId, loadState, reveal, revealRequest]);
+    (loaded ? heading.current : panel.current)?.focus({ preventScroll: true });
+  }, [loaded]);
+  const backButton = (
+    <button type="button" className="lv-batch-back" onClick={onBack}>
+      <ChevronLeft size={18} aria-hidden="true" /> Back to batches
+    </button>
+  );
   if (!data)
     return (
       <section
         ref={panel}
-        className="lv-setup-card"
-        aria-label="Selected batch details"
+        className="lv-batches"
+        aria-label="Batch details"
         tabIndex={-1}
       >
-        <LoadState error={read.error} onRetry={read.reload} />
+        {backButton}
+        <div className="lv-setup-card">
+          <LoadState error={read.error} onRetry={read.reload} />
+        </div>
       </section>
     );
   const b = data.batch;
@@ -136,7 +108,6 @@ export function BatchPanel({
     setDialog(undefined);
     setToast(message);
     read.reload();
-    onChanged();
   };
   const tabs: [Tab, string][] = [
     ...(lots ? ([['lots', 'Lots']] as [Tab, string][]) : []),
@@ -148,6 +119,7 @@ export function BatchPanel({
   const current = tabs.some(([key]) => key === tab) ? tab : tabs[0]?.[0];
   return (
     <section ref={panel} className="lv-batches" aria-label={`Batch ${b.code}`}>
+      {backButton}
       {toast && (
         <p className="lv-setup-toast" role="status">
           {toast}
@@ -155,10 +127,11 @@ export function BatchPanel({
       )}
       <div className="lv-setup-card lv-batch-summary">
         <div>
-          <h2 ref={heading} tabIndex={-1}>
+          <p className="lv-setup-eyebrow">Inventory batches</p>
+          <h1 ref={heading} tabIndex={-1}>
             {b.code} · {b.name}{' '}
             <BatchStatusPill status={b.status} deletedAt={b.deletedAt} />
-          </h2>
+          </h1>
           <p>
             {b.supplierName} · bought {longDay(b.boughtOn)} · {b.locationName}
             {data.categories.length > 0 &&
@@ -336,7 +309,6 @@ export function BatchPanel({
           onClose={() => {
             setDialog(undefined);
             read.reload();
-            onChanged();
           }}
         />
       )}
@@ -347,11 +319,11 @@ export function BatchPanel({
           client={client}
           onClose={() => setDialog(undefined)}
           onDone={(message) => {
-            const action = dialog;
-            setDialog(undefined);
-            read.reload();
-            if (onDeletionChanged) onDeletionChanged(action, message);
-            else changed(message);
+            onDeleted();
+            changed(message);
+            // The button that opened the dialog is replaced: keep focus on
+            // the batch instead of losing it to the page.
+            requestAnimationFrame(() => heading.current?.focus());
           }}
         />
       )}

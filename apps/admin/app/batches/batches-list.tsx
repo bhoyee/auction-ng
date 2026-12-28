@@ -9,10 +9,15 @@ import {
   type LotSetupOptions,
 } from '@auction-ng/shared';
 import type { BatchesClient } from '@auction-ng/api-client/batches';
-import type { createLotsClient } from '@auction-ng/api-client/lots';
 import { Button } from '@auction-ng/ui/web/button';
-import { Plus, Search } from '@auction-ng/ui/web/icons';
-import { BatchPanel } from './batch-panel';
+import {
+  Inbox,
+  Package,
+  Plus,
+  RotateCcw,
+  Search,
+  Timer,
+} from '@auction-ng/ui/web/icons';
 import {
   BatchStatusPill,
   fieldErrors,
@@ -40,26 +45,61 @@ const receivedText = (b: BatchRow) =>
       ? `Due ${shortDay(b.expectedOn)}`
       : '—';
 
+/** Each status tab's count colour (owner request 2026-12-28). */
+const tabTones: Record<BatchTab, string> = {
+  open: 'teal',
+  arriving: 'amber',
+  closed: 'slate',
+  all: 'indigo',
+  deleted: 'red',
+};
+
+function Kpi({
+  tone,
+  icon: Icon,
+  label,
+  value,
+  note,
+}: {
+  tone: string;
+  icon: typeof Package;
+  label: string;
+  value: string;
+  note: string;
+}) {
+  return (
+    <div className="lv-batch-kpi" data-tone={tone}>
+      <span className="lv-batch-kpi-label">
+        <span className="lv-batch-kpi-icon" aria-hidden="true">
+          <Icon size={18} />
+        </span>
+        {label}
+      </span>
+      <b>{value}</b>
+      <small>{note}</small>
+    </div>
+  );
+}
+
 export function BatchesList({
+  hidden = false,
   client,
-  lots,
   options,
-  selectedId,
   online,
   canSeeSuppliers,
   onSuppliers,
   go,
 }: {
+  /** Behind a batch page: kept as it was, not refreshed. */
+  hidden?: boolean;
   client: BatchesClient;
-  lots?: ReturnType<typeof createLotsClient>;
   options?: LotSetupOptions;
-  selectedId?: string;
   online: boolean;
   canSeeSuppliers: boolean;
   onSuppliers: () => void;
   go: (path: string, top?: boolean) => void;
 }) {
-  const [tab, setTab] = useState<BatchTab>(selectedId ? 'all' : 'open');
+  const [tab, setTab] = useState<BatchTab>('open');
   const [text, setText] = useState('');
   const [search, setSearch] = useState('');
   const [supplierIds, setSupplier] = useState('');
@@ -68,19 +108,14 @@ export function BatchesList({
   const [receivedFrom, setFrom] = useState('');
   const [receivedTo, setTo] = useState('');
   const [problem, setProblem] = useState('');
-  const [notice, setNotice] = useState('');
   const [exporting, setExporting] = useState(false);
-  const [revealRequest, setRevealRequest] = useState(0);
   const tabs = useRef<HTMLElement>(null);
   useEffect(() => {
     const nav = tabs.current;
     const active = nav?.querySelector<HTMLElement>('[aria-current="page"]');
     if (nav && active) nav.scrollLeft = active.offsetLeft - nav.offsetLeft;
   }, [tab]);
-  const showBatch = (id: string) => {
-    setRevealRequest((request) => request + 1);
-    go(`/batches/${id}`, false);
-  };
+  const showBatch = (id: string) => go(`/batches/${id}`);
   const pager = useCursor();
   useEffect(() => {
     const timer = setTimeout(() => setSearch(text.trim()), 250);
@@ -101,13 +136,12 @@ export function BatchesList({
   const page = useBatchLoad(
     () => client.list({ ...filters, cursor: pager.cursor, limit: 20 }),
     [client, filterKey, pager.cursor],
+    60_000,
+    hidden,
   );
   const data = page.data;
   const rows = data?.items ?? [];
   const money = data?.canSeeCosts ?? false;
-  // The newest batch that is selling is shown until another is chosen.
-  const selected =
-    selectedId ?? (rows.find((b) => b.status === 'selling') ?? rows[0])?.id;
   const filtered =
     search ||
     supplierIds ||
@@ -138,7 +172,11 @@ export function BatchesList({
   }
   const cards = data?.cards;
   return (
-    <section className="lv-batches" aria-labelledby="lv-batches-title">
+    <section
+      className="lv-batches"
+      aria-labelledby="lv-batches-title"
+      hidden={hidden}
+    >
       <header className="lv-setup-head">
         <div>
           <p className="lv-setup-eyebrow">Auctions</p>
@@ -160,55 +198,57 @@ export function BatchesList({
           )}
         </div>
       </header>
-      {notice && (
-        <p className="lv-setup-toast" role="status">
-          {notice}
-        </p>
-      )}
-
-      <div className="lv-batch-kpis">
+      <div className="lv-batch-kpis lv-batch-kpis--tinted">
         {money && (
-          <div className="lv-batch-kpi">
-            <span>Unsold stock at cost</span>
-            <b>{cards ? shortNaira(cards.unsoldCostKobo ?? 0) : '–'}</b>
-            <small>
-              {cards
+          <Kpi
+            tone="amber"
+            icon={Package}
+            label="Unsold stock at cost"
+            value={cards ? shortNaira(cards.unsoldCostKobo ?? 0) : '–'}
+            note={
+              cards
                 ? `${cards.unsoldLots.toLocaleString('en-NG')} lots in ${cards.unsoldLocations} ${cards.unsoldLocations === 1 ? 'location' : 'locations'}`
-                : 'Loading'}
-            </small>
-          </div>
+                : 'Loading'
+            }
+          />
         )}
-        <div className="lv-batch-kpi">
-          <span>Open batches</span>
-          <b>{cards ? cards.openBatches.toLocaleString('en-NG') : '–'}</b>
-          <small>
-            {cards ? `${cards.arrivingThisWeek} arriving this week` : 'Loading'}
-          </small>
-        </div>
+        <Kpi
+          tone="indigo"
+          icon={Inbox}
+          label="Open batches"
+          value={cards ? cards.openBatches.toLocaleString('en-NG') : '–'}
+          note={
+            cards ? `${cards.arrivingThisWeek} arriving this week` : 'Loading'
+          }
+        />
         {money && (
-          <div className="lv-batch-kpi">
-            <span>Average recovery</span>
-            <b>
-              {cards?.averageRecoveryPercent == null
+          <Kpi
+            tone="win"
+            icon={RotateCcw}
+            label="Average recovery"
+            value={
+              cards?.averageRecoveryPercent == null
                 ? '—'
-                : `${cards.averageRecoveryPercent}%`}
-            </b>
-            <small>money back ÷ cost, closed batches</small>
-          </div>
+                : `${cards.averageRecoveryPercent}%`
+            }
+            note="money back ÷ cost, closed batches"
+          />
         )}
-        <div className="lv-batch-kpi">
-          <span>Oldest unsold lot</span>
-          <b>
-            {cards?.oldestUnsold
+        <Kpi
+          tone="red"
+          icon={Timer}
+          label="Oldest unsold lot"
+          value={
+            cards?.oldestUnsold
               ? `${cards.oldestUnsold.days} ${cards.oldestUnsold.days === 1 ? 'day' : 'days'}`
-              : '—'}
-          </b>
-          <small>
-            {cards?.oldestUnsold
+              : '—'
+          }
+          note={
+            cards?.oldestUnsold
               ? `${cards.oldestUnsold.batchCode} · ${cards.oldestUnsold.locationName}`
-              : 'No unsold lots'}
-          </small>
-        </div>
+              : 'No unsold lots'
+          }
+        />
       </div>
 
       <section className="lv-setup-card lv-setup-card--flush">
@@ -234,7 +274,7 @@ export function BatchesList({
         </div>
         <nav
           ref={tabs}
-          className="lv-setup-tabs lv-batch-tabs"
+          className="lv-setup-tabs lv-batch-tabs lv-batch-tabs--status"
           aria-label="Batch status"
         >
           {batchTabs
@@ -244,13 +284,10 @@ export function BatchesList({
                 key={key}
                 type="button"
                 aria-current={key === tab ? 'page' : undefined}
-                onClick={() => {
-                  setTab(key);
-                  go('/batches', false);
-                }}
+                onClick={() => setTab(key)}
               >
                 {tabLabels[key]}
-                <span className="lv-setup-tab-count">
+                <span className="lv-setup-tab-count" data-tone={tabTones[key]}>
                   {data ? data.counts[key].toLocaleString('en-NG') : '–'}
                 </span>
               </button>
@@ -411,16 +448,11 @@ export function BatchesList({
               </thead>
               <tbody>
                 {rows.map((b) => (
-                  <tr
-                    key={b.id}
-                    data-active={b.id === selected ? '' : undefined}
-                    onClick={() => showBatch(b.id)}
-                  >
+                  <tr key={b.id} onClick={() => showBatch(b.id)}>
                     <td>
                       <button
                         type="button"
                         className="lv-batch-code"
-                        aria-current={b.id === selected ? 'true' : undefined}
                         aria-label={`Show ${b.code}, ${b.name}`}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -494,26 +526,6 @@ export function BatchesList({
           onNext={() => pager.next(data?.nextCursor)}
         />
       </section>
-      {selected && (
-        <BatchPanel
-          key={selected}
-          id={selected}
-          reveal={Boolean(selectedId)}
-          revealRequest={revealRequest}
-          client={client}
-          lots={lots}
-          online={online}
-          go={go}
-          onChanged={page.reload}
-          onDeletionChanged={(action, message) => {
-            setNotice(message);
-            setTab(action === 'delete' ? 'deleted' : 'arriving');
-            setRevealRequest((request) => request + 1);
-            go(`/batches/${selected}`, false);
-            page.reload();
-          }}
-        />
-      )}
     </section>
   );
 }
