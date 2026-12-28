@@ -1,5 +1,12 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from 'react';
 import {
   batchStatusLabels,
   formatNaira,
@@ -263,4 +270,37 @@ export function useCursor() {
     next: (cursor: string | null | undefined) =>
       cursor && setStack((s) => [...s, cursor]),
   };
+}
+
+/**
+ * A summary card with its own colour (owner request 2026-12-28): use inside
+ * `.lv-batch-kpis.lv-batch-kpis--tinted`. Tones: indigo, amber, win, red.
+ */
+export function TintedKpi({
+  tone,
+  icon: Icon,
+  label,
+  value,
+  valueTitle,
+  note,
+}: {
+  tone: 'indigo' | 'amber' | 'win' | 'red';
+  icon: ComponentType<{ size?: number }>;
+  label: string;
+  value: string;
+  valueTitle?: string;
+  note: ReactNode;
+}) {
+  return (
+    <div className="lv-batch-kpi" data-tone={tone}>
+      <span className="lv-batch-kpi-label">
+        <span className="lv-batch-kpi-icon" aria-hidden="true">
+          <Icon size={18} />
+        </span>
+        {label}
+      </span>
+      <b title={valueTitle}>{value}</b>
+      <small>{note}</small>
+    </div>
+  );
 }

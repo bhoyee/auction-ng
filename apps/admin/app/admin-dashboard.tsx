@@ -1152,7 +1152,9 @@ export function AdminDashboard({
           (tab === 'ledger' ||
             tab === 'wallet' ||
             tab === 'withdrawals' ||
-            tab === 'reconciliation')
+            tab === 'reconciliation' ||
+            // Expenses has its own Finance › Expenses heading (2026-12-28).
+            tab === 'expenses')
         ) && (
           <StaffHeading title={title} description={descriptions[section]}>
             {section === 'pickup' && can('pickup.manage') && (

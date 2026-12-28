@@ -10,9 +10,16 @@ import {
 } from '@auction-ng/shared';
 import { createExpensesClient } from '@auction-ng/api-client/expenses';
 import { Button } from '@auction-ng/ui/web/button';
-import { Plus, Search } from '@auction-ng/ui/web/icons';
+import {
+  Clock,
+  Plus,
+  Search,
+  TriangleAlert,
+  Wallet,
+} from '@auction-ng/ui/web/icons';
 import {
   LoadState,
+  TintedKpi,
   Pager,
   shortNaira,
   useBatchLoad,
@@ -117,7 +124,8 @@ export function ExpensesArea({
     <section className="lv-exp" aria-labelledby="lv-exp-title">
       <header className="lv-setup-head lv-exp-head">
         <div>
-          <h2 id="lv-exp-title">Expenses</h2>
+          <p className="lv-setup-eyebrow">Finance</p>
+          <h1 id="lv-exp-title">Expenses</h1>
           <p className="lv-setup-muted">
             Running costs only. Stock bought to sell goes in Inventory batches.
           </p>
@@ -147,25 +155,28 @@ export function ExpensesArea({
           {notice}
         </p>
       )}
-      <div className="lv-batch-kpis lv-exp-kpis">
-        <div className="lv-batch-kpi">
-          <span>Spent in {monthLabel(month)}</span>
-          <b title={b ? money(b.spentKobo) : undefined}>
-            {b ? shortNaira(b.spentKobo) : '–'}
-          </b>
-          <small>
-            {!b
+      <div className="lv-batch-kpis lv-batch-kpis--tinted lv-exp-kpis">
+        <TintedKpi
+          tone="indigo"
+          icon={Wallet}
+          label={`Spent in ${monthLabel(month)}`}
+          value={b ? shortNaira(b.spentKobo) : '–'}
+          valueTitle={b ? money(b.spentKobo) : undefined}
+          note={
+            !b
               ? 'Loading'
               : b.budgetKobo
                 ? `of ${shortNaira(b.budgetKobo)} budget`
-                : 'No budgets set for this month'}
-          </small>
-        </div>
-        <div className="lv-batch-kpi">
-          <span>Waiting for approval</span>
-          <b>{data ? data.pendingCount.toLocaleString('en-NG') : '–'}</b>
-          <small>
-            {data?.pendingCount ? (
+                : 'No budgets set for this month'
+          }
+        />
+        <TintedKpi
+          tone="amber"
+          icon={Clock}
+          label="Waiting for approval"
+          value={data ? data.pendingCount.toLocaleString('en-NG') : '–'}
+          note={
+            data?.pendingCount ? (
               <button
                 type="button"
                 className="lv-setup-link"
@@ -178,23 +189,26 @@ export function ExpensesArea({
               </button>
             ) : (
               'Nothing waiting'
-            )}
-          </small>
-        </div>
-        <div className="lv-batch-kpi">
-          <span>Over budget</span>
-          <b>{over ? over.length.toLocaleString('en-NG') : '–'}</b>
-          <small>
-            {!over
+            )
+          }
+        />
+        <TintedKpi
+          // Green while every category is within budget.
+          tone={over?.length ? 'red' : 'win'}
+          icon={TriangleAlert}
+          label="Over budget"
+          value={over ? over.length.toLocaleString('en-NG') : '–'}
+          note={
+            !over
               ? 'Loading'
               : over.length
                 ? over
                     .slice(0, 2)
                     .map((c) => c.name)
                     .join(', ') + (over.length > 2 ? ' and more' : '')
-                : 'Every category within budget'}
-          </small>
-        </div>
+                : 'Every category within budget'
+          }
+        />
       </div>
       <div className="lv-staff-tabs" role="tablist" aria-label="Expenses views">
         {views.map(([id, label]) => (
